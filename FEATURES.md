@@ -248,6 +248,10 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 
 The **Performance** tab of the Fellows screen sorts the roster into four groups, so the fellows to talk to today are at the top instead of somewhere in an alphabetical list. Fellows never see this tab, their group, or any of its colors.
 
+**Every column counts the same dates.** The **Filters** above the table set them: **Last week**, **Last 2 weeks**, **Last month** or **Whole term**, or any range you type into the dates beside them. Each preset counts back from today while the program is running. The range can never reach past the program's last session or last deadline, because there would be nothing to count there, so once a program is over its **Last week** is its final week. The table opens on the last two weeks, or on the whole term once the program is over.
+
+**The columns measure four things,** and in every column a higher percentage is better. **Attendance** and **On-time Arrivals** are the sessions attended and arrived at on time. **Deadlines Hit**, **Assignments Submitted** and one **Graded … Completed** column for each kind of work appear twice: once under **All courses**, which adds up every course shown, and again under each course. Each course also has **Understanding**, the average level of the checks for understanding the fellow answered in those dates. Understanding is never colored.
+
 **Every colored cell is a percentage read against the same two bars.** A cell is **red** under 75 percent, **yellow** under 90 percent, and **green** at 90 percent and over. A cell has **no color** when fewer than 4 items sit behind it, because a percentage of two assignments says very little. Hover a cell to read its rule.
 
 **The worst cell on a fellow's row decides their group:**
@@ -257,11 +261,11 @@ The **Performance** tab of the Fellows screen sorts the roster into four groups,
 | **Needs support**             | Any red cell                                                      |
 | **Meeting the bar**           | Any yellow cell, and no red cell                                  |
 | **Exceeding expectations**    | Every colored cell is green                                       |
-| **Too early to say**          | Nothing due yet, or fewer than 5 attendance sessions counted      |
+| **Not enough to read**        | No cell has enough behind it to color                             |
 
-**The columns measure four things:** attendance, deadlines hit, assignments submitted, and assignments completed. Some columns read the whole term and some read a **recent window**, which is the last two weeks unless you change the dates above the table. Both are read because they catch different fellows: a fellow at 95 percent attendance for the term who has been late every morning this week is the person to talk to today, and the term figure alone would place them in Exceeding expectations.
+**An arrow marks a fellow who has moved.** When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
 
-**Three controls narrow what the groups are read from.** The dates set the recent window. The measure filter leaves measures out, so you can ask who needs support for attendance and deadlines alone. The course filter reads only the courses you choose. The cohort picker narrows the roster as it does everywhere else. **How does bucketing work?** above the table restates these rules on the screen.
+**Three filters narrow what the groups are read from.** The dates set the days counted. The measure filter leaves measures out, so you can ask who needs support for attendance and deadlines alone. The course filter reads only the courses you choose. The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
 
 The bars are the same for every program and cannot be changed, so a red cell means the same thing to every instructor who reads it.
 
@@ -319,7 +323,7 @@ Two things prove two different facts, and separating them is the point: the code
 
 **Started one by mistake?** Delete it, as long as nobody has checked in — a session on the wrong date would otherwise mark the whole roster absent for a day they were never expected.
 
-**The whole term** is the second tab: a grid of every fellow against every session, where clicking a date opens that session to correct it, with an **Arrives** column beside the rate saying when each fellow usually checks in. Who to talk to about their attendance is read on the **Performance** tab of the program's **Fellows** screen, which judges each fellow by their recent mornings rather than the term's rate, because somebody at 88 percent who has missed this week is the person to call today. The grid downloads as a CSV with one row per fellow per session, and a column saying whether each mark came from the fellow or from staff.
+**The whole term** is the second tab: a grid of every fellow against every session, where clicking a date opens that session to correct it, with an **Arrives** column beside the rate saying when each fellow usually checks in. Who to talk to about their attendance is read on the **Performance** tab of the program's **Fellows** screen, which opens on each fellow's last two weeks rather than the term's rate, because somebody at 88 percent who has missed this week is the person to call today. The grid downloads as a CSV with one row per fellow per session, and a column saying whether each mark came from the fellow or from staff.
 
 **The grid opens on the last two weeks**, in first-name order. A term is sixty columns and the ones you want are the recent ones, so it draws the latest session's week and the week before, and the double arrow between the term's figures and the first date brings the earlier dates in; the same arrow puts them away. The rate and the counts beside each name are for the whole term whichever is showing. **The cohort picker** above the grid narrows this tab the way it narrows the gradebook — the grid and the download both follow it, so a file you download describes the fellows you were looking at. Today is never narrowed, because attendance is taken for everybody in the room.
 
@@ -427,7 +431,7 @@ Both edges are totalled: a **Completed** row under each assignment title says ho
 
 The **Overview** tab reads the whole course in one row per fellow: completed units per category, then three course-wide figures — completed assignments, handed in late, and missing — then what is waiting on you, the course verdict, and their best GCF. Every column header sorts, most-of-it first, and the late and missing totals are the same ones the CSV has always carried. The same three figures appear on each course row of a fellow's program record.
 
-The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which reads the last two weeks as well as the term and places in **Needs support** anybody whose share of deadlines hit, assignments submitted, or assignments completed in that window is under 75 percent. See [Performance: who needs support](#performance-who-needs-support).
+The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which opens on the last two weeks and places in **Needs support** anybody whose share of deadlines hit, assignments submitted, or assignments completed in those weeks is under 75 percent, with an arrow beside each figure that has fallen well below their term. See [Performance: who needs support](#performance-who-needs-support).
 
 **Download CSV** gives you the grid as a spreadsheet.
 
