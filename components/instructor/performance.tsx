@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronsUpDown, CircleHelp, Gauge } from "lucide-react";
 import * as React from "react";
 
+import type { GradebookTab } from "@/components/instructor/gradebook";
 import { EmptyState } from "@/components/list-states";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ import type { RecentAttendance } from "@/lib/attendance/summary";
 import { CATEGORY_LABEL, type CheckCategory } from "@/lib/checks/levels";
 import { UNIT_CATEGORIES } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
-import { programStudentHref } from "@/lib/links";
+import { gradebookHref, programStudentHref } from "@/lib/links";
 import { initials } from "@/lib/people";
 import {
   attendedShare,
@@ -142,6 +143,7 @@ export function ProgramPerformance({
   const measures = React.useMemo(() => chosenMeasures(measuresParam), [measuresParam]);
 
   const grouped = searchParams.get(GROUPS_PARAM) !== UNGROUPED;
+  const cohortParam = searchParams.get("cohort");
 
   const fellows = React.useMemo(
     () =>
@@ -167,10 +169,10 @@ export function ProgramPerformance({
   */
   const columns = React.useMemo(
     () =>
-      columnsFor(courses, categories, measures, wholeTerm).filter((column) =>
+      columnsFor(courses, categories, measures, wholeTerm, cohortParam).filter((column) =>
         fellows.some((fellow) => column.render(fellow).value !== NO_FIGURE),
       ),
-    [courses, categories, measures, wholeTerm, fellows],
+    [courses, categories, measures, wholeTerm, cohortParam, fellows],
   );
   const shares = React.useMemo(
     () => meetingShares(fellows, categories, measures),
@@ -621,6 +623,8 @@ function columnsFor(
   categories: CourseUnitCategory[],
   measures: ReadonlySet<Measure>,
   wholeTerm: boolean,
+  /** The cohort chosen in the address, carried to the gradebook so it opens on the same fellows. */
+  cohortParam: string | null,
 ): Column[] {
   const attendance = { key: "attendance", label: "Attendance" };
   const allCourses = { key: "all", label: "All courses" };
@@ -670,12 +674,29 @@ function columnsFor(
   ];
 
   courses.forEach((course) => {
+    /*
+      The course's name opens its gradebook on the Assignments tab. A course with no assignments
+      opens on the first kind of work it has instead, and one with only checks for understanding on
+      the Overview, because an empty tab would read as grades gone missing.
+    */
+    let tab: GradebookTab = "overview";
+    if (course.categories.includes("MODULE")) tab = "MODULE";
+    else if (course.categories.length > 0) tab = course.categories[0]!;
+    const params = new URLSearchParams();
+    if (tab !== "overview") params.set("tab", tab);
+    if (cohortParam) params.set("cohort", cohortParam);
+    const query = params.toString();
     const band: Band = {
       key: `course:${course.id}`,
       archived: course.archived,
       label: (
         <>
-          <span className="truncate">{course.name}</span>
+          <Link
+            href={query ? `${gradebookHref(course.id)}?${query}` : gradebookHref(course.id)}
+            className="truncate hover:underline"
+          >
+            {course.name}
+          </Link>
           {course.archived && (
             <span className="shrink-0 rounded-sm border border-dotted border-muted-foreground/60 px-1 text-[10px] font-normal text-muted-foreground">
               Archived
