@@ -2253,9 +2253,18 @@ model SubmissionComment {
   ///
   /// The author only, which is what keeps this to one column — no `deleted_by`, no paired CHECK,
   /// no audit event. The body stays in the column and `visibleBody` withholds it.
-  ///
-  /// There is no edit: editing rewrites what somebody already replied to.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  /// When the author last changed the words, or null if they never have.
+  ///
+  /// The author may edit at any time, including after a reply. An edit replaces `body` and keeps
+  /// no earlier wording, so this column is what lets the thread say "Edited": a reader then knows
+  /// a reply above may have answered words that are no longer there.
+  ///
+  /// Its own column rather than a comparison with `updatedAt`, which also moves when the comment
+  /// is withdrawn and whenever a script writes to the row. An edit leaves `createdAt` alone, so
+  /// it never makes a comment unread again and sends no Slack message.
+  editedAt DateTime? @map("edited_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3402,8 +3411,9 @@ enum GoalCommentAuthor {
 /// the other person's conversation, and `deletedAt` is a tombstone rather than a removal: a reply
 /// answers the message above it, and closing up around a removed one leaves the reply answering
 /// whatever floats into its place. The author withdraws their own and nobody else's; the body stays
-/// in the column and the router withholds it. There is no edit, because editing rewrites what
-/// somebody already replied to.
+/// in the column and the router withholds it. The author may also edit their own at any time,
+/// which replaces the words and sets `editedAt`, so the other side can see that a reply may have
+/// answered different wording.
 ///
 /// No program, enrollment or author-side receipt column: ownership is one join through the goal,
 /// and the fellow's receipt is `Goal.commentsReadAt`. Not audited — a comment is read by the other
@@ -3422,6 +3432,9 @@ model GoalComment {
 
   /// When the author withdrew this. See the model comment.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  /// When the author last changed the words, or null if they never have. See the model comment.
+  editedAt DateTime? @map("edited_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)

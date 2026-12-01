@@ -70,7 +70,7 @@ import { displayNameOf, personNameSelect, personSelect } from "../selects";
  *
  * **The comments under a goal are the one thing both sides write.** `postGoalComment` admits an
  * instructor of the program to any goal in it and a fellow to their own, and records which side
- * wrote; withdrawing is the author's alone. Nothing either side does there is audited, for the
+ * wrote; editing and withdrawing are the author's alone. Nothing either side does there is audited, for the
  * reason submission comments are not: the other side reads it the moment it exists.
  *
  * What the fellow reads — `myGoals` — is their own topics, goals and completed sessions'
@@ -141,6 +141,7 @@ const commentSelect = {
   authorRole: true,
   body: true,
   deletedAt: true,
+  editedAt: true,
   createdAt: true,
   author: { select: personNameSelect },
 } as const;
@@ -1326,7 +1327,7 @@ export const coachingRouter = createTRPCRouter({
     The one place both sides write. `assertProgramMember` says which side the caller is on, and
     the goal lookup differs by exactly that: a fellow may name their own goals, an instructor or
     admin any goal in the program. The side is recorded on the row from that answer, never from
-    input. Withdrawing is the author's alone. Nothing here is audited, for the reason submission
+    input. Editing and withdrawing are the author's alone. Nothing here is audited, for the reason submission
     comments are not: the other side reads a comment the moment it exists.
   */
 
@@ -1371,6 +1372,55 @@ export const coachingRouter = createTRPCRouter({
         },
         select: { id: true },
       });
+    }),
+
+  /**
+   * Change the words of your own message, in place, which sets `editedAt` so both sides see
+   * "Edited". A withdrawn message is refused, since an edit would bring its words back.
+   *
+   * A removed fellow is refused for the reason `postGoalComment` gives: they keep reading the
+   * conversation and write nothing. `createdAt` is left alone, so an edit is never new again on
+   * the fellow's side.
+   */
+  editGoalComment: profileProcedure
+    .input(
+      z.object({
+        programId: z.string().uuid(),
+        commentId: z.string().uuid(),
+        body: commentBody,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const membership = await assertProgramMember(ctx, input.programId);
+
+      if (membership.as === "student" && !membership.active) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You are no longer enrolled in this program.",
+        });
+      }
+
+      const comment = await ctx.db.goalComment.findFirst({
+        where: {
+          id: input.commentId,
+          authorId: ctx.profile.id,
+          deletedAt: null,
+          goal: { programId: input.programId },
+        },
+        select: { id: true },
+      });
+      if (!comment) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No such comment of yours." });
+      }
+
+      // `deletedAt: null` in the write too, so a withdrawal landing after the check above wins.
+      const edited = await ctx.db.goalComment.updateMany({
+        where: { id: comment.id, deletedAt: null },
+        data: { body: input.body, editedAt: new Date() },
+      });
+      if (edited.count === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No such comment of yours." });
+      }
     }),
 
   /**

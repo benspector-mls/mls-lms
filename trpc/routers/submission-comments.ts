@@ -250,6 +250,7 @@ const commentSelect = {
   body: true,
   createdAt: true,
   deletedAt: true,
+  editedAt: true,
   authorId: true,
   authorRole: true,
   gradingDraftId: true,
@@ -262,7 +263,7 @@ const commentSelect = {
  * Three things are settled here rather than in a browser, because settling them twice is how two
  * screens disagree: `round.number` uses the ordering `feedbackRounds` uses, so "Review 2" means
  * one round; `visibleBody` withholds a withdrawn message; and `isMine` is sent instead of an
- * author id, since it is exactly the permission to withdraw.
+ * author id, since it is exactly the permission to edit or withdraw.
  */
 async function readThread(db: Db, params: { submissionId: string | null; readerId: string }) {
   if (!params.submissionId) {
@@ -317,6 +318,7 @@ async function readThread(db: Db, params: { submissionId: string | null; readerI
       body: visibleBody(comment),
       createdAt: comment.createdAt,
       deletedAt: comment.deletedAt,
+      editedAt: comment.editedAt,
       isMine: comment.authorId !== null && comment.authorId === params.readerId,
       author: {
         // The fallback covers an author whose account has gone: `authorId` is SetNull, so what
@@ -434,6 +436,61 @@ export const submissionCommentsRouter = createTRPCRouter({
       return {
         submissionId,
         ...(await readThread(ctx.db, { submissionId, readerId: ctx.profile.id })),
+      };
+    }),
+
+  /**
+   * Change the words of your own message, in place.
+   *
+   * The author only, for the reason `remove` gives. A withdrawn message is refused, because its
+   * words are already withheld and an edit would bring them back.
+   *
+   * `editedAt` is what lets the thread say "Edited". `createdAt` is left alone, so an edit never
+   * makes the message unread again and sends no Slack message: the other side learns of it only
+   * from the label.
+   */
+  edit: profileProcedure
+    .input(z.object({ commentId: z.string().uuid(), body: commentBody }))
+    .mutation(async ({ ctx, input }) => {
+      const comment = await ctx.db.submissionComment.findUnique({
+        where: { id: input.commentId },
+        select: { id: true, authorId: true, submissionId: true, deletedAt: true },
+      });
+
+      if (!comment) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Comment not found." });
+      }
+
+      // Prisma bypasses row level security, so this comparison is the whole of the rule.
+      if (comment.authorId !== ctx.profile.id) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "This is not your comment." });
+      }
+
+      // An instructor taken off the course can no longer change what a fellow reads.
+      await assertMayReadThread(ctx.db, comment.submissionId, ctx.profile.id);
+
+      /*
+        `deletedAt: null` in the write itself, not only in the check above, so a withdrawal that
+        lands between the two cannot leave a withdrawn comment holding new words.
+      */
+      const edited = await ctx.db.submissionComment.updateMany({
+        where: { id: comment.id, deletedAt: null },
+        data: { body: input.body, editedAt: new Date() },
+      });
+
+      if (comment.deletedAt || edited.count === 0) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "This comment was deleted, so it cannot be edited.",
+        });
+      }
+
+      return {
+        submissionId: comment.submissionId,
+        ...(await readThread(ctx.db, {
+          submissionId: comment.submissionId,
+          readerId: ctx.profile.id,
+        })),
       };
     }),
 

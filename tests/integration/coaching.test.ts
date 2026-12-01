@@ -1600,6 +1600,60 @@ describe("the conversation under a goal", () => {
     });
   });
 
+  it("only the author edits, and the edit replaces the words in place", async () => {
+    for (const caller of [asAdmin, asFellow]) {
+      expect(
+        await refusal(() =>
+          caller().coaching.editGoalComment({
+            programId: world.programId,
+            commentId: instructorCommentId,
+            body: "Changed.",
+          }),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+
+    await asInstructor().coaching.editGoalComment({
+      programId: world.programId,
+      commentId: instructorCommentId,
+      body: "Can you add a timeframe, such as a date?",
+    });
+
+    const goal = goalOf(await asFellow().coaching.myGoals({ programId: world.programId }));
+    expect(goal.comments).toHaveLength(3);
+    expect(goal.comments[0]).toMatchObject({
+      id: instructorCommentId,
+      body: "Can you add a timeframe, such as a date?",
+    });
+    expect(goal.comments[0]?.editedAt).not.toBeNull();
+    expect(goal.comments[1]?.editedAt).toBeNull();
+  });
+
+  it("a removed fellow cannot edit their own comment", async () => {
+    const goal = goalOf(await asFellow().coaching.myGoals({ programId: world.programId }));
+    const fellowCommentId = goal.comments.find((comment) => comment.mine)!.id;
+
+    await tx().enrollment.update({
+      where: { id: world.student.id },
+      data: { status: "REMOVED" },
+    });
+
+    expect(
+      await refusal(() =>
+        asFellow().coaching.editGoalComment({
+          programId: world.programId,
+          commentId: fellowCommentId,
+          body: "Changed.",
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    await tx().enrollment.update({
+      where: { id: world.student.id },
+      data: { status: "ACTIVE" },
+    });
+  });
+
   it("only the author withdraws, and a withdrawn comment keeps its place and loses its words", async () => {
     for (const caller of [asAdmin, asFellow]) {
       expect(
@@ -1622,6 +1676,17 @@ describe("the conversation under a goal", () => {
     expect(goal.comments).toHaveLength(3);
     expect(goal.comments[0]).toMatchObject({ id: instructorCommentId, withdrawn: true, body: "" });
     expect(JSON.stringify(mine)).not.toContain("timeframe");
+
+    // A withdrawn comment cannot be edited back into view.
+    expect(
+      await refusal(() =>
+        asInstructor().coaching.editGoalComment({
+          programId: world.programId,
+          commentId: instructorCommentId,
+          body: "Back again.",
+        }),
+      ),
+    ).toBe("NOT_FOUND");
 
     // Withdrawn is withdrawn: a second press finds nothing to withdraw.
     expect(
@@ -1746,6 +1811,15 @@ describe("what the fellow has not yet read under their goals", () => {
 
     const mine = await asFellow().coaching.myGoals({ programId: world.programId });
     expect(mine.goals[0]?.commentsReadAt).toEqual(marked.readAt);
+  });
+
+  it("editing a comment the fellow has read does not make it count again", async () => {
+    await asInstructor().coaching.editGoalComment({
+      programId: world.programId,
+      commentId: second,
+      body: "Two, reworded.",
+    });
+    expect(await asFellow().coaching.unreadGoalComments()).toEqual([]);
   });
 
   it("a newer comment counts again, and a withdrawn one does not", async () => {

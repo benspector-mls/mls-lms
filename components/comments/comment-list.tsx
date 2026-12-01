@@ -14,6 +14,7 @@ export function CommentList({
   now,
   onDelete,
   deletingId = null,
+  onEdit,
   showRound = true,
   className,
 }: {
@@ -21,6 +22,7 @@ export function CommentList({
   now: Date;
   onDelete?: (commentId: string) => void;
   deletingId?: string | null;
+  onEdit?: (commentId: string, body: string) => Promise<unknown>;
   showRound?: boolean;
   className?: string;
 }) {
@@ -33,6 +35,7 @@ export function CommentList({
           now={now}
           onDelete={onDelete}
           deleting={deletingId === comment.id}
+          onEdit={onEdit}
           showRound={showRound}
         />
       ))}
