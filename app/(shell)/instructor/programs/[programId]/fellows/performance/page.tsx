@@ -8,7 +8,7 @@ import { WindowFilter } from "@/components/instructor/window-filter";
 import { PageFallback } from "@/components/list-states";
 import { cohortSelectionLabel, parseCohortSelection } from "@/lib/programs/cohorts";
 import { resolveCohort } from "@/lib/programs/resolve-cohort";
-import { schoolDayOf } from "@/lib/school-time";
+import { windowPreset } from "@/lib/recent-window";
 import { getQueryClient, trpc } from "@/trpc/server";
 
 /**
@@ -18,11 +18,12 @@ import { getQueryClient, trpc } from "@/trpc/server";
  * to talk to. It sorts every fellow into a group by the attendance and work rules, and draws each
  * one's attendance and per-course work so the reader sees why.
  *
- * **It carries three filters of its own.** The course filter narrows the course bands drawn and
- * the courses the groups read; see `CourseFilter`. The measure filter chooses which families of
- * coloured columns the groups read, leaving the others drawn and uncoloured; see `MeasureFilter`.
- * The window filter picks the days the recent columns count over, two weeks ending today unless
- * chosen; see `WindowFilter`. The cohort picker is the frame's, shared with every tab.
+ * **It carries three filters of its own, under one Filters heading.** The measure filter chooses
+ * which families of coloured columns the groups read, leaving the others drawn and uncoloured; see
+ * `MeasureFilter`. The course filter narrows the course bands drawn and the courses the groups
+ * read; see `CourseFilter`. The date filter picks the days every figure counts over: the last two
+ * weeks, or the whole term once the program is over, unless chosen; see `WindowFilter`. The cohort picker is the frame's, shared with
+ * every tab.
  *
  * The rule is `performanceBucket` in lib/programs/performance.ts, and the figures come from
  * `programs.performance`.
@@ -82,14 +83,25 @@ async function Performance({
         selection.kind === "all" ? "this program" : cohortSelectionLabel(selection, cohorts.cohorts)
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <WindowFilter window={data.window} today={schoolDayOf(new Date())} />
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-medium">Filters</h2>
         <div className="flex flex-wrap items-center gap-2">
           <MeasureFilter />
           <CourseFilter courses={data.courses} programArchived={data.programArchived} />
         </div>
-      </div>
-      <ProgramPerformance programId={programId} data={data} cohortName={cohortName} />
+        <WindowFilter
+          window={data.window}
+          lastDay={data.lastDay}
+          termStart={data.termStart}
+          defaultPreset={data.defaultPreset}
+        />
+      </section>
+      <ProgramPerformance
+        programId={programId}
+        data={data}
+        cohortName={cohortName}
+        wholeTerm={windowPreset(data.window, data.lastDay, data.termStart) === "term"}
+      />
     </FellowsPage>
   );
 }

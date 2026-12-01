@@ -9,14 +9,13 @@ import { recentChecks, type RecentChecks } from "@/lib/checks/trends";
 import { attendanceStandingFor, courseFiguresFor } from "@/lib/coaching/snapshot";
 import { enrollmentsIn } from "@/lib/courses/membership";
 import { allUnits, cellsFor, groupByUnit, published, workOf } from "@/lib/gradebook/categories";
-import { recentWorkByStudent, type RecentWork } from "@/lib/gradebook/summary";
-import { parseRecentWindow } from "@/lib/recent-window";
+import { inRecentWindow, parseRecentWindow, type WindowPreset } from "@/lib/recent-window";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
   gradedCompletionByStudent,
   onTimeByStudent,
-  PERFORMANCE_RULE,
   type CourseStanding,
+  type WorkFigures,
 } from "@/lib/programs/performance";
 import { DISCIPLINES } from "@/lib/competencies";
 import { newSessionSecret } from "@/lib/attendance/code";
@@ -451,12 +450,21 @@ export const programsRouter = createTRPCRouter({
   /**
    * Every real fellow on the roster, sorted into the Performance tab's buckets.
    *
-   * **The fellow's record, for a whole roster at once.** The figures are the ones Trends prints on
-   * one fellow's record — the attendance drift rule, the gradebook's drift rule per course, and the
-   * last few checks for understanding — plus the two term-long figures the bucket rule reads, the
-   * attendance rate and the on-time share. Every one goes through the same pure function the record
-   * and the gradebook call, so a fellow flagged here is flagged there. The rule itself is
-   * `performanceBucket` in lib/programs/performance.ts.
+   * **Every figure twice: over the chosen dates, and over the whole term.** The dates are what the
+   * grid draws and the groups read; the term is what each cell compares itself against. Attendance
+   * is the drift rule's count of settled sessions, per course work is `onTimeByStudent` and
+   * `gradedCompletionByStudent` over the assignments due in each span, and understanding averages
+   * the checks each fellow answered inside the dates. The rule itself is `standingAcross` in
+   * lib/programs/performance.ts.
+   *
+   * **Never past the program's last day.** The last day counted is the later of the program's last
+   * session and its last deadline, or today while the program is still running, so a range can
+   * never reach into days where nothing could have happened and show a blank grid.
+   *
+   * **The last two weeks unless chosen, or the whole term once the program is over.** A program
+   * whose last day has passed, or that has been archived, has nothing new in any fortnight; the
+   * whole term is what anybody opening it then wants, as every course is what an archived program
+   * reads by default (see `defaultCourseIds`).
    *
    * **One read per table for the whole program**, then reduced per fellow in memory. Calling
    * `courseFiguresFor` and `attendanceStandingFor` once per fellow would be the same arithmetic at
@@ -474,8 +482,8 @@ export const programsRouter = createTRPCRouter({
       z.object({
         cohort: cohortSelectionInput,
         /**
-         * The recent window, as the address carries it. Parsed leniently rather than refused: a
-         * stale or hand-edited link should show the default window, not an error.
+         * The dates counted over, as the address carries them. Parsed leniently rather than
+         * refused: a stale or hand-edited link should show the default two weeks, not an error.
          */
         from: z.string().optional(),
         to: z.string().optional(),
@@ -484,7 +492,6 @@ export const programsRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const now = new Date();
       const programId = input.programId;
-      const window = parseRecentWindow(input, schoolDayOf(now));
 
       const enrollments = await ctx.db.enrollment.findMany({
         where: {
@@ -497,102 +504,150 @@ export const programsRouter = createTRPCRouter({
 
       const studentIds = enrollments.map((enrollment) => enrollment.student.id);
 
-      const [program, courses, units, cells, checks, sessions, records] = await Promise.all([
-        // Whether the program is over, which decides whether archived courses are read by default.
-        ctx.db.program.findUniqueOrThrow({
-          where: { id: programId },
-          select: { archivedAt: true },
-        }),
-        ctx.db.course.findMany({
-          where: { programId, publishedAt: { not: null } },
-          orderBy: [{ position: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, archivedAt: true },
-        }),
-        ctx.db.courseUnit.findMany({
-          where: { course: { programId, publishedAt: { not: null } } },
-          select: {
-            id: true,
-            courseId: true,
-            name: true,
-            position: true,
-            category: true,
-            assignments: {
-              select: {
-                id: true,
-                title: true,
-                dueAt: true,
-                courseUnitId: true,
-                distributedAt: true,
+      const [program, courses, units, cells, checks, sessions, records, lastSession] =
+        await Promise.all([
+          // Whether the program is over, which decides whether archived courses are read by default.
+          ctx.db.program.findUniqueOrThrow({
+            where: { id: programId },
+            select: { archivedAt: true },
+          }),
+          ctx.db.course.findMany({
+            where: { programId, publishedAt: { not: null } },
+            orderBy: [{ position: "asc" }, { name: "asc" }],
+            select: { id: true, name: true, archivedAt: true },
+          }),
+          ctx.db.courseUnit.findMany({
+            where: { course: { programId, publishedAt: { not: null } } },
+            select: {
+              id: true,
+              courseId: true,
+              name: true,
+              position: true,
+              category: true,
+              assignments: {
+                select: {
+                  id: true,
+                  title: true,
+                  dueAt: true,
+                  courseUnitId: true,
+                  distributedAt: true,
+                },
               },
             },
-          },
-        }),
-        ctx.db.submission.findMany({
-          where: { studentId: { in: studentIds }, assignment: { course: { programId } } },
-          select: {
-            assignmentId: true,
-            studentId: true,
-            isComplete: true,
-            status: true,
-            submittedAt: true,
-            extendedDueAt: true,
-          },
-        }),
-        ctx.db.checkForUnderstanding.findMany({
-          where: {
-            resource: { courseUnit: { course: { programId, publishedAt: { not: null } } } },
-          },
-          select: {
-            createdAt: true,
-            resource: { select: { courseUnit: { select: { courseId: true } } } },
-            attempts: {
-              where: { studentId: { in: studentIds } },
-              select: {
-                studentId: true,
-                attempt: true,
-                level: true,
-                instructorLevel: true,
-                wantsHelp: true,
+          }),
+          ctx.db.submission.findMany({
+            where: { studentId: { in: studentIds }, assignment: { course: { programId } } },
+            select: {
+              assignmentId: true,
+              studentId: true,
+              isComplete: true,
+              status: true,
+              submittedAt: true,
+              extendedDueAt: true,
+            },
+          }),
+          ctx.db.checkForUnderstanding.findMany({
+            where: {
+              resource: { courseUnit: { course: { programId, publishedAt: { not: null } } } },
+            },
+            select: {
+              createdAt: true,
+              resource: { select: { courseUnit: { select: { courseId: true } } } },
+              attempts: {
+                where: { studentId: { in: studentIds } },
+                select: {
+                  studentId: true,
+                  attempt: true,
+                  level: true,
+                  instructorLevel: true,
+                  wantsHelp: true,
+                  submittedAt: true,
+                },
               },
             },
-          },
-        }),
-        // Today and everything behind it, as `attendance.history` bounds it: a scheduled program
-        // has a row for every meeting day to June, and none of those can have been missed yet.
-        ctx.db.attendanceSession.findMany({
-          where: { programId, date: { lte: dateColumnFor(schoolDayOf(now)) } },
-          orderBy: { date: "asc" },
-          select: {
-            id: true,
-            date: true,
-            startedAt: true,
-            endsAt: true,
-            endedAt: true,
-            lateAfterMinutes: true,
-          },
-        }),
-        ctx.db.attendanceRecord.findMany({
-          where: {
-            programId,
-            enrollmentId: { in: enrollments.map((enrollment) => enrollment.id) },
-          },
-          select: { enrollmentId: true, sessionId: true, status: true },
-        }),
-      ]);
+          }),
+          // Today and everything behind it, as `attendance.history` bounds it: a scheduled program
+          // has a row for every meeting day to June, and none of those can have been missed yet.
+          ctx.db.attendanceSession.findMany({
+            where: { programId, date: { lte: dateColumnFor(schoolDayOf(now)) } },
+            orderBy: { date: "asc" },
+            select: {
+              id: true,
+              date: true,
+              startedAt: true,
+              endsAt: true,
+              endedAt: true,
+              lateAfterMinutes: true,
+            },
+          }),
+          ctx.db.attendanceRecord.findMany({
+            where: {
+              programId,
+              enrollmentId: { in: enrollments.map((enrollment) => enrollment.id) },
+            },
+            select: { enrollmentId: true, sessionId: true, status: true },
+          }),
+          // The last session on the schedule, held or not, which is one end of the program.
+          ctx.db.attendanceSession.findFirst({
+            where: { programId },
+            orderBy: { date: "desc" },
+            select: { date: true },
+          }),
+        ]);
 
       /*
-        Work, per course and across the program. Released work only, as `courseFiguresFor` takes
-        it: the units query includes drafts, and a draft cannot be handed in.
+        The whole term starts at the program's first session or first deadline, whichever came
+        earlier: a prework course can set work before the first morning is held. It ends at the
+        last session or last deadline, whichever comes later, and never after today. Both are
+        today when there is neither yet.
       */
+      const today = schoolDayOf(now);
+      const dueDays = units.flatMap((unit) =>
+        published(unit.assignments).flatMap((assignment) =>
+          assignment.dueAt ? [schoolDayOf(assignment.dueAt)] : [],
+        ),
+      );
+      const firstDays = [
+        ...sessions.slice(0, 1).map((session) => schoolDayFromColumn(session.date)),
+        ...dueDays,
+      ];
+      const lastDays = [
+        ...(lastSession ? [schoolDayFromColumn(lastSession.date)] : []),
+        ...dueDays,
+      ];
+      const termStart = firstDays.reduce(
+        (earliest, day) => (day < earliest ? day : earliest),
+        today,
+      );
+      const programEnd =
+        lastDays.length === 0
+          ? today
+          : lastDays.reduce((latest, day) => (day > latest ? day : latest));
+      const lastDay = programEnd < today ? programEnd : today;
+      const term = { from: termStart, to: lastDay };
+
+      const over = program.archivedAt !== null || programEnd < today;
+      const defaultPreset: WindowPreset = over ? "term" : "twoWeeks";
+      const window =
+        !input.from && !input.to && defaultPreset === "term"
+          ? term
+          : parseRecentWindow(input, lastDay);
+
+      /** The work whose deadline fell inside the chosen dates. */
+      const dueInWindow = <T extends { dueAt: Date | null }>(work: T[]) =>
+        work.filter(
+          (assignment) =>
+            assignment.dueAt !== null && inRecentWindow(schoolDayOf(assignment.dueAt), window),
+        );
+
       /*
         One reading per fellow per course, which is what the grid draws a band of columns for: the
-        two windows the gradebook's drift rule reads, the reasons it trips, and the last few checks
-        for understanding. A course with neither released work nor a check draws no band.
+        work over the chosen dates and over the whole term, and the checks for understanding asked
+        inside the dates. Released work only, as `courseFiguresFor` takes it: the units query
+        includes drafts, and a draft cannot be handed in. A course with neither released work nor
+        a check draws no band.
       */
-      type CourseReading = CourseStanding & {
-        recent: RecentWork | null;
-        checks: RecentChecks | null;
-      };
+      type CourseReading = CourseStanding & { checks: RecentChecks | null };
       const readingsByStudent = new Map<string, Record<string, CourseReading>>(
         studentIds.map((studentId) => [studentId, {}]),
       );
@@ -617,14 +672,6 @@ export const programsRouter = createTRPCRouter({
         const courseByCategory = UNIT_CATEGORIES.map(
           (category) => [category, published(workOf(grouped[category]))] as const,
         ).filter(([, work]) => work.length > 0);
-        // Per fellow, over their past-due graded work of each kind; see `gradedCompletionByStudent`.
-        const courseCompletion = courseByCategory.map(
-          ([category, work]) =>
-            [
-              category,
-              gradedCompletionByStudent(studentIds, work, cellsFor(cells, work), now),
-            ] as const,
-        );
 
         const courseChecks = checks.filter(
           (check) => check.resource.courseUnit.courseId === course.id,
@@ -641,39 +688,62 @@ export const programsRouter = createTRPCRouter({
           categories: courseByCategory.map(([category]) => category),
         });
 
-        const courseCells = cellsFor(cells, released);
-        const recents = hasWork
-          ? recentWorkByStudent(studentIds, released, courseCells, window, now)
-          : null;
-        const onTimes = onTimeByStudent(studentIds, released, courseCells, now);
+        /*
+          The same two counts over two sets of assignments: those due inside the dates, and every
+          one released. See `onTimeByStudent` and `gradedCompletionByStudent`.
+        */
+        const figuresOver = (pick: <T extends { dueAt: Date | null }>(work: T[]) => T[]) => {
+          const work = pick(released);
+          const onTimes = onTimeByStudent(studentIds, work, cellsFor(cells, work), now);
+          const completions = courseByCategory.map(([category, all]) => {
+            const ofKind = pick(all);
+            return [
+              category,
+              gradedCompletionByStudent(studentIds, ofKind, cellsFor(cells, ofKind), now),
+            ] as const;
+          });
+          return (studentId: string): WorkFigures => ({
+            onTime: onTimes.get(studentId)!,
+            completion: Object.fromEntries(
+              completions.map(([category, byStudent]) => [category, byStudent.get(studentId)!]),
+            ),
+          });
+        };
+        const datesFigures = figuresOver(dueInWindow);
+        const termFigures = figuresOver((work) => work);
 
         for (const studentId of studentIds) {
-          const recent = recents?.get(studentId) ?? null;
+          /*
+            Every check the fellow answered inside the dates, by when they answered it rather than
+            when it was written: checks are often written weeks before the lesson that asks them.
+            All of them are averaged, not only the last few.
+          */
+          const answered = courseChecks
+            .map((check) => ({
+              createdAt: check.createdAt,
+              // Not a retry made after the dates, which would stand in for the answer given in them.
+              attempts: check.attempts.filter(
+                (attempt) =>
+                  attempt.studentId === studentId && schoolDayOf(attempt.submittedAt) <= window.to,
+              ),
+            }))
+            .filter((check) =>
+              check.attempts.some((attempt) =>
+                inRecentWindow(schoolDayOf(attempt.submittedAt), window),
+              ),
+            );
           readingsByStudent.get(studentId)![course.id] = {
-            recent,
-            onTime: onTimes.get(studentId)!,
-            checks: hasChecks
-              ? recentChecks(
-                  courseChecks.map((check) => ({
-                    createdAt: check.createdAt,
-                    attempts: check.attempts.filter((attempt) => attempt.studentId === studentId),
-                  })),
-                )
-              : null,
-            completion: Object.fromEntries(
-              courseCompletion.map(([category, byStudent]) => [
-                category,
-                byStudent.get(studentId)!,
-              ]),
-            ),
+            dates: datesFigures(studentId),
+            term: termFigures(studentId),
+            checks: hasChecks ? recentChecks(answered, answered.length) : null,
           };
         }
       }
 
       /*
-        Attendance, by `summarize` and the drift rule, exactly as the fellow's record reads it. A
-        session that has not settled counts only for somebody with a record in it; see
-        `summarize`.
+        Attendance, by `summarize` and the drift rule's window count, exactly as the fellow's record
+        reads it: the settled sessions inside the dates that the fellow was enrolled for. A session
+        that has not settled is not counted; see `recentAttendance`.
       */
       const summarySessions = sessions.map((session) => ({
         id: session.id,
@@ -698,8 +768,14 @@ export const programsRouter = createTRPCRouter({
       );
 
       return {
-        /** The days every recent figure below was read over. See `RecentWindow`. */
+        /** The days every figure below was counted over. See `RecentWindow`. */
         window,
+        /** The first day of the whole term, for the Whole term preset; see `presetWindow`. */
+        termStart,
+        /** The last day any range can reach: see `lastDay` above. The presets count back from it. */
+        lastDay,
+        /** What the address with no dates in it means: the last two weeks, or a finished program's term. */
+        defaultPreset,
         /** The courses the grid can draw a band for, in the program's order. */
         courses: shownCourses,
         /** A finished program is read across every course by default; see `defaultCourseIds`. */
@@ -707,32 +783,18 @@ export const programsRouter = createTRPCRouter({
         fellows: enrollments.map((enrollment) => {
           const studentId = enrollment.student.id;
           const summary = summaryByEnrollment.get(enrollment.id)!;
-          const judged = summary.eligible >= PERFORMANCE_RULE.needsSessionsAtLeast;
-
-          /*
-            The attendance windows are read only once the fellow has enough mornings to be judged,
-            which is the drift rule's own minimum, `DRIFT_RULE.needsAtLeast`. The fellow's Trends
-            is read by a person who can see how few mornings there have been.
-          */
-          const recent = judged ? recentAttendance(summary, summarySessions, window) : null;
-          const rate = judged ? summary.rate : null;
           return {
             enrollmentId: enrollment.id,
             cohortId: enrollment.cohortId,
             student: enrollment.student,
+            /** Sessions attended, missed, excused and late, over the dates and over the term. */
             attendance: {
-              /** Null until the fellow has enough mornings to be judged, which is what the rule reads. */
-              rate,
-              eligible: summary.eligible,
-              attended: summary.present + summary.late,
-              /** Of the mornings missed this term, how many were excused. Still missed; see `summarize`. */
-              excused: summary.excused,
-              /** The drift rule's two windows, or null until the fellow can be judged by it. */
-              recent,
+              dates: recentAttendance(summary, summarySessions, window),
+              term: recentAttendance(summary, summarySessions, term),
             },
             /**
-             * Keyed by course id, one entry for every course in `courses`. The group, the on-time
-             * share and completion across courses are `standingAcross` over whichever are shown.
+             * Keyed by course id, one entry for every course in `courses`. The group and the sums
+             * across courses are `standingAcross` over whichever are shown.
              */
             courses: readingsByStudent.get(studentId)!,
           };

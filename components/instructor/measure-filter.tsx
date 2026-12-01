@@ -24,10 +24,10 @@ import {
 
 /** The coloured columns each measure covers, so a reader can tell Submissions from Completion. */
 const COVERS: Record<Measure, string> = {
-  attendance: "Attendance Rate, Recent Absence, Recent Tardiness",
-  deadlines: "Deadlines Hit, and each course’s Recent Deadlines Hit",
-  submissions: "Assignments Submitted",
-  completion: "Graded … Completed, and each course’s Recently Completed",
+  attendance: "Attendance, On-time Arrivals",
+  deadlines: "Every Deadlines Hit",
+  submissions: "Every Assignments Submitted",
+  completion: "Every Graded … Completed",
 };
 
 /**
@@ -85,8 +85,8 @@ export function MeasureFilter() {
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            Which measures place a fellow in a group. Columns of a measure left out stay on the
-            grid and are never coloured.
+            Which measures place a fellow in a group. Columns of a measure left out stay on the grid
+            and are never coloured.
           </DropdownMenuLabel>
           {MEASURES.map((measure) => (
             <DropdownMenuCheckboxItem

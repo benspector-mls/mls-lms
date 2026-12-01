@@ -1,73 +1,51 @@
-import {
-  ATTENDANCE_DRIFT_REASON_LABEL,
-  DRIFT_RULE,
-  recentAttendedShare,
-  recentOnTimeArrivalShare,
-  type AttendanceDriftReason,
-  type RecentAttendance,
-} from "@/lib/attendance/summary";
+import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
 import {
   ASSIGNMENT_DRIFT_RULE,
-  DRIFT_REASON_LABEL,
   isMissing,
-  recentCompleteShare,
-  recentOnTimeShare,
-  type DriftReason,
   type RecentAssignment,
   type RecentCell,
-  type RecentWork,
 } from "@/lib/gradebook/summary";
-import { CATEGORY_META, UNIT_CATEGORIES } from "@/lib/course-units";
+import { CATEGORY_META } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { handedIn } from "@/lib/status";
 import { lateness } from "@/lib/submissions/hand-in";
 
 /**
- * Where each fellow on a roster stands right now: needs support, meeting the bar, or exceeding
- * expectations.
+ * Where each fellow on a roster stands over the dates chosen: needs support, meeting the bar, or
+ * exceeding expectations.
+ *
+ * **Every figure is counted over one span of dates**, the last two weeks unless the instructor
+ * chose others: the mornings attended and arrived at on time, the deadlines hit, the work handed
+ * in, and the work graded complete, each over the sessions and deadlines that fell inside those
+ * dates. One span for every column means a row answers one question, how the fellow did over
+ * these days, and the whole term is one of the spans an instructor can choose.
+ *
+ * **The same figures are also summed over the whole term**, and never read by the rule. They are
+ * what a cell compares itself against, so a narrower span can show where a fellow is doing better
+ * or worse than usual without a second set of columns; see `comparison`.
  *
  * **Every coloured cell on the row has three bands, and the group is the worst of them.** A red
  * cell is a figure past the bar the school asks of everybody; a yellow one is a figure short of
  * what the best fellows do; a green one is neither. Any red puts a fellow in needs support, any
- * yellow with no red is meeting the bar, and all green is exceeding. One rule, read the same way
- * on every cell, so an instructor scanning the grid can see why a fellow is where they are without
- * learning a different rule for each column.
+ * yellow with no red is meeting the bar, and all green is exceeding. Red is the drift rule's own
+ * bar wherever one exists, so over the default two weeks the Performance tab and the fellow's
+ * Trends section read the same line. They count one case differently: work the fellow has not
+ * handed in and still has time for under an extension is not yet due here, as in every term
+ * figure, where Trends counts it as a deadline hit.
  *
- * **Term figures and recent windows are both read, which is why one cell is enough to decide.**
- * The term-long shares — how much of the work was handed in by its deadline, handed in at all, and
- * graded complete, and how many mornings they were here — say whether a fellow has been doing what
- * the school asks. The recent windows say whether that is still true over the window chosen, two
- * weeks unless the instructor picked a range. A fellow at 95 percent attendance who has been late
- * every morning this week is the person to talk to today, and a rule that read only the term would
- * file them under exceeding.
+ * **Not enough to read is not a bucket of the three**, deliberately. A fellow none of whose cells
+ * has enough behind it to be coloured has not given the rule anything to read. Reading that
+ * silence as passing would put them in exceeding, and reading it as failing would put them in
+ * needs support; both are wrong about somebody. A fellow with some cells coloured is placed by
+ * those: a fortnight with no deadlines in it says nothing about anybody's attendance.
  *
- * **Every coloured cell is a share read against one pair of bars**, red under 75 percent and
- * yellow under 90, so a reader learns one rule. Red on a recent window is the drift rule's own
- * bar, so the Performance tab and the fellow's Trends section never disagree about who is
- * drifting.
+ * **Read against the courses and the measures being looked at.** The Performance tab can narrow
+ * to some of a program's courses and to some families of coloured columns, and the groups follow.
+ * `standingAcross` is that computation, and it is the only one.
  *
- * **Too early to say is not a bucket of the three**, deliberately. A fellow with nothing due yet, or
- * with fewer mornings than the attendance drift rule needs before judging anybody, has not given
- * the rule anything to read. Reading that silence as passing would start every new roster in
- * exceeding, and reading it as failing would start it in needs support; both are wrong about
- * somebody.
- *
- * **Read against the courses being looked at.** The Performance tab can narrow to some of a
- * program's courses, and the groups follow: a fellow is placed by their attendance and by the
- * shown courses alone, so the same roster can be sorted by how it is doing in this month's courses,
- * or in one course, or in all of them. `standingAcross` is that computation, and it is the only one.
- *
- * **Read against the measures chosen, too.** A measure is a family of coloured columns that count
- * the same thing: attendance, deadlines, submissions, or completion. The Performance tab can leave
- * measures out, and the rule then reads only the chosen ones, so an instructor can ask who needs
- * support for attendance and deadlines and get a group that holds nobody who is there for
- * completion alone. Every measure is read when none is chosen.
- *
- * **Browser-safe and pure**, and its inputs are figures other modules already compute: the recent
- * windows are `recentWorkByStudent`'s and `recentAttendance`'s, and the rate is `summarize`'s. What
- * this module adds is the on-time figure, the bands, and the rule that combines them. The server
- * sends one reading per course and the browser combines whichever are shown, so changing the
- * selection asks the server nothing.
+ * **Browser-safe and pure.** The server sends one reading per course, over the dates and over the
+ * term, and the browser combines whichever courses are shown, so changing the selection asks the
+ * server nothing.
  *
  * The thresholds are a first guess to be argued with once there is a term of data behind them, and
  * are deliberately not configurable, for the reason `DRIFT_RULE` and `ASSIGNMENT_DRIFT_RULE` are
@@ -75,38 +53,29 @@ import { lateness } from "@/lib/submissions/hand-in";
  */
 export const PERFORMANCE_RULE = {
   /**
-   * The four term shares, read the same way: red under `meeting`, yellow under `exceeding`, and
-   * green from there. `onTime` is the share of past-due released assignments handed in by their
-   * deadline and `submitted` the share handed in at all; `completion` is the share of a fellow's
-   * past-due graded work of one kind that was graded complete, see `gradedCompletionByStudent`;
-   * `attendance` is `(present + late) / eligible`, the attendance summary's own rate. One pair of
-   * bars for all four, so a reader learns one rule for every percentage on the screen.
+   * Every coloured column's bars: red under `meeting`, yellow under `exceeding`, green from there.
+   * Each share counts what went right — mornings attended, mornings arrived at on time, deadlines
+   * hit, work handed in, graded work complete — so a higher figure is always better. Where a drift
+   * rule reads the same figure its red bar is named rather than copied, so a change there reaches
+   * here.
    */
-  onTime: { meeting: 0.75, exceeding: 0.9 },
+  attendance: { meeting: DRIFT_RULE.attendedAtLeast, exceeding: 0.9 },
+  arrivals: { meeting: DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
+  deadlines: { meeting: ASSIGNMENT_DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
   submitted: { meeting: 0.75, exceeding: 0.9 },
-  completion: { meeting: 0.75, exceeding: 0.9 },
-  attendance: { meeting: 0.75, exceeding: 0.9 },
+  completion: { meeting: ASSIGNMENT_DRIFT_RULE.completeAtLeast, exceeding: 0.9 },
   /**
-   * The four recent windows, as shares of what went right over the window: mornings attended,
-   * mornings not arrived at late, deadlines hit, and graded work complete. Each red bar is the
-   * drift rule's own, named rather than copied, so a change there reaches here.
-   */
-  absences: { meeting: DRIFT_RULE.attendedAtLeast, exceeding: 0.9 },
-  lateArrivals: { meeting: DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
-  recentDeadlines: { meeting: ASSIGNMENT_DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
-  recentlyCompleted: { meeting: ASSIGNMENT_DRIFT_RULE.completeAtLeast, exceeding: 0.9 },
-  /**
-   * Below this many assignments behind a term share, the share is printed and never coloured: one
-   * miss of one due is not a pattern. The drift rule's own minimum, so a figure needs the same
-   * amount behind it whether it is a term share or a window.
+   * Below this many assignments behind a share, the share is printed and never coloured: one miss
+   * of one is not a pattern. The work drift rule's own minimum; the attendance shares read the
+   * attendance drift rule's, `DRIFT_RULE.windowNeedsAtLeast`.
    */
   needsAtLeast: ASSIGNMENT_DRIFT_RULE.needsAtLeast,
   /**
-   * Below this many counted mornings, attendance says nothing yet. The same number as
-   * `DRIFT_RULE.needsAtLeast`, so a fellow the attendance rule is not yet judging is not judged here
-   * either.
+   * How far a share over the chosen dates has to sit from the whole term's before a cell marks it
+   * as above or below, as a difference of shares. Closer than this is about the same, and gets no
+   * mark, so the cells that moved are the only ones marked.
    */
-  needsSessionsAtLeast: 5,
+  movedAtLeast: 0.1,
 } as const;
 
 /** The colour of one cell: green is nothing to say, yellow is short of exceeding, red is a reason to need support. */
@@ -123,58 +92,64 @@ export function shareBand(
   return "green";
 }
 
-/**
- * A term figure as a share, or null under `PERFORMANCE_RULE.needsAtLeast`. The recent share
- * functions apply the same minimum to their windows, so three of three is grey in every column.
- */
-export function termShare(done: number, of: number): number | null {
+/** A count as a share of what it is out of, or null under `PERFORMANCE_RULE.needsAtLeast`. */
+export function shareOf(done: number, of: number): number | null {
   return of < PERFORMANCE_RULE.needsAtLeast ? null : done / of;
 }
 
-/**
- * A cell of one course that is yellow or red, and why: a recent window, or one kind of work's term
- * completion. A red one is what the fellow's Trends prints.
- */
-export type PerformanceFlag =
-  | {
-      kind: "work";
-      courseId: string;
-      courseName: string;
-      reason: DriftReason;
-      band: "yellow" | "red";
-    }
-  | {
-      kind: "completion";
-      courseId: string;
-      courseName: string;
-      category: CourseUnitCategory;
-      band: "yellow" | "red";
-    }
-  | { kind: "attendance"; reason: AttendanceDriftReason; band: "yellow" | "red" };
+/** A count of sessions as a share, or null under the attendance drift rule's minimum. */
+export function sessionShareOf(done: number, of: number): number | null {
+  return of < DRIFT_RULE.windowNeedsAtLeast ? null : done / of;
+}
 
-export type PerformanceBucket = "needs-support" | "meeting" | "exceeding" | "too-early";
+/** Of the sessions counted, the share attended. Excused is still missed; see `summarize`. */
+export function attendedShare(attendance: RecentAttendance): number | null {
+  return sessionShareOf(attendance.missedOf - attendance.missed, attendance.missedOf);
+}
+
+/** Of the sessions counted, the share not arrived at late. */
+export function arrivedOnTimeShare(attendance: RecentAttendance): number | null {
+  return sessionShareOf(attendance.lateOf - attendance.late, attendance.lateOf);
+}
+
+/**
+ * Whether a share over the chosen dates sits above or below the same share over the whole term, by
+ * at least `PERFORMANCE_RULE.movedAtLeast`. Null when the two are about the same, or when either has
+ * too little behind it to be read.
+ *
+ * The comparison is done in whole percentage points, so that 80 percent against 90 percent counts
+ * as the ten points it prints as, rather than falling a rounding error short of it.
+ */
+export function comparison(dates: number | null, term: number | null): "above" | "below" | null {
+  if (dates === null || term === null) return null;
+  const points = Math.round(dates * 100) - Math.round(term * 100);
+  const moved = Math.round(PERFORMANCE_RULE.movedAtLeast * 100);
+  if (points >= moved) return "above";
+  if (points <= -moved) return "below";
+  return null;
+}
+
+export type PerformanceBucket = "needs-support" | "meeting" | "exceeding" | "not-enough";
 
 /** The three bucket names first, in the order the screen reads them, and the fourth last. */
 export const PERFORMANCE_BUCKETS: readonly PerformanceBucket[] = [
   "needs-support",
   "meeting",
   "exceeding",
-  "too-early",
+  "not-enough",
 ];
 
 export const PERFORMANCE_BUCKET_LABEL: Record<PerformanceBucket, string> = {
   "needs-support": "Needs support",
   meeting: "Meeting the bar",
   exceeding: "Exceeding expectations",
-  "too-early": "Too early to say",
+  "not-enough": "Not enough to read",
 };
 
 /**
  * What a coloured column measures. The measure filter chooses among these and the rule reads only
- * the chosen ones. Attendance is the attendance rate and the two recent attendance windows;
- * deadlines is Deadlines Hit and each course's recent deadlines; submissions is Assignments
- * Submitted; completion is every Graded … Completed share, pooled and per course, and the recent
- * graded work, pooled and per course.
+ * the chosen ones. Attendance is Attendance and On-time Arrivals; deadlines is every Deadlines
+ * Hit; submissions is every Assignments Submitted; completion is every Graded … Completed.
  */
 export type Measure = "attendance" | "deadlines" | "submissions" | "completion";
 
@@ -195,187 +170,208 @@ export const MEASURE_LABEL: Record<Measure, string> = {
 
 const EVERY_MEASURE: ReadonlySet<Measure> = new Set(MEASURES);
 
-/** Which measure a flagged window belongs to, so the filter leaves it out along with its columns. */
-export function measureOf(flag: PerformanceFlag): Measure {
-  if (flag.kind === "attendance") return "attendance";
-  if (flag.kind === "completion") return "completion";
-  return flag.reason === "deadlines" ? "deadlines" : "completion";
-}
-
 /**
  * Of the past-due assignments, how many were handed in by their deadline, how many were handed in
  * at all, and how many came due.
  */
 export type OnTime = { onTime: number; submitted: number; due: number };
 
-/** Everything the rule reads about one fellow. */
-export type PerformanceReading = {
-  /** Null when nothing has come due in any course. */
-  onTime: OnTime | null;
-  /** Graded complete of past-due graded work, by kind, summed over the shown courses. */
+/** Graded complete, of a fellow's past-due graded work of one kind. See `gradedCompletionByStudent`. */
+export type Completion = { complete: number; possible: number };
+
+/** One fellow's work over one span of dates: in one course, or summed over several. */
+export type WorkFigures = {
+  /** See `onTimeByStudent`. */
+  onTime: OnTime;
+  /** By the kind of unit, for each kind with released work: see `gradedCompletionByStudent`. */
   completion: Partial<Record<CourseUnitCategory, Completion>>;
-  /** The shown courses' graded windows added together; see `standingAcross`. */
-  recentlyGraded: RecentlyGraded;
-  /** Null until the fellow has `PERFORMANCE_RULE.needsSessionsAtLeast` counted mornings. */
-  attendanceRate: number | null;
-  /** Every yellow or red course cell: windows once per course and reason, completion per course and kind, attendance per reason. */
-  flags: readonly PerformanceFlag[];
 };
 
-/**
- * Which bucket a fellow belongs in: the worst band on the row, among the measures chosen.
- *
- * **Too early first.** A chosen measure with nothing to read yet makes the fellow too early,
- * because placing them by whatever can be read would start every new roster in exceeding under a
- * single measure. Attendance has nothing to read until `attendanceRate` is set, and the three work
- * measures have nothing until work has come due. Completion counts as readable whenever work has
- * come due, so a fellow whose past-due work is all waiting on a grade is still placed by the other
- * chosen measures.
- *
- * **Then the worst band.** Every chosen term share, the pooled recent graded work, and every flagged
- * course cell of a chosen measure are read as one list of bands: any red is needs support, any
- * yellow without a red is meeting, and all green is exceeding. A share with fewer than
- * `PERFORMANCE_RULE.needsAtLeast` behind it has no band, so a kind of work with little past due and graded yet has no share and no
- * band. An empty list, which completion alone produces while nothing graded exists, is too early
- * rather than exceeding, since silence is not a pass.
- */
-export function performanceBucket(
-  reading: PerformanceReading,
-  measures: ReadonlySet<Measure> = EVERY_MEASURE,
-): PerformanceBucket {
-  const { onTime, completion, recentlyGraded, attendanceRate, flags } = reading;
-  const readsWork =
-    measures.has("deadlines") || measures.has("submissions") || measures.has("completion");
-  if (measures.has("attendance") && attendanceRate === null) return "too-early";
-  if (readsWork && onTime === null) return "too-early";
+/** What one course contributes to a fellow's standing: its work over the dates, and over the term. */
+export type CourseStanding = { dates: WorkFigures; term: WorkFigures };
 
-  const read: (Band | null)[] = [];
-  if (measures.has("deadlines") && onTime) {
-    read.push(shareBand(termShare(onTime.onTime, onTime.due), PERFORMANCE_RULE.onTime));
+/** A fellow's standing across the courses being looked at. */
+export type Standing = {
+  bucket: PerformanceBucket;
+  /** Summed over the shown courses, over the chosen dates. */
+  dates: WorkFigures;
+  /** Summed over the shown courses, over the whole term, for the comparison marks only. */
+  term: WorkFigures;
+  /** The band of every coloured cell of a chosen measure on the row, for the worst-first order. */
+  bands: Band[];
+};
+
+function emptyWork(): WorkFigures {
+  return { onTime: { onTime: 0, submitted: 0, due: 0 }, completion: {} };
+}
+
+function addWork(total: WorkFigures, figures: WorkFigures): void {
+  total.onTime.onTime += figures.onTime.onTime;
+  total.onTime.submitted += figures.onTime.submitted;
+  total.onTime.due += figures.onTime.due;
+  for (const [category, completion] of Object.entries(figures.completion) as [
+    CourseUnitCategory,
+    Completion,
+  ][]) {
+    const sum = (total.completion[category] ??= { complete: 0, possible: 0 });
+    sum.complete += completion.complete;
+    sum.possible += completion.possible;
   }
-  if (measures.has("submissions") && onTime) {
-    read.push(shareBand(termShare(onTime.submitted, onTime.due), PERFORMANCE_RULE.submitted));
+}
+
+/** The bands of one set of work figures, for the chosen measures: the work columns of one band of the grid. */
+function workBands(figures: WorkFigures, measures: ReadonlySet<Measure>): (Band | null)[] {
+  const bands: (Band | null)[] = [];
+  const { onTime, completion } = figures;
+  if (measures.has("deadlines")) {
+    bands.push(shareBand(shareOf(onTime.onTime, onTime.due), PERFORMANCE_RULE.deadlines));
+  }
+  if (measures.has("submissions")) {
+    bands.push(shareBand(shareOf(onTime.submitted, onTime.due), PERFORMANCE_RULE.submitted));
   }
   if (measures.has("completion")) {
     for (const figures of Object.values(completion)) {
-      read.push(
-        shareBand(termShare(figures.complete, figures.possible), PERFORMANCE_RULE.completion),
+      bands.push(
+        shareBand(shareOf(figures.complete, figures.possible), PERFORMANCE_RULE.completion),
       );
     }
-    read.push(
-      shareBand(
-        termShare(recentlyGraded.complete, recentlyGraded.graded),
-        PERFORMANCE_RULE.recentlyCompleted,
-      ),
-    );
   }
-  if (measures.has("attendance")) {
-    read.push(shareBand(attendanceRate, PERFORMANCE_RULE.attendance));
-  }
-  for (const flag of flags) {
-    if (measures.has(measureOf(flag))) read.push(flag.band);
-  }
+  return bands;
+}
 
-  const bands = read.filter((band): band is Band => band !== null);
-  if (bands.length === 0) return "too-early";
-  if (bands.includes("red")) return "needs-support";
-  if (bands.includes("yellow")) return "meeting";
+/**
+ * Which bucket a fellow belongs in, from the bands of every coloured cell of the chosen measures:
+ * any red is needs support, any yellow without a red is meeting, and all green is exceeding. A
+ * share under the minimum has no band, and a row with no band at all is not enough to read rather
+ * than exceeding, since silence is not a pass.
+ */
+export function performanceBucket(bands: readonly (Band | null)[]): PerformanceBucket {
+  const read = bands.filter((band): band is Band => band !== null);
+  if (read.length === 0) return "not-enough";
+  if (read.includes("red")) return "needs-support";
+  if (read.includes("yellow")) return "meeting";
   return "exceeding";
 }
 
 /**
- * The yellow and red windows of one course, in the order the grid draws them: deadlines, then
- * graded work. A green window is left out, because a flag is a reason and green has none.
+ * Where a fellow stands over the chosen dates, reading attendance and only the courses given.
+ *
+ * **Every coloured cell is read**: the two attendance shares, the shares summed across the shown
+ * courses, and each course's own. Each course is read on its own as well as summed, because a kind
+ * of work a fellow is failing in one course can hide inside a sum the other courses hold up. Among
+ * the courses whose shares are large enough to be coloured, a summed share lies between theirs, so
+ * summing never makes a small slip in each of two courses into a large one. A course whose share
+ * has too little behind it to be coloured adds its work to the sum anyway, and that is where the
+ * summed figure reads something no single course could.
+ *
+ * **Sums rather than recomputes**, which is sound because every figure is a count over assignments
+ * and each assignment belongs to one course. Attendance belongs to the program rather than to any
+ * course, so it counts whichever courses are shown.
+ *
+ * **Only the chosen measures are read**, for the group and for the worst-first order alike, so a
+ * band from a measure left out cannot push a fellow up a group they are not in for that reason.
  */
-export function workFlags(
-  course: { id: string; name: string },
-  recent: RecentWork | null,
-): PerformanceFlag[] {
-  if (!recent) return [];
-  const flags: PerformanceFlag[] = [];
+export function standingAcross(
+  attendance: { dates: RecentAttendance },
+  courses: readonly { id: string }[],
+  readings: Readonly<Record<string, CourseStanding>>,
+  measures: ReadonlySet<Measure> = EVERY_MEASURE,
+): Standing {
+  const dates = emptyWork();
+  const term = emptyWork();
+  const bands: (Band | null)[] = [];
 
-  const deadlines = shareBand(recentOnTimeShare(recent), PERFORMANCE_RULE.recentDeadlines);
-  if (deadlines && deadlines !== "green") {
-    flags.push({
-      kind: "work",
-      courseId: course.id,
-      courseName: course.name,
-      reason: "deadlines",
-      band: deadlines,
-    });
-  }
-
-  const fallingShort = shareBand(recentCompleteShare(recent), PERFORMANCE_RULE.recentlyCompleted);
-  if (fallingShort && fallingShort !== "green") {
-    flags.push({
-      kind: "work",
-      courseId: course.id,
-      courseName: course.name,
-      reason: "falling-short",
-      band: fallingShort,
-    });
-  }
-
-  return flags;
-}
-
-/**
- * The yellow and red Graded … Completed shares of one course, one per kind of work it has released,
- * in the gradebook's order of kinds. Read per course as well as pooled across the shown courses,
- * because a kind of work a fellow is failing in one course can hide inside a pooled share the
- * other courses hold up.
- */
-export function completionFlags(
-  course: { id: string; name: string },
-  completion: Partial<Record<CourseUnitCategory, Completion>>,
-): PerformanceFlag[] {
-  const flags: PerformanceFlag[] = [];
-  for (const category of UNIT_CATEGORIES) {
-    const figures = completion[category];
-    if (!figures) continue;
-    const band = shareBand(
-      termShare(figures.complete, figures.possible),
-      PERFORMANCE_RULE.completion,
+  if (measures.has("attendance")) {
+    bands.push(
+      shareBand(attendedShare(attendance.dates), PERFORMANCE_RULE.attendance),
+      shareBand(arrivedOnTimeShare(attendance.dates), PERFORMANCE_RULE.arrivals),
     );
-    if (band && band !== "green") {
-      flags.push({
-        kind: "completion",
-        courseId: course.id,
-        courseName: course.name,
-        category,
-        band,
-      });
-    }
-  }
-  return flags;
-}
-
-/** The yellow and red attendance windows: absence first, then lateness, as the grid draws them. */
-export function attendanceFlags(recent: RecentAttendance | null): PerformanceFlag[] {
-  if (!recent) return [];
-  const flags: PerformanceFlag[] = [];
-
-  const missing = shareBand(recentAttendedShare(recent), PERFORMANCE_RULE.absences);
-  if (missing && missing !== "green") {
-    flags.push({ kind: "attendance", reason: "missing", band: missing });
   }
 
-  const late = shareBand(recentOnTimeArrivalShare(recent), PERFORMANCE_RULE.lateArrivals);
-  if (late && late !== "green") flags.push({ kind: "attendance", reason: "late", band: late });
+  for (const course of courses) {
+    const reading = readings[course.id];
+    if (!reading) continue;
+    addWork(dates, reading.dates);
+    addWork(term, reading.term);
+    bands.push(...workBands(reading.dates, measures));
+  }
+  bands.push(...workBands(dates, measures));
 
-  return flags;
+  const read = bands.filter((band): band is Band => band !== null);
+  return { bucket: performanceBucket(read), dates, term, bands: read };
 }
+
+/** How many fellows are at or above the bar in one column, of how many have a figure there. */
+export type MeetingShare = {
+  key: string;
+  measure: Measure;
+  title: string;
+  meeting: number;
+  counted: number;
+};
 
 /**
- * What a flag is called on the screen: the same label the fellow's Trends prints, with the course
- * named for a work flag, since a roster reads every course at once.
+ * For each coloured column of the attendance and All courses bands, how many fellows are not red
+ * in it.
+ *
+ * **The summary at the top of the Performance tab.** Each row counts only the fellows with a
+ * figure in that column: a fellow with too few sessions is in no attendance row, and one with too
+ * little due is in no work row, since a fellow the rule has not read is neither meeting the bar
+ * nor short of it. The bands are the cells' own, so a row's count is the number of cells in its
+ * column that are yellow or green.
+ *
+ * One Completed row per kind of work, in the gradebook's order, for the kinds given. Only the
+ * chosen measures' columns are listed, since a column the rule is not reading has no bar to be at.
  */
-export function performanceFlagLabel(flag: PerformanceFlag): string {
-  if (flag.kind === "attendance") return ATTENDANCE_DRIFT_REASON_LABEL[flag.reason];
-  if (flag.kind === "completion") {
-    return `Incomplete ${CATEGORY_META[flag.category].tabLabel.toLowerCase()} · ${flag.courseName}`;
-  }
-  return `${DRIFT_REASON_LABEL[flag.reason]} · ${flag.courseName}`;
+export function meetingShares(
+  rows: readonly { attendance: { dates: RecentAttendance }; standing: Standing }[],
+  categories: readonly CourseUnitCategory[],
+  measures: ReadonlySet<Measure> = EVERY_MEASURE,
+): MeetingShare[] {
+  const tally = (
+    key: string,
+    measure: Measure,
+    title: string,
+    bandOf: (row: (typeof rows)[number]) => Band | null,
+  ): MeetingShare => {
+    let meeting = 0;
+    let counted = 0;
+    for (const row of rows) {
+      const band = bandOf(row);
+      if (band === null) continue;
+      counted += 1;
+      if (band !== "red") meeting += 1;
+    }
+    return { key, measure, title, meeting, counted };
+  };
+
+  const shares: MeetingShare[] = [
+    tally("attendance", "attendance", "Attendance", (row) =>
+      shareBand(attendedShare(row.attendance.dates), PERFORMANCE_RULE.attendance),
+    ),
+    tally("arrivals", "attendance", "On-time Arrivals", (row) =>
+      shareBand(arrivedOnTimeShare(row.attendance.dates), PERFORMANCE_RULE.arrivals),
+    ),
+    tally("deadlines", "deadlines", "Deadlines Hit", (row) => {
+      const { onTime, due } = row.standing.dates.onTime;
+      return shareBand(shareOf(onTime, due), PERFORMANCE_RULE.deadlines);
+    }),
+    tally("submitted", "submissions", "Assignments Submitted", (row) => {
+      const { submitted, due } = row.standing.dates.onTime;
+      return shareBand(shareOf(submitted, due), PERFORMANCE_RULE.submitted);
+    }),
+    ...categories.map((category) =>
+      tally(`completion:${category}`, "completion", completedTitle(category), (row) => {
+        const figures = row.standing.dates.completion[category];
+        return shareBand(
+          figures ? shareOf(figures.complete, figures.possible) : null,
+          PERFORMANCE_RULE.completion,
+        );
+      }),
+    ),
+  ];
+
+  return shares.filter((share) => measures.has(share.measure));
 }
 
 /**
@@ -505,102 +501,6 @@ export function completedTitle(category: CourseUnitCategory): string {
   return `Graded ${CATEGORY_META[category].tabLabel} Completed`;
 }
 
-/** How many fellows are at or above the bar in one column, of how many have a figure there. */
-export type MeetingShare = {
-  key: string;
-  measure: Measure;
-  title: string;
-  meeting: number;
-  counted: number;
-};
-
-/**
- * For each coloured column, how many fellows are not red in it.
- *
- * **The summary at the top of the Performance tab**, one tile per column the rule reads. Each tile
- * counts only the fellows with a figure in that column: a fellow with too few mornings is in no
- * attendance tile, and one with nothing due is in no work tile, since a fellow the rule has not
- * read is neither meeting the bar nor short of it. The bands are the cells' own, so a tile's count
- * is the number of cells in its column that are yellow or green.
- *
- * One Completed tile per kind of work, in the gradebook's order, for the kinds given. Only the
- * chosen measures' columns are listed, since a column the rule is not reading has no bar to be at.
- */
-export function meetingShares(
-  rows: readonly {
-    attendance: { rate: number | null; recent: RecentAttendance | null };
-    standing: Standing;
-  }[],
-  categories: readonly CourseUnitCategory[],
-  measures: ReadonlySet<Measure> = EVERY_MEASURE,
-): MeetingShare[] {
-  const tally = (
-    key: string,
-    measure: Measure,
-    title: string,
-    bandOf: (row: (typeof rows)[number]) => Band | null,
-  ): MeetingShare => {
-    let meeting = 0;
-    let counted = 0;
-    for (const row of rows) {
-      const band = bandOf(row);
-      if (band === null) continue;
-      counted += 1;
-      if (band !== "red") meeting += 1;
-    }
-    return { key, measure, title, meeting, counted };
-  };
-
-  const shares: MeetingShare[] = [
-    tally("attendance", "attendance", "Attendance Rate", (row) =>
-      shareBand(row.attendance.rate, PERFORMANCE_RULE.attendance),
-    ),
-    tally("absence", "attendance", "Recent Absence", (row) =>
-      shareBand(
-        row.attendance.recent ? recentAttendedShare(row.attendance.recent) : null,
-        PERFORMANCE_RULE.absences,
-      ),
-    ),
-    tally("tardiness", "attendance", "Recent Tardiness", (row) =>
-      shareBand(
-        row.attendance.recent ? recentOnTimeArrivalShare(row.attendance.recent) : null,
-        PERFORMANCE_RULE.lateArrivals,
-      ),
-    ),
-    tally("onTime", "deadlines", "Deadlines Hit", (row) =>
-      shareBand(
-        row.standing.onTime ? termShare(row.standing.onTime.onTime, row.standing.onTime.due) : null,
-        PERFORMANCE_RULE.onTime,
-      ),
-    ),
-    tally("submitted", "submissions", "Assignments Submitted", (row) =>
-      shareBand(
-        row.standing.onTime
-          ? termShare(row.standing.onTime.submitted, row.standing.onTime.due)
-          : null,
-        PERFORMANCE_RULE.submitted,
-      ),
-    ),
-    tally("recentlyGraded", "completion", "Recently Completed", (row) =>
-      shareBand(
-        termShare(row.standing.recentlyGraded.complete, row.standing.recentlyGraded.graded),
-        PERFORMANCE_RULE.recentlyCompleted,
-      ),
-    ),
-    ...categories.map((category) =>
-      tally(`completion:${category}`, "completion", completedTitle(category), (row) => {
-        const figures = row.standing.completion[category];
-        return shareBand(
-          figures ? termShare(figures.complete, figures.possible) : null,
-          PERFORMANCE_RULE.completion,
-        );
-      }),
-    ),
-  ];
-
-  return shares.filter((share) => measures.has(share.measure));
-}
-
 /** The query string key holding the shown courses, comma separated. Absent means every course. */
 export const COURSES_PARAM = "courses";
 
@@ -661,115 +561,4 @@ export function shownCourseIds(
   if (param === null) return defaultCourseIds(courses, programArchived);
   const asked = new Set(param.split(",").filter(Boolean));
   return new Set(courses.filter((course) => asked.has(course.id)).map((course) => course.id));
-}
-
-/** Graded complete, of a fellow's past-due graded work of one kind. See `gradedCompletionByStudent`. */
-export type Completion = { complete: number; possible: number };
-
-/** Graded complete, of the fellow's last few graded assignments. */
-export type RecentlyGraded = { complete: number; graded: number };
-
-/** What one course contributes to a fellow's standing. */
-export type CourseStanding = {
-  /** Of this course's past-due released work: see `onTimeByStudent`. */
-  onTime: OnTime;
-  /** By the kind of unit, for each kind this course has released work in: see `gradedCompletionByStudent`. */
-  completion: Partial<Record<CourseUnitCategory, Completion>>;
-  /** The two windows the drift rule reads, or null when the course has no released work. */
-  recent: RecentWork | null;
-};
-
-/** A fellow's standing across the courses being looked at. */
-export type Standing = {
-  bucket: PerformanceBucket;
-  /** Summed over the shown courses. Null when nothing in them has come due. */
-  onTime: OnTime | null;
-  /** Summed over the shown courses, for each kind of unit any of them has released work in. */
-  completion: Partial<Record<CourseUnitCategory, Completion>>;
-  /** The shown courses' graded windows added together, read against the recent bars. */
-  recentlyGraded: RecentlyGraded;
-  /** Every yellow or red window of a chosen measure: attendance first, then each shown course in order. */
-  flags: PerformanceFlag[];
-};
-
-/**
- * Where a fellow stands, reading attendance and only the courses given.
- *
- * **Sums rather than recomputes**, which is sound because every figure here is a count over
- * assignments and each assignment belongs to one course: the on-time share across three courses is
- * the three courses' counts added, and so is completion. Attendance belongs to the program rather
- * than to any course, so it counts whichever courses are shown.
- *
- * **The deadline windows are banded per course and never summed into a rule.** Two deadlines
- * slipped in each of two courses is one small slip twice, and a sum that read it as four would
- * flag a fellow no single course is worried about. The graded windows are banded per course and
- * read pooled as well: a window of three graded in one course is under the minimum and says
- * nothing on its own, and the pooled figure is where enough graded work exists to be judged.
- * Completion is read per course and kind as well as pooled, for the opposite reason: a kind of
- * work a fellow is failing in one course can hide inside a pooled share the other courses hold up.
- *
- * **Only the chosen measures' flags are kept.** The grid's worst-first order counts flags by
- * colour, so a flag from a measure left out would push a fellow up a group they are not in for
- * that reason.
- */
-export function standingAcross(
-  attendance: { rate: number | null; recent: RecentAttendance | null },
-  courses: readonly { id: string; name: string }[],
-  readings: Readonly<Record<string, CourseStanding>>,
-  measures: ReadonlySet<Measure> = EVERY_MEASURE,
-): Standing {
-  let onTime = 0;
-  let submitted = 0;
-  let due = 0;
-  const completion: Partial<Record<CourseUnitCategory, Completion>> = {};
-  const recentlyGraded: RecentlyGraded = { complete: 0, graded: 0 };
-  const flags: PerformanceFlag[] = attendanceFlags(attendance.recent);
-
-  for (const course of courses) {
-    const reading = readings[course.id];
-    if (!reading) continue;
-
-    onTime += reading.onTime.onTime;
-    submitted += reading.onTime.submitted;
-    due += reading.onTime.due;
-
-    for (const [category, figures] of Object.entries(reading.completion) as [
-      CourseUnitCategory,
-      Completion,
-    ][]) {
-      const total = (completion[category] ??= { complete: 0, possible: 0 });
-      total.complete += figures.complete;
-      total.possible += figures.possible;
-    }
-
-    if (reading.recent) {
-      recentlyGraded.complete += reading.recent.graded - reading.recent.incomplete;
-      recentlyGraded.graded += reading.recent.graded;
-    }
-
-    flags.push(
-      ...workFlags(course, reading.recent),
-      ...completionFlags(course, reading.completion),
-    );
-  }
-
-  const summed = due === 0 ? null : { onTime, submitted, due };
-  const chosen = flags.filter((flag) => measures.has(measureOf(flag)));
-
-  return {
-    bucket: performanceBucket(
-      {
-        onTime: summed,
-        completion,
-        recentlyGraded,
-        attendanceRate: attendance.rate,
-        flags: chosen,
-      },
-      measures,
-    ),
-    onTime: summed,
-    completion,
-    recentlyGraded,
-    flags: chosen,
-  };
 }

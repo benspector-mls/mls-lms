@@ -4,6 +4,8 @@ import {
   inRecentWindow,
   isDefaultRecentWindow,
   parseRecentWindow,
+  presetWindow,
+  windowPreset,
 } from "@/lib/recent-window";
 
 /**
@@ -76,5 +78,40 @@ describe("inRecentWindow", () => {
 describe("formatRecentWindow", () => {
   it("prints both ends", () => {
     expect(formatRecentWindow({ from: "2026-09-29", to: "2026-10-12" })).toBe("9/29 – 10/12");
+  });
+});
+
+describe("presetWindow", () => {
+  const TERM_START = "2026-08-24";
+
+  it("counts each rolling preset back from today, today included", () => {
+    expect(presetWindow("week", TODAY, TERM_START)).toEqual({ from: "2026-10-17", to: TODAY });
+    expect(presetWindow("twoWeeks", TODAY, TERM_START)).toEqual(defaultRecentWindow(TODAY));
+    expect(presetWindow("month", TODAY, TERM_START)).toEqual({ from: "2026-09-24", to: TODAY });
+  });
+
+  it("runs the whole term from its first day to today", () => {
+    expect(presetWindow("term", TODAY, TERM_START)).toEqual({ from: TERM_START, to: TODAY });
+  });
+
+  it("starts the whole term today when the term has not begun", () => {
+    expect(presetWindow("term", TODAY, "2026-11-01")).toEqual({ from: TODAY, to: TODAY });
+  });
+});
+
+describe("windowPreset", () => {
+  const TERM_START = "2026-08-24";
+
+  it("names the preset whose days these are, however they were chosen", () => {
+    expect(windowPreset(defaultRecentWindow(TODAY), TODAY, TERM_START)).toBe("twoWeeks");
+    expect(windowPreset({ from: TERM_START, to: TODAY }, TODAY, TERM_START)).toBe("term");
+    // The address the Whole term button writes: a start alone, read to today.
+    expect(windowPreset(parseRecentWindow({ from: TERM_START }, TODAY), TODAY, TERM_START)).toBe(
+      "term",
+    );
+  });
+
+  it("names none for a range somebody typed", () => {
+    expect(windowPreset({ from: "2026-09-01", to: "2026-09-30" }, TODAY, TERM_START)).toBeNull();
   });
 });

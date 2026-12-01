@@ -6,9 +6,10 @@
  * The rule itself is `tests/lib/programs/performance.test.ts`, which runs on every save. What this
  * adds is that the procedure feeds the rule the right figures from real rows, combined here by
  * `standingAcross` the way the screen combines them when every course is shown: that past-due work
- * counts, that closed mornings count, that a test student is not measured, that the cohort picker
- * narrows the list, and — the case the rule is shaped around — that a fellow with full attendance
- * who has been late three mornings running is in needs support rather than exceeding.
+ * counts, that closed mornings count, that work and mornings outside the chosen dates count in the
+ * whole term and not in the dates, that a test student is not measured, that the cohort picker
+ * narrows the list, and that a fellow with full attendance who has been late three mornings
+ * running is in needs support rather than exceeding.
  */
 import { standingAcross } from "@/lib/programs/performance";
 import { dateColumnFor } from "@/lib/school-time";
@@ -27,9 +28,9 @@ const FAKE_NUMBER = 999_002;
 const DAYS = ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07"];
 
 /**
- * The window the recent figures are read over. The procedure defaults it to the fourteen school
- * days ending today, which would leave every morning and due date above outside it, so the test
- * names a window that holds them rather than dating the fixtures from today's clock.
+ * The dates every figure is counted over. The procedure defaults them to the fourteen days ending
+ * today, which would leave every morning and due date above outside them, so the test names dates
+ * that hold them rather than dating the fixtures from today's clock.
  */
 const WINDOW = { from: "2026-09-01", to: "2026-09-11" };
 
@@ -161,8 +162,34 @@ describe("sorting a roster into the Performance groups", () => {
   it("a fellow on time and here every morning exceeds", async () => {
     const row = await fellow(ids.clean);
     expect(row?.standing.bucket).toBe("exceeding");
-    expect(row?.standing.onTime).toEqual({ onTime: 4, submitted: 4, due: 4 });
-    expect(row?.attendance.rate).toBe(1);
+    expect(row?.standing.dates.onTime).toEqual({ onTime: 4, submitted: 4, due: 4 });
+    expect(row?.attendance.dates).toMatchObject({ missed: 0, missedOf: 5, late: 0 });
+  });
+
+  it("starts the whole term at the first session or deadline", async () => {
+    const { termStart } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+    });
+    expect(termStart).toBe(DAYS[0]);
+  });
+
+  /*
+    Dates that end before the deadlines and hold only the first three mornings: the work and the
+    other two mornings are in the whole term and not in the dates.
+  */
+  it("counts work and mornings outside the dates in the whole term only", async () => {
+    const data = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      from: "2026-09-01",
+      to: "2026-09-03",
+    });
+    const row = data.fellows.find((candidate) => candidate.student.id === ids.clean)!;
+    expect(row.courses[world.courseId]?.dates.onTime).toEqual({ onTime: 0, submitted: 0, due: 0 });
+    expect(row.courses[world.courseId]?.term.onTime).toEqual({ onTime: 4, submitted: 4, due: 4 });
+    expect(row.attendance.dates).toMatchObject({ missedOf: 3 });
+    expect(row.attendance.term).toMatchObject({ missedOf: 5 });
   });
 
   it("the grid draws a band for the course that has released work", async () => {
@@ -198,49 +225,50 @@ describe("sorting a roster into the Performance groups", () => {
 
   it("each fellow carries that course's on-time count", async () => {
     const row = await fellow(ids.missing);
-    expect(row?.courses[world.courseId]?.onTime).toEqual({ onTime: 0, submitted: 0, due: 4 });
+    expect(row?.courses[world.courseId]?.dates.onTime).toEqual({
+      onTime: 0,
+      submitted: 0,
+      due: 4,
+    });
   });
 
   it("completion counts graded work only, and leaves out work waiting on a grade", async () => {
     const row = await fellow(ids.clean);
-    expect(row?.standing.completion.MODULE).toEqual({ complete: 0, possible: 1 });
+    expect(row?.standing.dates.completion.MODULE).toEqual({ complete: 0, possible: 1 });
   });
 
   it("each fellow carries that course's completion, by kind of unit", async () => {
     const row = await fellow(ids.clean);
-    expect(row?.courses[world.courseId]?.completion).toEqual({
+    expect(row?.courses[world.courseId]?.dates.completion).toEqual({
       MODULE: { complete: 0, possible: 1 },
     });
   });
 
-  it("each fellow carries that course's recent work", async () => {
-    const row = await fellow(ids.missing);
-    expect(row?.courses[world.courseId]?.recent).toMatchObject({ missed: 4, late: 0, due: 4 });
-  });
-
-  it("and the attendance windows the grid prints", async () => {
+  it("and the attendance the grid prints", async () => {
     const row = await fellow(ids.lateLately);
-    expect(row?.attendance.recent).toMatchObject({ late: 3, lateOf: 5, excused: 0 });
-    expect(row?.attendance.excused).toBe(0);
+    expect(row?.attendance.dates).toMatchObject({ late: 3, lateOf: 5, excused: 0 });
   });
 
   it("a fellow who never handed in the work needs support", async () => {
     const row = await fellow(ids.missing);
     expect(row?.standing.bucket).toBe("needs-support");
-    expect(row?.standing.onTime).toEqual({ onTime: 0, submitted: 0, due: 4 });
+    expect(row?.standing.dates.onTime).toEqual({ onTime: 0, submitted: 0, due: 4 });
   });
 
   it("a fellow late three mornings running needs support, at full attendance", async () => {
     const row = await fellow(ids.lateLately);
-    expect(row?.attendance.rate).toBe(1);
-    expect(row?.standing.flags).toEqual([{ kind: "attendance", reason: "late", band: "red" }]);
+    expect(row?.attendance.dates).toMatchObject({ missed: 0, late: 3, lateOf: 5 });
     expect(row?.standing.bucket).toBe("needs-support");
   });
 
-  it("a fellow with no mornings counted yet is too early to say", async () => {
+  /*
+    Missing work counts against the whole roster, however recently somebody joined, so a fellow
+    with no mornings counted is placed by the four assignments they have not handed in.
+  */
+  it("a fellow with no mornings counted in the dates is placed by their work", async () => {
     const row = await fellow(ids.newcomer);
-    expect(row?.attendance.rate).toBeNull();
-    expect(row?.standing.bucket).toBe("too-early");
+    expect(row?.attendance.dates.missedOf).toBe(0);
+    expect(row?.standing.bucket).toBe("needs-support");
   });
 
   it("a test student is not measured", async () => {
@@ -257,6 +285,30 @@ describe("sorting a roster into the Performance groups", () => {
     expect(rows.map((row) => row.student.id).sort()).toEqual(
       [ids.missing, ids.lateLately, ids.newcomer].sort(),
     );
+  });
+
+  /*
+    This program's last session is September 7 and its last deadline September 10, both behind
+    any clock this suite runs against, so it is over.
+  */
+  it("opens a program that is over on its whole term, ending at its last deadline", async () => {
+    const data = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+    });
+    expect(data.defaultPreset).toBe("term");
+    expect(data.lastDay).toBe("2026-09-10");
+    expect(data.window).toEqual({ from: DAYS[0], to: "2026-09-10" });
+  });
+
+  it("never reaches past the program's last day, whatever the address asks", async () => {
+    const { window } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      from: "2026-09-05",
+      to: "2026-11-30",
+    });
+    expect(window).toEqual({ from: "2026-09-05", to: "2026-09-10" });
   });
 
   it("an instructor of another program is refused", async () => {
