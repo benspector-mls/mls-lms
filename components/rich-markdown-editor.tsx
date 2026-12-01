@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Extension } from "@tiptap/core";
+import { Extension, getMarkRange } from "@tiptap/core";
 import { Markdown } from "@tiptap/markdown";
 import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
@@ -16,6 +17,7 @@ import {
   Heading2,
   Heading3,
   Italic,
+  Link,
   List,
   ListChecks,
   ListOrdered,
@@ -27,6 +29,9 @@ import {
 
 import { CodeBlockWithLanguage } from "@/components/rich-markdown-code-block";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -118,6 +123,14 @@ export function RichMarkdownEditor({
     callbacks.current = { onChange };
   });
 
+  /**
+   * Opens the link box, from Cmd+K or a click on a link, beside `anchor` when one is given. Null
+   * while the toolbar is hidden, as when the box is disabled.
+   */
+  const linkBox = React.useRef<{ open: (anchor?: Element) => void }>(null);
+  /** The link the pointer is over, which the address tooltip is drawn beside. */
+  const [hoveredLink, setHoveredLink] = React.useState<HTMLAnchorElement | null>(null);
+
   const editor = useEditor({
     extensions: richMarkdownExtensions({ placeholder }),
     content: value,
@@ -135,8 +148,78 @@ export function RichMarkdownEditor({
         "aria-multiline": "true",
         class: "rich-markdown px-2.5 py-2 outline-none",
       },
+      /*
+        A click on a link opens the link box beside it, and Cmd+click (Ctrl+click off a Mac)
+        follows the link in a new tab. ProseMirror calls this only for a press and release in one
+        place, so dragging across a link to select its text still selects. Shift+click is left to
+        extend the selection.
+      */
+      handleClick: (view, pos, event) => {
+        const anchor = (event.target as Element | null)?.closest("a");
+        if (!anchor || event.button !== 0 || event.shiftKey || event.altKey) return false;
+        if (commandKeyHeld(event)) {
+          const href = anchor.getAttribute("href");
+          if (href) window.open(href, "_blank", "noopener,noreferrer");
+          return true;
+        }
+        const range = getMarkRange(view.state.doc.resolve(pos), view.state.schema.marks.link);
+        if (!range || !linkBox.current) return false;
+        /*
+          The caret goes where the link was clicked, but at least one character in: at a link's
+          first position the caret counts as outside it, and the box would open to insert a new
+          link instead of showing this one's address.
+        */
+        const caret = Math.max(pos, range.from + 1);
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, caret)));
+        /*
+          Opened on the next turn of the event loop. The browser sends `click` just after the
+          `mouseup` this runs in, and a box already open would take that click, landing outside
+          it, as a press elsewhere and close.
+        */
+        setTimeout(() => linkBox.current?.open(anchor), 0);
+        return true;
+      },
+      /*
+        Typing a quote or an opening bracket over selected text puts the pair around the text
+        instead of replacing it, and keeps the text selected. A backtick makes the text inline code,
+        as typing a backtick on each side would, or makes code text plain again, as the Code button
+        does; outside a code block, two literal backticks would be saved escaped and read as
+        backticks, not code. Inside a code block, which holds no formatting, a backtick is wrapped
+        around the text like the others.
+
+        Both characters of a pair take the formatting of the text just before the selection. Typed
+        at the end of a bold word, a closing bracket would otherwise be bold as well, and a bold
+        word in brackets would be saved as `(**word)**`.
+
+        ProseMirror sends text typed over a selection inside one paragraph here; a selection across
+        paragraphs or table cells is replaced by the typed character.
+      */
+      handleTextInput: (view, _from, _to, text) => {
+        const { selection, schema } = view.state;
+        const close = PAIRS[text];
+        if (close === undefined || selection.empty || !(selection instanceof TextSelection)) {
+          return false;
+        }
+        const { from, to } = selection;
+        const code = schema.marks.code;
+        if (text === "`" && selection.$from.parent.type.allowsMarkType(code)) {
+          const tr = view.state.doc.rangeHasMark(from, to, code)
+            ? view.state.tr.removeMark(from, to, code)
+            : view.state.tr.addMark(from, to, code.create());
+          view.dispatch(tr);
+          return true;
+        }
+        const marks = selection.$from.marks();
+        const tr = view.state.tr
+          .insert(to, schema.text(close, marks))
+          .insert(from, schema.text(text, marks));
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 1, to + 1)));
+        return true;
+      },
     },
     onUpdate: ({ editor: updated }) => {
+      // An edit can change or remove the link under the pointer, which the address was drawn beside.
+      setHoveredLink(null);
       const markdown = updated.getMarkdown();
       const next =
         markdown.trimEnd() === texts.current.reformatted ? texts.current.given : markdown;
@@ -208,7 +291,9 @@ export function RichMarkdownEditor({
         className,
       )}
     >
-      {editor && !disabled && <Toolbar editor={editor} onEditAsMarkdown={onEditAsMarkdown} />}
+      {editor && !disabled && (
+        <Toolbar editor={editor} linkBox={linkBox} onEditAsMarkdown={onEditAsMarkdown} />
+      )}
       {/*
         `min-h-0` lets a caller's `max-h-*` cap the box and have the text scroll inside it, rather
         than the content pushing the box taller than the cap.
@@ -227,9 +312,26 @@ export function RichMarkdownEditor({
           else if (event.key === "Tab" && Date.now() - escapedAt.current < 2000) {
             escapedAt.current = 0;
             event.stopPropagation();
+          } else if (event.key.toLowerCase() === "k" && commandKeyHeld(event) && linkBox.current) {
+            /*
+              Cmd+K (Ctrl+K off a Mac) opens the link box, as the link button does. Without
+              `preventDefault`, Ctrl+K in Chrome on Windows would also jump to the address bar.
+            */
+            event.preventDefault();
+            event.stopPropagation();
+            setHoveredLink(null);
+            linkBox.current.open();
           }
         }}
+        onMouseOver={(event) => {
+          if (disabled) return;
+          const link = (event.target as Element).closest("a");
+          setHoveredLink(link && link.getAttribute("href") ? link : null);
+        }}
+        onMouseLeave={() => setHoveredLink(null)}
         onMouseDown={(event) => {
+          // A press hides the address, which would otherwise cover the link box a click opens.
+          setHoveredLink(null);
           // A press below the last line puts the caret at the end, as it would in a `textarea`.
           if (!editor || disabled || event.target !== event.currentTarget) return;
           /*
@@ -247,6 +349,7 @@ export function RichMarkdownEditor({
       >
         <EditorContent editor={editor} />
       </div>
+      <LinkAddress link={disabled ? null : hoveredLink} />
       {editor && !disabled && <TableBar editor={editor} />}
     </div>
   );
@@ -331,13 +434,24 @@ const LeaveModEnterToTheForm = Extension.create({
  * Each icon button carries its name as its accessible name and as a tooltip, because an icon alone
  * does not say which of the three kinds of list it makes.
  */
-function Toolbar({ editor, onEditAsMarkdown }: { editor: Editor; onEditAsMarkdown?: () => void }) {
+function Toolbar({
+  editor,
+  linkBox,
+  onEditAsMarkdown,
+}: {
+  editor: Editor;
+  linkBox: React.Ref<{ open: (anchor?: Element) => void }>;
+  onEditAsMarkdown?: () => void;
+}) {
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
       bold: current.isActive("bold"),
       italic: current.isActive("italic"),
       code: current.isActive("code"),
+      link: current.isActive("link"),
+      // False inside inline code and code blocks, which hold no other formatting.
+      canLink: current.can().setLink({ href: "https://example.com" }),
       heading1: current.isActive("heading", { level: 1 }),
       heading2: current.isActive("heading", { level: 2 }),
       heading3: current.isActive("heading", { level: 3 }),
@@ -355,7 +469,7 @@ function Toolbar({ editor, onEditAsMarkdown }: { editor: Editor; onEditAsMarkdow
     command(editor.chain().focus()).run();
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-border bg-muted/30 px-1 py-1">
+    <div className="@container flex flex-wrap items-center gap-0.5 border-b border-border bg-muted/30 px-1 py-1">
       <Mark
         label="Bold"
         icon={<Bold />}
@@ -374,6 +488,7 @@ function Toolbar({ editor, onEditAsMarkdown }: { editor: Editor; onEditAsMarkdow
         pressed={state.code}
         onPress={() => run((c) => c.toggleCode())}
       />
+      <LinkButton editor={editor} active={state.link} allowed={state.canLink} ref={linkBox} />
       <Divider />
       <Mark
         label="Heading 1"
@@ -438,18 +553,34 @@ function Toolbar({ editor, onEditAsMarkdown }: { editor: Editor; onEditAsMarkdow
         disabled={!state.canRedo}
         onPress={() => run((c) => c.redo())}
       />
+      {/*
+        The button with its name fits beside the others only when the toolbar is about 42rem wide;
+        below that it would wrap onto a second row of its own and push the text down. So below
+        43rem, which leaves room for differences in font rendering, the icon form shows instead,
+        and its name moves into a tooltip. Adding a toolbar button raises that width.
+      */}
       {onEditAsMarkdown && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="ml-auto"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onEditAsMarkdown}
-        >
-          <FileCode data-icon="inline-start" />
-          Edit as Markdown
-        </Button>
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="ml-auto hidden @min-[43rem]:inline-flex"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onEditAsMarkdown}
+          >
+            <FileCode data-icon="inline-start" />
+            Edit as Markdown
+          </Button>
+          <span className="ml-auto @min-[43rem]:hidden">
+            <Action
+              label="Edit as Markdown"
+              icon={<FileCode />}
+              disabled={false}
+              onPress={onEditAsMarkdown}
+            />
+          </span>
+        </>
       )}
     </div>
   );
@@ -531,6 +662,241 @@ function Mark({
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
+}
+
+/**
+ * The link button, and the box it opens where the link's address is typed.
+ *
+ * With text selected, the address is put on that text. With the caret inside a link, the box opens
+ * holding that link's address, to be changed or removed. With neither, the address is inserted as
+ * the link's own text, because there is no other text for the link to sit on.
+ *
+ * Cmd+K in the text opens the same box, through `ref`, and so does a click on a link, which passes
+ * the link so the box opens beside it rather than up at the toolbar.
+ *
+ * `allowed` is false inside inline code and code blocks, where a link cannot be placed: the button
+ * is disabled and Cmd+K does nothing, rather than the box opening and then failing to apply.
+ */
+function LinkButton({
+  editor,
+  active,
+  allowed,
+  ref,
+}: {
+  editor: Editor;
+  active: boolean;
+  allowed: boolean;
+  ref: React.Ref<{ open: (anchor?: Element) => void }>;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [address, setAddress] = React.useState("");
+  /** What the box is drawn beside: a clicked link, or the link button when null. */
+  const [anchor, setAnchor] = React.useState<Element | null>(null);
+  const inputId = React.useId();
+  const input = React.useRef<HTMLInputElement>(null);
+
+  // The box opens holding the address of the link the caret is in, or empty outside a link.
+  const openBox = (at: Element | null) => {
+    setAddress((editor.getAttributes("link").href as string | undefined) ?? "");
+    setAnchor(at);
+    setOpen(true);
+  };
+  React.useImperativeHandle(ref, () => ({
+    open: (at?: Element) => {
+      if (allowed) openBox(at ?? null);
+    },
+  }));
+
+  const apply = () => {
+    const href = withScheme(address.trim());
+    if (href === "") return;
+    if (!editor.state.selection.empty) {
+      editor.chain().focus().setLink({ href }).run();
+    } else if (active) {
+      editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+    } else {
+      /*
+        `unsetMark` after inserting: the Link extension lets a link grow as text is typed at its
+        end, so without this, whatever is typed after the inserted address would join the link.
+      */
+      editor
+        .chain()
+        .focus()
+        .insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] })
+        .unsetMark("link")
+        .run();
+    }
+    setOpen(false);
+  };
+
+  const remove = () => {
+    editor.chain().focus().unsetLink().run();
+    setOpen(false);
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) {
+          openBox(null);
+          return;
+        }
+        /*
+          Escape, or the link button pressed again, closes the box with the caret back in the
+          text. Any other way of closing leaves the focus where it went: a press elsewhere in the
+          text has placed the caret somewhere new, and Tab out of the box has moved to the next
+          control, which a keyboard user would otherwise be pulled back from into the text.
+        */
+        if (details.reason === "escape-key" || details.reason === "trigger-press") {
+          editor.commands.focus();
+        }
+        setOpen(next);
+      }}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Toggle
+                  size="sm"
+                  aria-label="Link"
+                  pressed={active}
+                  disabled={!allowed}
+                  // Keeps the editor's selection, which the link is put on when the box is applied.
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  <Link />
+                </Toggle>
+              }
+            />
+          }
+        />
+        <TooltipContent>Link</TooltipContent>
+      </Tooltip>
+      {/*
+        `initialFocus` puts the caret in the address field however the box was opened, so a URL
+        can be pasted straight after Cmd+K. `finalFocus={false}`: where the focus goes on closing
+        is decided in `onOpenChange`.
+      */}
+      <PopoverContent
+        align="start"
+        anchor={anchor ?? undefined}
+        initialFocus={input}
+        finalFocus={false}
+        className="flex flex-col gap-2"
+      >
+        <Label htmlFor={inputId}>Link address</Label>
+        <Input
+          ref={input}
+          id={inputId}
+          value={address}
+          placeholder="https://"
+          onChange={(event) => setAddress(event.target.value)}
+          onKeyDown={(event) => {
+            /*
+              Enter applies the address, with or without Cmd. React passes events from this box up
+              through the portal to the components the editor sits in, and the comment and tutor
+              boxes send their message on Cmd+Enter, so the key is stopped here. For the same
+              reason the box is not a `<form>`: its submit event would reach the comment form.
+            */
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.stopPropagation();
+              apply();
+            }
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          {active && (
+            <Button type="button" variant="ghost" size="sm" onClick={remove}>
+              Remove link
+            </Button>
+          )}
+          <Button type="button" size="sm" disabled={address.trim() === ""} onClick={apply}>
+            Apply
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Each character that wraps a selection when typed over it, and the character that closes it. */
+const PAIRS: Record<string, string> = {
+  "`": "`",
+  "'": "'",
+  '"': '"',
+  "‘": "’",
+  "“": "”",
+  "(": ")",
+  "[": "]",
+  "{": "}",
+};
+
+/**
+ * The address of the link under the pointer, in a tooltip beside it, with what a click does.
+ *
+ * Needed because a link in the editor shows only its text: without this, the address can be seen
+ * only by opening the link box. Drawn from the rendered link's `href` rather than from the
+ * document, so it shows exactly where a Cmd+click goes.
+ */
+function LinkAddress({ link }: { link: HTMLAnchorElement | null }) {
+  const href = link?.getAttribute("href") ?? "";
+  const modifier = onMac() ? "⌘" : "Ctrl";
+  return (
+    <Tooltip open={link !== null}>
+      {link && (
+        <TooltipContent anchor={link} className="max-w-sm flex-col items-start gap-0.5">
+          <span className="break-all">{href}</span>
+          <span className="opacity-70">Click to edit · {modifier}-click to open</span>
+        </TooltipContent>
+      )}
+    </Tooltip>
+  );
+}
+
+/**
+ * Whether the browser runs on a Mac, iPhone or iPad. Read when it is asked, in the browser, since
+ * the server has no `navigator`.
+ */
+function onMac() {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+}
+
+/**
+ * Whether Cmd is held on a Mac, or Ctrl elsewhere. On a Mac, Ctrl+click opens the context menu
+ * that holds "Copy link", and Ctrl+K deletes to the end of the line, so neither is taken there.
+ */
+function commandKeyHeld(event: { metaKey: boolean; ctrlKey: boolean }) {
+  return onMac() ? event.metaKey : event.ctrlKey;
+}
+
+/**
+ * The address with `https://` in front when it names no scheme of its own.
+ *
+ * An address typed as `docs.python.org` would otherwise be saved as a path on this site, and a
+ * fellow who clicked it would reach the LMS's own "page not found" screen.
+ *
+ * - An address beginning `/` or `#` is left alone, because it points at a page or heading on this
+ *   site on purpose.
+ * - Only `http://`, `https://`, `ftp://`, `mailto:` and `tel:` count as a scheme. So
+ *   `localhost:3000` is read as a host and port rather than a scheme called `localhost`, and
+ *   `javascript://…` is given `https://` in front like any other unknown text.
+ * - An address with `@` and no `/`, such as `name@school.org`, gets `mailto:`. With `https://` in
+ *   front, a browser would read the name as a login and open the school's website.
+ *
+ * Every address this returns is one the Link extension accepts, so the box never has to refuse
+ * one; `javascript:alert(1)` becomes a harmless web address that goes nowhere.
+ */
+function withScheme(address: string) {
+  if (address === "" || address.startsWith("/") || address.startsWith("#")) return address;
+  if (/^(https?|ftp):\/\//i.test(address) || /^(mailto|tel):/i.test(address)) {
+    return address;
+  }
+  if (address.includes("@") && !address.includes("/")) return `mailto:${address}`;
+  return `https://${address}`;
 }
 
 /** A button that does one thing once, such as inserting a table. */

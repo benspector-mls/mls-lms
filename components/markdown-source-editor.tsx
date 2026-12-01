@@ -59,6 +59,8 @@ import { cn } from "@/lib/utils";
  * - Cmd+B and Cmd+I (Ctrl on Windows and Linux) make the selection bold or italic, or the word the
  *   caret is in when nothing is selected. Pressed on text that is already bold or italic, they
  *   remove the asterisks instead. See `toggleEmphasis`.
+ * - A backtick, a quote or an opening bracket typed over selected text goes around the text instead
+ *   of replacing it, with the closing character after it. See `wrapSelectionInPairs`.
  * - Ctrl+Z and Cmd+Z undo, including an indent or an item the editor added; the history is
  *   CodeMirror's, which records every change it makes.
  * - Ctrl+Enter and Cmd+Enter are left alone, so the form around the box can use them to send.
@@ -151,6 +153,7 @@ export function MarkdownSourceEditor({
           */
           new LanguageSupport(markdownLanguage),
           syntaxHighlighting(markdownStyle),
+          wrapSelectionInPairs,
           fencedCodeColours,
           editorTheme,
           EditorView.lineWrapping,
@@ -369,6 +372,46 @@ function toggleEmphasis(marker: string, node: "StrongEmphasis" | "Emphasis"): St
     return true;
   };
 }
+
+/** Each character that wraps a selection when typed over it, and the character that closes it. */
+const PAIRS: Record<string, string> = {
+  "`": "`",
+  "'": "'",
+  '"': '"',
+  "‘": "’",
+  "“": "”",
+  "(": ")",
+  "[": "]",
+  "{": "}",
+};
+
+/**
+ * Typing one of `PAIRS` over selected text puts the pair around the text and keeps the text
+ * selected, so `print` with a backtick typed over it becomes `` `print` ``. Typed with nothing
+ * selected, the character is inserted alone, because closing every bracket as it opens would
+ * get in the way of prose, where an apostrophe is far more common than a quotation.
+ *
+ * With several selections, each is wrapped, unless one of them is empty, when the character
+ * replaces them all as typing normally would.
+ */
+const wrapSelectionInPairs = EditorView.inputHandler.of((view, _from, _to, text) => {
+  const close = PAIRS[text];
+  const { state } = view;
+  if (close === undefined || state.selection.ranges.some((range) => range.empty)) return false;
+  view.dispatch(
+    state.update(
+      state.changeByRange((range) => ({
+        changes: [
+          { from: range.from, insert: text },
+          { from: range.to, insert: close },
+        ],
+        range: EditorSelection.range(range.anchor + 1, range.head + 1),
+      })),
+      { scrollIntoView: true, userEvent: "input.type" },
+    ),
+  );
+  return true;
+});
 
 /** Marks a change that came from the `value` prop rather than from typing. */
 const fromProps = Annotation.define<boolean>();
