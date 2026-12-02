@@ -736,6 +736,11 @@ export const attendanceRouter = createTRPCRouter({
             day was removed or falls outside the program's dates, so there is one thing to do.
           */
           hasSchedule: scheduleOf(program) !== null,
+          /**
+           * The same schedule as one value, for the calendar, which asks of each past square
+           * whether the program met that day. Its days are `"YYYY-MM-DD"` strings already.
+           */
+          schedule: scheduleOf(program),
           /*
             The whole schedule, because the Attendance screen now holds the controls that set it as
             well as the calendar it produces. They were on the program's settings screen, which is
@@ -885,13 +890,16 @@ export const attendanceRouter = createTRPCRouter({
    * **Any dates are accepted, and only class days are written.** A date with no session — a
    * weekend, a removed holiday, a day ahead in a program with no schedule — has nothing to hold a
    * record and is passed over. So is a prepared session whose check-in never opened, for the reason
-   * `requireStarted` refuses one, and so is any day before the fellow joined, because the figures
-   * do not count those and a record there would be an excusal that changes nothing.
+   * `requireStarted` refuses one.
+   *
+   * **It is also how a fellow who joined late is handled.** Attendance measures every fellow on the
+   * roster against every session, so the instructor excuses the days before they joined, and an
+   * excused day counts neither for nor against them.
    *
    * **A day the fellow checked themselves into is kept and named**, the guard `removeDays` applies.
-   * They were in the room that day, and an excusal written over the arrival would lower their rate
-   * for a morning they attended. One such day can still be changed on that day's board. Any other
-   * record is replaced, including an earlier excusal and its note.
+   * They were in the room that day, and an excusal written over the arrival would take a morning
+   * they attended out of their figures. One such day can still be changed on that day's board. Any
+   * other record is replaced, including an earlier excusal and its note.
    *
    * Written in three batched queries rather than one upsert per day, because a stretch can be a
    * term long and a transaction holding hundreds of round trips can outlast its timeout. One audit
@@ -924,7 +932,6 @@ export const attendanceRouter = createTRPCRouter({
           select: {
             id: true,
             status: true,
-            createdAt: true,
             student: { select: { id: true, ...personNameSelect } },
           },
         }),
@@ -951,15 +958,13 @@ export const attendanceRouter = createTRPCRouter({
         });
       }
 
-      const enrolledFrom = schoolDayOf(enrollment.createdAt);
-      const from = input.from > enrolledFrom ? input.from : enrolledFrom;
       const note = input.note ? input.note : null;
 
       return inTransaction(ctx.db, async (tx) => {
         const sessions = await tx.attendanceSession.findMany({
           where: {
             programId: program.id,
-            date: { gte: dateColumnFor(from), lte: dateColumnFor(input.to) },
+            date: { gte: dateColumnFor(input.from), lte: dateColumnFor(input.to) },
             startedAt: { not: null },
           },
           orderBy: { date: "asc" },
@@ -1624,9 +1629,6 @@ export const attendanceRouter = createTRPCRouter({
       email: enrollment.student.email,
       githubUsername: enrollment.student.githubUsername,
       testStudentNumber: enrollment.student.testStudentNumber,
-      // The first school day they could have attended. Without this, somebody who joined in March
-      // reads as absent for all of February — a real number, in a real report, wrong against them.
-      enrolledFrom: schoolDayOf(enrollment.createdAt),
     });
 
     const summaryRecords: SummaryRecord[] = records.map((record) => ({
@@ -2283,7 +2285,6 @@ export const attendanceRouter = createTRPCRouter({
     const byId = new Map(sessions.map((session) => [session.id, session]));
 
     const programs = enrollments.map((enrollment) => {
-      const enrolledFrom = schoolDayOf(enrollment.createdAt);
       const mine = summarySessions.filter((session) => session.programId === enrollment.program.id);
       const myRecords = records.filter((record) => record.enrollmentId === enrollment.id);
 
@@ -2297,7 +2298,6 @@ export const attendanceRouter = createTRPCRouter({
             email: ctx.profile.email,
             githubUsername: ctx.profile.githubUsername,
             testStudentNumber: ctx.profile.testStudentNumber,
-            enrolledFrom,
           },
         ],
         myRecords.map((record) => ({
@@ -2329,7 +2329,6 @@ export const attendanceRouter = createTRPCRouter({
 
       return {
         program: enrollment.program,
-        enrolledFrom,
         summary: {
           eligible: summary.eligible,
           attended: summary.present + summary.late,
@@ -2423,7 +2422,6 @@ export const attendanceRouter = createTRPCRouter({
             email: ctx.profile.email,
             githubUsername: ctx.profile.githubUsername,
             testStudentNumber: ctx.profile.testStudentNumber,
-            enrolledFrom: schoolDayOf(enrollment.createdAt),
           },
         ],
         records.map((record) => ({
@@ -2450,7 +2448,6 @@ export const attendanceRouter = createTRPCRouter({
 
       return {
         program,
-        enrolledFrom: schoolDayOf(enrollment.createdAt),
         summary,
         /** When they actually arrive, overall and by weekday. See `lib/attendance/arrival.ts`. */
         arrivals,

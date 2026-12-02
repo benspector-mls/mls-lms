@@ -102,7 +102,7 @@ export function sessionShareOf(done: number, of: number): number | null {
   return of < DRIFT_RULE.windowNeedsAtLeast ? null : done / of;
 }
 
-/** Of the sessions counted, the share attended. Excused is still missed; see `summarize`. */
+/** Of the sessions counted, the share attended. Excused sessions are not counted; see `summarize`. */
 export function attendedShare(attendance: RecentAttendance): number | null {
   return sessionShareOf(attendance.missedOf - attendance.missed, attendance.missedOf);
 }

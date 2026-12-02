@@ -59,9 +59,9 @@ describe("sorting a roster into the Performance groups", () => {
     });
 
     /*
-      Joined in January, except the newcomer, who joined today and so has no mornings counted
-      against them. Without this every fellow would have joined today and every morning would be
-      before their time.
+      Joined in January, except the newcomer, who joined today. Attendance does not read when a
+      fellow enrolled, so the newcomer's mornings are excused below, which is how an instructor
+      handles a late joiner. The enrollment dates still matter to the work columns.
     */
     for (const enrollment of [clean!, missing!, lateLately!, test!]) {
       await tx().enrollment.update({
@@ -125,6 +125,7 @@ describe("sorting a roster into the Performance groups", () => {
         [clean!.id, "PRESENT"],
         [missing!.id, "PRESENT"],
         [lateLately!.id, index < 2 ? "PRESENT" : "LATE"],
+        [newcomer!.id, "EXCUSED"],
         [test!.id, "PRESENT"],
       ] as const;
 
@@ -263,11 +264,13 @@ describe("sorting a roster into the Performance groups", () => {
 
   /*
     Missing work counts against the whole roster, however recently somebody joined, so a fellow
-    with no mornings counted is placed by the four assignments they have not handed in.
+    whose every morning was excused, and so has none counted, is placed by the four assignments
+    they have not handed in.
   */
   it("a fellow with no mornings counted in the dates is placed by their work", async () => {
     const row = await fellow(ids.newcomer);
     expect(row?.attendance.dates.missedOf).toBe(0);
+    expect(row?.attendance.dates.excused).toBe(5);
     expect(row?.standing.bucket).toBe("needs-support");
   });
 

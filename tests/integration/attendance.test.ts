@@ -3177,15 +3177,16 @@ describe("excusing a fellow for a stretch of days", () => {
       expect(record.status).toBe("EXCUSED");
     });
 
-    // The figures do not count a day before the fellow joined, so a record there would change nothing.
-    it("and skips days before the fellow joined", async () => {
+    // How a late joiner is handled: attendance measures every fellow against every session, so the
+    // days before they joined are excused like any other.
+    it("and excuses days before the fellow joined", async () => {
       const joinedToday = await createCaller(tx(), world.instructorId).attendance.excuseDays({
         programId: world.programId,
         enrollmentId: world.students[1]!.id,
         from: daysFromToday(-5),
         to: daysFromToday(1),
       });
-      expect(joinedToday.excused).toEqual([daysFromToday(0), daysFromToday(1)]);
+      expect(joinedToday.excused).toEqual([daysFromToday(-2), daysFromToday(0), daysFromToday(1)]);
     });
   });
 

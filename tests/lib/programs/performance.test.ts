@@ -59,9 +59,10 @@ describe("shareOf", () => {
 });
 
 describe("attendedShare and arrivedOnTimeShare", () => {
-  // An excused session is still a missed one; the count beside it is for the reader, not the rule.
-  it("reads excused absences as absences", () => {
-    expect(attendedShare({ ...here, missed: 3, excused: 3 })).toBe(0.7);
+  // Excused sessions are already out of both counts it is given; the excused count beside them is
+  // for the reader and changes nothing here.
+  it("divides by the sessions that were not excused", () => {
+    expect(attendedShare({ ...here, missed: 1, missedOf: 8, excused: 2 })).toBe(0.875);
   });
 
   it("counts what went right, so a higher share is always better", () => {

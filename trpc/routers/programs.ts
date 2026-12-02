@@ -742,8 +742,8 @@ export const programsRouter = createTRPCRouter({
 
       /*
         Attendance, by `summarize` and the drift rule's window count, exactly as the fellow's record
-        reads it: the settled sessions inside the dates that the fellow was enrolled for. A session
-        that has not settled is not counted; see `recentAttendance`.
+        reads it: the settled sessions inside the dates, less any the fellow was excused for. A
+        session that has not settled is not counted; see `recentAttendance`.
       */
       const summarySessions = sessions.map((session) => ({
         id: session.id,
@@ -759,7 +759,6 @@ export const programsRouter = createTRPCRouter({
           email: enrollment.student.email,
           githubUsername: enrollment.student.githubUsername,
           testStudentNumber: enrollment.student.testStudentNumber,
-          enrolledFrom: schoolDayOf(enrollment.createdAt),
         })),
         records,
       );

@@ -96,11 +96,7 @@ function Panel({
             <AttendanceFigures summary={data.figures.attendance} />
           </div>
           {data.days.length > 0 && (
-            <AttendanceCalendar
-              days={calendarDaysOf(data.days)}
-              enrolledFrom={data.enrolledFrom}
-              today={today}
-            />
+            <AttendanceCalendar days={calendarDaysOf(data.days)} today={today} />
           )}
         </div>
       );

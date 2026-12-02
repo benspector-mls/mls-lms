@@ -120,13 +120,11 @@ async function Attendance({
         enrollmentId: summary.fellow.enrollmentId,
         person: summary.fellow,
         enrollment: "Active",
-        enrolledFrom: summary.fellow.enrolledFrom,
       })),
       ...removed.map((summary) => ({
         enrollmentId: summary.fellow.enrollmentId,
         person: summary.fellow,
         enrollment: "Removed",
-        enrolledFrom: summary.fellow.enrolledFrom,
       })),
     ],
     records: history.records,
@@ -154,7 +152,12 @@ async function Attendance({
           <div className="flex w-full max-w-5xl flex-col gap-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-medium">{formatSchoolDay(grid.day)}</h2>
-              <JumpToDate programId={programId} today={grid.day} />
+              <JumpToDate
+                programId={programId}
+                today={grid.day}
+                day={grid.day}
+                schedule={grid.program.schedule}
+              />
             </div>
             <AttendanceDay data={grid} />
           </div>
@@ -225,6 +228,7 @@ async function Attendance({
               programId={programId}
               today={grid.day}
               hasSchedule={grid.program.hasSchedule}
+              schedule={grid.program.schedule}
               startsAt={grid.program.attendanceStartsAt}
             />
           </div>

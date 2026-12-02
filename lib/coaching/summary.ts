@@ -88,7 +88,7 @@ export type PromptStanding = {
     excused: number;
     missed: number;
     rate: number | null;
-    /** Of the last `recentOf` sessions they were enrolled for. */
+    /** Of the last `recentOf` sessions that were not excused. */
     recentMissed: number;
     recentOf: number;
     recentLate: number;
@@ -237,7 +237,7 @@ function standingLines(standing: PromptStanding): string[] {
   const { attendance } = standing;
   const lines = [
     "### Attendance",
-    `Attended ${attendance.attended} of ${attendance.eligible} sessions since joining (${percent(attendance.rate)}): ${attendance.late} of those late, ${attendance.excused} excused, ${attendance.missed} missed.`,
+    `Attended ${attendance.attended} of ${attendance.eligible} counted sessions (${percent(attendance.rate)}): ${attendance.late} of those late, ${attendance.missed} missed. ${attendance.excused} more were excused, which counts neither for nor against them.`,
     attendance.recentOf === 0
       ? "No recent sessions yet."
       : `Recently: missed ${attendance.recentMissed} of the last ${attendance.recentOf} sessions, and late ${attendance.recentLate} times in the last ${attendance.recentLateOf}.`,

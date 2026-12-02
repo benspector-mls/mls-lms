@@ -783,7 +783,6 @@ export const coachingRouter = createTRPCRouter({
         topics,
         /** For the attendance calendar panel: the same days and start the record draws. */
         days: attendance.days,
-        enrolledFrom: schoolDayOf(session.enrollment.createdAt),
         gcf,
         figures: snapshotOf(courses, attendance, now),
         trends: {

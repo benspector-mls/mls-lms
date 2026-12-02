@@ -47,7 +47,7 @@ export type EnrollmentKey = {
   id: string;
   programId: string;
   studentId: string;
-  /** When they joined, which decides how many mornings count against them. */
+  /** When they joined. Attendance does not read it; every session counts for every fellow. */
   createdAt: Date;
 };
 
@@ -257,7 +257,6 @@ export async function attendanceStandingFor(db: Tx, enrollment: EnrollmentKey, a
         email: null,
         githubUsername: null,
         testStudentNumber: null,
-        enrolledFrom: schoolDayOf(enrollment.createdAt),
       },
     ],
     records.map((record) => ({

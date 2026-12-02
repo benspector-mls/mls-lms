@@ -2579,9 +2579,9 @@ enum AttendanceStatus {
   PRESENT
   LATE
   ABSENT
-  /// An absence with a reason. **It still counts as missed** — the note explains the miss rather
-  /// than removing it, which keeps one denominator and one rate that nobody has to interpret
-  /// before quoting it to a funder.
+  /// An absence with a reason an instructor accepted. **It counts neither for nor against the
+  /// fellow**: every attendance figure leaves it out of its denominator and reports it on its own.
+  /// It is also how the days before a late joiner arrived are recorded. See `lib/attendance/summary.ts`.
   EXCUSED
 
   @@schema("public")

@@ -70,9 +70,8 @@ export const SUBMISSION_STATUS_META: Record<SubmissionStatus, StatusMeta> = {
  * what a status is *called*, and a second map living beside the attendance logic is how two
  * screens come to use different words for the same row.
  *
- * **Excused is amber rather than green.** It still counts as a missed session — the note explains
- * the absence rather than undoing it — and a green pill would say the opposite of what the number
- * beneath it says.
+ * **Excused is amber rather than green.** The fellow was not there, and an excused session counts
+ * neither for nor against them, so a green pill would claim an attendance that did not happen.
  */
 export const ATTENDANCE_STATUS_META: Record<AttendanceStatus, StatusMeta> = {
   PRESENT: { label: "Present", tone: "success", description: "Here, within the on-time window." },
@@ -81,7 +80,8 @@ export const ATTENDANCE_STATUS_META: Record<AttendanceStatus, StatusMeta> = {
   EXCUSED: {
     label: "Excused",
     tone: "review",
-    description: "Missed the session for a reason an instructor accepted. Still counts as missed.",
+    description:
+      "Missed the session for a reason an instructor accepted. Not counted for or against them.",
   },
 };
 

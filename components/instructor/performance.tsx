@@ -362,9 +362,11 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
 
         <HelpSection title="Attendance">
           <HelpRule name="Attendance">
-            attended ÷ sessions held · excused still counts as missed
+            attended ÷ sessions held · excused sessions are left out
           </HelpRule>
-          <HelpRule name="On-time Arrivals">not late ÷ sessions held</HelpRule>
+          <HelpRule name="On-time Arrivals">
+            not late ÷ sessions held · excused sessions are left out
+          </HelpRule>
         </HelpSection>
 
         <HelpSection title="All courses, and each course">
@@ -527,7 +529,7 @@ function fraction(done: number, of: number): SortValue {
   return of === 0 ? null : done / of;
 }
 
-/** The sessions a fellow attended, as a count to divide. Excused is still missed. */
+/** The sessions a fellow attended, as a count to divide. Excused sessions are in neither number. */
 function attended(attendance: RecentAttendance): Counted {
   return { done: attendance.missedOf - attendance.missed, of: attendance.missedOf };
 }
@@ -637,8 +639,9 @@ function columnsFor(
       title: "Attendance",
       sortValue: (f) => fraction(attended(f.attendance.dates).done, f.attendance.dates.missedOf),
       /*
-        The excused count sits beside the figure because an excused session is still a missed one,
-        and a reader deciding whether to act on a red cell wants to know how much of it had a reason.
+        The excused count sits beside the figure because excused sessions are left out of it, and a
+        reader who sees "9 of 10" over a fortnight of eleven sessions should be told where the
+        eleventh went.
       */
       render: (f) => {
         const dates = attended(f.attendance.dates);

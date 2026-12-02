@@ -130,7 +130,7 @@ function ProgramWeek({
 
       <div className="flex items-end gap-1">
         {columns.map((day) => {
-          const kind = kindOf(byDay.get(day)?.session, day, row.enrolledFrom);
+          const kind = kindOf(byDay.get(day)?.session);
           const meta = CELL[kind];
           const marked = isMarked(kind);
           const description = marked

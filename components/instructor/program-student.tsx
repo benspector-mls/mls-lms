@@ -218,7 +218,7 @@ export function StudentPerformance({
             arrivals={data.arrivals}
           />
           <h3 className="border-t border-border pt-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Since they joined
+            Whole term
           </h3>
           <AttendanceFigures summary={data.summary} />
         </div>
@@ -233,11 +233,7 @@ export function StudentPerformance({
           draws it the same way, through the same two helpers.
         */}
         {data.days.length > 0 && (
-          <AttendanceCalendar
-            days={calendarDaysOf(data.days)}
-            enrolledFrom={data.enrolledFrom}
-            today={today}
-          />
+          <AttendanceCalendar days={calendarDaysOf(data.days)} today={today} />
         )}
       </section>
 
