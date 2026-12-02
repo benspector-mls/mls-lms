@@ -125,7 +125,8 @@ export class RepoSnapshotError extends Error {
  */
 export async function readRepoSnapshot(
   installationId: number,
-  params: { owner: string; repo: string; before: Date },
+  /** Null reads the branch's newest commit, whatever date it carries. */
+  params: { owner: string; repo: string; before: Date | null },
 ): Promise<RepoSnapshot> {
   const { owner, repo } = params;
   try {
@@ -136,12 +137,16 @@ export async function readRepoSnapshot(
       owner,
       repo,
       sha: branch,
-      until: params.before.toISOString(),
+      ...(params.before ? { until: params.before.toISOString() } : {}),
       per_page: 100,
     });
     const latest = commitList[0];
     if (!latest) {
-      throw new RepoSnapshotError(`it has no commit on ${branch} from before it was handed in`);
+      throw new RepoSnapshotError(
+        params.before
+          ? `it has no commit on ${branch} from before it was handed in`
+          : `it has no commit on ${branch}`,
+      );
     }
 
     const [{ data: tree }, { data: branchList }] = await Promise.all([
@@ -223,7 +228,8 @@ export async function readBranchChanges(
     branch: string;
     baseSha: string;
     baseFiles: { path: string; sha: string }[];
-    before: Date;
+    /** Null reads the branch's newest commit, whatever date it carries. */
+    before: Date | null;
   },
 ): Promise<BranchChanges | null> {
   const { owner, repo, branch } = params;
@@ -233,7 +239,7 @@ export async function readBranchChanges(
       owner,
       repo,
       sha: branch,
-      until: params.before.toISOString(),
+      ...(params.before ? { until: params.before.toISOString() } : {}),
       per_page: 1,
     });
     const latest = latestList[0];
@@ -296,6 +302,27 @@ export async function readBranchChanges(
     if (status === 404 || status === 422) {
       throw new RepoSnapshotError("GitHub could not compare it with the default branch");
     }
+    throw err;
+  }
+}
+
+/**
+ * When anything was last pushed to the repository, on any branch, or null when GitHub cannot say.
+ *
+ * GitHub's clock rather than a commit's date, which the fellow's own machine writes: a commit made
+ * before the hand-in and pushed after it still moves this. A private or deleted repository answers
+ * 404, which is null here because the grader reports that repository by name when it runs.
+ */
+export async function readLastPushedAt(
+  installationId: number,
+  params: { owner: string; repo: string },
+): Promise<Date | null> {
+  const octokit = await getInstallationOctokit(installationId);
+  try {
+    const { data } = await octokit.request("GET /repos/{owner}/{repo}", params);
+    return data.pushed_at ? new Date(data.pushed_at) : null;
+  } catch (err) {
+    if ((err as { status?: number }).status === 404) return null;
     throw err;
   }
 }

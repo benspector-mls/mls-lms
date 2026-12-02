@@ -23,7 +23,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { panelSurface } from "@/components/ui/card";
 import { composeReport, rowTotals, statedScoreInText } from "@/lib/grade/report-text";
-import { completionMeta, meetsCompletionThreshold, sectionLabel, shortSha } from "@/lib/status";
+import {
+  completionMeta,
+  formatDateTime,
+  meetsCompletionThreshold,
+  sectionLabel,
+  shortSha,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC, useTRPCClient } from "@/trpc/client";
 import {
@@ -39,7 +45,9 @@ import {
   effectiveReport,
   effectiveScore,
   listNames,
+  PushedAfterHandInNotice,
   useGenerateReport,
+  usePushesAfterHandIn,
 } from "@/components/instructor/review/shared";
 
 /**
@@ -1070,30 +1078,67 @@ export function DraftEditor({
  */
 function RegenerateRow({ submissionId, unsaved }: { submissionId: string; unsaved: boolean }) {
   const generate = useGenerateReport();
+  const pushes = usePushesAfterHandIn(submissionId);
+  // A run started from the single button sends no choice, which the server reads as HAND_IN.
+  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "HAND_IN") : undefined;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3">
-      <div className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">Not happy with this report?</span>
-        <span className="text-xs text-muted-foreground">
-          {unsaved
-            ? "Your latest change is still being saved."
-            : "Grading again runs the tests if needed and writes a fresh report. This one is kept."}
-        </span>
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={unsaved || generate.isPending}
-        onClick={() => generate.mutate({ submissionId })}
-      >
-        {generate.isPending ? (
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+    <div className="flex flex-col gap-3">
+      {pushes.length > 0 && <PushedAfterHandInNotice pushes={pushes} />}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium">Not happy with this report?</span>
+          <span className="text-xs text-muted-foreground">
+            {unsaved
+              ? "Your latest change is still being saved."
+              : "Grading again runs the tests if needed and writes a fresh report. This one is kept."}
+          </span>
+        </div>
+        {pushes.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unsaved || generate.isPending}
+              onClick={() => generate.mutate({ submissionId, asOf: "HAND_IN" })}
+            >
+              {pendingAsOf === "HAND_IN" ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
+              {pendingAsOf === "HAND_IN" ? "Grading again…" : "Grade as handed in"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unsaved || generate.isPending}
+              onClick={() => generate.mutate({ submissionId, asOf: "LATEST" })}
+            >
+              {pendingAsOf === "LATEST" ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
+              {pendingAsOf === "LATEST" ? "Grading again…" : "Grade the latest work"}
+            </Button>
+          </div>
         ) : (
-          <RotateCcw data-icon="inline-start" />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={unsaved || generate.isPending}
+            onClick={() => generate.mutate({ submissionId })}
+          >
+            {generate.isPending ? (
+              <Loader2 data-icon="inline-start" className="animate-spin" />
+            ) : (
+              <RotateCcw data-icon="inline-start" />
+            )}
+            {generate.isPending ? "Grading again…" : "Grade again"}
+          </Button>
         )}
-        {generate.isPending ? "Grading again…" : "Grade again"}
-      </Button>
+      </div>
     </div>
   );
 }
@@ -1239,6 +1284,27 @@ function ModelMetaBar({ draft }: { draft: Draft }) {
       value: tokens > 0 ? asNumber(usage.cacheWriteTokens).toLocaleString() : "—",
     },
   ];
+
+  /*
+    Which state of a linked repository the report read, because the review screen offers both
+    whenever the fellow pushed after handing in, and an instructor approving later has to know
+    whether the score credits that later work. Only on drafts that read a repository and recorded
+    the time they read it up to.
+  */
+  const repositories = Array.isArray(meta.repositories)
+    ? (meta.repositories as { handedInAt?: unknown; readUpTo?: unknown }[])
+    : [];
+  const latestRead = repositories.find(
+    (read) => typeof read.readUpTo === "string" && read.readUpTo !== read.handedInAt,
+  );
+  if (repositories.some((read) => typeof read.readUpTo === "string")) {
+    items.push({
+      label: "Work graded",
+      value: latestRead
+        ? `Latest, as of ${formatDateTime(new Date(latestRead.readUpTo as string))}`
+        : "As handed in",
+    });
+  }
 
   if (items.every((item) => item.value === "—")) return null;
 

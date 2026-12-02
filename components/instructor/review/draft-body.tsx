@@ -46,7 +46,9 @@ import {
   effectiveReport,
   effectiveScore,
   postedCommentUrl,
+  PushedAfterHandInNotice,
   useGenerateReport,
+  usePushesAfterHandIn,
 } from "@/components/instructor/review/shared";
 /** Routes to the presentation for whatever state the grading run is actually in. */
 export function DraftBody({
@@ -463,7 +465,10 @@ function GeneratePanel({
   onWrite?: () => void;
 }) {
   const generate = useGenerateReport();
+  const pushes = usePushesAfterHandIn(submission.id);
   const title = retry ? "Generate another report" : "Generate a report";
+  // A run started from the single button sends no choice, which the server reads as HAND_IN.
+  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "HAND_IN") : undefined;
 
   return (
     <Card>
@@ -487,18 +492,48 @@ function GeneratePanel({
           </Alert>
         )}
 
+        {pushes.length > 0 && <PushedAfterHandInNotice pushes={pushes} />}
+
         <div className="flex flex-wrap items-center gap-3">
-          <Button
-            disabled={!data.canGenerate || generate.isPending}
-            onClick={() => generate.mutate({ submissionId: submission.id })}
-          >
-            {generate.isPending ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <Bot data-icon="inline-start" />
-            )}
-            {generate.isPending ? "Running tests and grading…" : label}
-          </Button>
+          {pushes.length > 0 ? (
+            <>
+              <Button
+                disabled={!data.canGenerate || generate.isPending}
+                onClick={() => generate.mutate({ submissionId: submission.id, asOf: "HAND_IN" })}
+              >
+                {pendingAsOf === "HAND_IN" ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <Bot data-icon="inline-start" />
+                )}
+                {pendingAsOf === "HAND_IN" ? "Grading…" : "Grade as handed in"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!data.canGenerate || generate.isPending}
+                onClick={() => generate.mutate({ submissionId: submission.id, asOf: "LATEST" })}
+              >
+                {pendingAsOf === "LATEST" ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <Bot data-icon="inline-start" />
+                )}
+                {pendingAsOf === "LATEST" ? "Grading…" : "Grade the latest work"}
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={!data.canGenerate || generate.isPending}
+              onClick={() => generate.mutate({ submissionId: submission.id })}
+            >
+              {generate.isPending ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Bot data-icon="inline-start" />
+              )}
+              {generate.isPending ? "Running tests and grading…" : label}
+            </Button>
+          )}
 
           {onWrite && !generate.isPending && (
             <Button variant="outline" onClick={onWrite}>

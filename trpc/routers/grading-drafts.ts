@@ -20,6 +20,7 @@ import { teachableSubmission } from "@/lib/courses/scope";
 import { inTransaction } from "@/lib/prisma";
 import { GradingAssetsError } from "@/lib/grade/assets";
 import { generateReportFor } from "@/lib/grade/generate";
+import { pushesAfterHandIn } from "@/lib/grade/generate-document-report";
 import { NO_RULE_SET_MESSAGE } from "@/lib/rubrics/versions";
 import { ReportGenerationError } from "@/lib/grade/generate-report";
 import { ProviderError } from "@/lib/grade/provider";
@@ -148,7 +149,17 @@ export const gradingDraftsRouter = createTRPCRouter({
    * a queue. Automatic triggering is Phase 4 and calls the same function.
    */
   generate: instructorProcedure
-    .input(z.object({ submissionId: z.string().uuid() }))
+    .input(
+      z.object({
+        submissionId: z.string().uuid(),
+        /**
+         * Which state of a linked repository to grade, chosen when it was pushed to after the
+         * hand-in (`pushesAfterHandIn`). Optional so that a screen loaded before the choice
+         * existed keeps grading the work as handed in.
+         */
+        asOf: z.enum(["HAND_IN", "LATEST"]).default("HAND_IN"),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const submission = await teachableSubmission(ctx, input.submissionId, {
         id: true,
@@ -203,7 +214,7 @@ export const gradingDraftsRouter = createTRPCRouter({
       });
 
       try {
-        return await generateReportFor(submission.id);
+        return await generateReportFor(submission.id, { asOf: input.asOf });
       } catch (err) {
         // Preconditions rather than server errors: the submission is not ready, or
         // the assignment is not configured. Both are fixable and neither is a bug.
@@ -670,6 +681,20 @@ export const gradingDraftsRouter = createTRPCRouter({
         data: { status: "SUPERSEDED" },
         select: { id: true, status: true },
       });
+    }),
+
+  /**
+   * The repositories this submission links to that were pushed to after the hand-in.
+   *
+   * Its own query rather than a field of `listForSubmission`, because it asks GitHub: every review
+   * screen reads that list, and it would otherwise wait on GitHub and fail when GitHub does. A
+   * failure here costs only the notice.
+   */
+  pushesAfterHandIn: instructorProcedure
+    .input(z.object({ submissionId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const submission = await teachableSubmission(ctx, input.submissionId, { id: true });
+      return pushesAfterHandIn(submission.id);
     }),
 
   /**

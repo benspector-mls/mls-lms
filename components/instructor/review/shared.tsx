@@ -8,12 +8,15 @@
  * and nothing else — a piece used in one place belongs beside its one caller, not here.
  */
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { GitCommitHorizontal } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { readReportRows, type ReportRow } from "@/lib/grade/report-text";
+import { formatDateTime } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -23,6 +26,7 @@ export type QueueSubmission =
 export type DraftList = RouterOutputs["gradingDrafts"]["listForSubmission"];
 export type Draft = DraftList["drafts"][number];
 export type Section = Draft["sections"][number];
+export type PushAfterHandIn = RouterOutputs["gradingDrafts"]["pushesAfterHandIn"][number];
 
 /** An instructor's edit where there is one, the model's output where there is not. */
 export function effectiveScore(section: Section): number | null {
@@ -137,5 +141,48 @@ export function useGenerateReport() {
         },
       }),
     ),
+  );
+}
+
+/**
+ * The linked repositories pushed to after the hand-in, which is when grading offers a choice of
+ * which work to read. Empty while the answer loads and when GitHub could not be asked, so the
+ * screen then shows the one button it always had.
+ */
+export function usePushesAfterHandIn(submissionId: string): PushAfterHandIn[] {
+  const trpc = useTRPC();
+  const { data } = useQuery({
+    ...trpc.gradingDrafts.pushesAfterHandIn.queryOptions({ submissionId }),
+    // Each look is a request to GitHub, and a push in the last minute changes nothing about the
+    // choice the instructor is making.
+    staleTime: 60_000,
+    // Each retry is another round of requests to GitHub, and the server already leaves out a
+    // repository GitHub will not describe, so what reaches here is not worth repeating.
+    retry: false,
+  });
+  return data ?? [];
+}
+
+/** Says which linked repositories changed after the hand-in, above the two ways to grade them. */
+export function PushedAfterHandInNotice({ pushes }: { pushes: PushAfterHandIn[] }) {
+  return (
+    <Alert>
+      <GitCommitHorizontal className="size-4" />
+      <AlertTitle>New work since the hand-in</AlertTitle>
+      <AlertDescription>
+        {pushes.map((push) => (
+          <p key={push.repository}>
+            {push.repository} was handed in {formatDateTime(push.handedInAt)} and last pushed to
+            GitHub {formatDateTime(push.lastPushedAt)}.
+          </p>
+        ))}
+        <p>
+          Grading as handed in reads the commits dated before the hand-in, which includes a commit
+          made before the hand-in and pushed after it. Grading the latest work reads each branch as
+          it is now. Either way, the default branch is read along with up to three other branches
+          that hold work it lacks.
+        </p>
+      </AlertDescription>
+    </Alert>
   );
 }

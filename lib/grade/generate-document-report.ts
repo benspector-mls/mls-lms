@@ -9,6 +9,7 @@ import {
   fetchRepoFile,
   MAX_FETCHED_FILE_BYTES,
   readBranchChanges,
+  readLastPushedAt,
   readRepoSnapshot,
   RepoSnapshotError,
   type BranchChanges,
@@ -55,8 +56,25 @@ import { ReportValidationError } from "./schema";
 
 const SECTION_TYPE = "document";
 
+/**
+ * Which state of a linked repository the model reads: as it stood when the fellow handed it in,
+ * or as it stands now. The instructor chooses when the repository was pushed to after the hand-in
+ * (`pushesAfterHandIn`). Every other kind of hand-in is read as it is now either way.
+ */
+export type GradeAsOf = "HAND_IN" | "LATEST";
+
+/**
+ * When a linked repository counts as handed in: the later of when the link was attached and when
+ * the work was last declared ready, because declaring it ready again moves `lastActivityAt` and
+ * leaves the link as it was, so a resubmission is graded at the commit the fellow resubmitted.
+ */
+function handInTime(lastActivityAt: Date | null, linkAttachedAt: Date): Date {
+  return lastActivityAt && lastActivityAt > linkAttachedAt ? lastActivityAt : linkAttachedAt;
+}
+
 export async function generateDocumentReportForSubmission(
   submissionId: string,
+  options: { asOf: GradeAsOf } = { asOf: "HAND_IN" },
 ): Promise<GradingDraft> {
   const submission = await db.submission.findUnique({
     where: { id: submissionId },
@@ -147,14 +165,13 @@ export async function generateDocumentReportForSubmission(
         if (repositories.some((read) => read.repository === `${repoRef.owner}/${repoRef.repo}`)) {
           continue;
         }
-        // The later of the two, because declaring work ready again moves `lastActivityAt` and
-        // leaves the link as it was: a resubmission is graded at the commit the fellow resubmitted.
-        const handedInAt =
-          submission.lastActivityAt && submission.lastActivityAt > artifact.createdAt
-            ? submission.lastActivityAt
-            : artifact.createdAt;
+        const handedInAt = handInTime(submission.lastActivityAt, artifact.createdAt);
         try {
-          const read = await readRepository(repoRef, handedInAt);
+          const read = await readRepository(
+            repoRef,
+            handedInAt,
+            options.asOf === "LATEST" ? new Date() : null,
+          );
           parts.push(...read.parts);
           refused.push(...read.refused);
           repositories.push(read.record);
@@ -460,8 +477,12 @@ type RepositoryRead = {
   branch: string;
   commitSha: string;
   filesSent: number;
-  /** Each other branch whose own work was sent, at its last commit before the hand-in. */
+  /** Each other branch whose own work was sent, at its last commit before `readUpTo`. */
   otherBranches: { branch: string; commitSha: string; filesSent: number }[];
+  handedInAt: string;
+  /** The time the repository was read as of: the hand-in, or the moment of grading when the
+   * instructor chose to grade the latest work. */
+  readUpTo: string;
 };
 
 /**
@@ -482,13 +503,22 @@ const MAX_OTHER_BRANCHES = 3;
  * otherwise be scored as never having done the work. Each such branch contributes only the files
  * its own commits add or change, labeled with the branch name (`owner/repo [menu]/menu.py`) so
  * that two versions of one file stay apart, and its commits join the history part.
+ *
+ * `latest` is the moment of grading when the instructor chose to grade the work as it stands now,
+ * and null to read it as it stood at the hand-in. Every branch is read up to the same moment.
  */
 async function readRepository(
   ref: { owner: string; repo: string },
   handedInAt: Date,
+  latest: Date | null,
 ): Promise<{ parts: DocumentPart[]; refused: Refusal[]; record: RepositoryRead }> {
   const installationId = getConfiguredInstallationId();
-  const snapshot = await readRepoSnapshot(installationId, { ...ref, before: handedInAt });
+  const readUpTo = latest ?? handedInAt;
+  // The latest work is each branch's newest commit, with no date cutoff: a commit's date is written
+  // by the fellow's own machine, and a clock running fast would otherwise hide a commit dated after
+  // the moment of grading.
+  const before = latest ? null : handedInAt;
+  const snapshot = await readRepoSnapshot(installationId, { ...ref, before });
   const name = `${ref.owner}/${ref.repo}`;
 
   const refused: Refusal[] = [];
@@ -519,7 +549,7 @@ async function readRepository(
             branch,
             baseSha: snapshot.commitSha,
             baseFiles: snapshot.files,
-            before: handedInAt,
+            before,
           });
           if (changes) ahead.push(changes);
           else unchanged.push(branch);
@@ -615,14 +645,21 @@ async function readRepository(
   });
 
   const handedIn = handedInAt.toISOString().replace("T", " ").slice(0, 16);
+  const cutoff = latest ? "this report was generated" : "the hand-in";
   const commitLine = (commit: { sha: string; date: string; message: string }) =>
     `- ${commit.date.replace("T", " ").slice(0, 16)} UTC ${commit.sha.slice(0, 7)} ${commit.message}`;
   const historyLines = [
     `Branches in the repository now, which may include ones created after the hand-in: ` +
       `${snapshot.branches.join(", ")}.`,
     ``,
-    `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
-      `commit on ${snapshot.branch} before the work was handed in at ${handedIn} UTC.`,
+    latest
+      ? `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
+        `commit on ${snapshot.branch} when this report was generated at ` +
+        `${latest.toISOString().replace("T", " ").slice(0, 16)} UTC. The work was handed in ` +
+        `earlier, at ${handedIn} UTC, and the instructor chose to grade the work as it stands ` +
+        `now, including commits made after the hand-in.`
+      : `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
+        `commit on ${snapshot.branch} before the work was handed in at ${handedIn} UTC.`,
     ``,
     `Commits on ${snapshot.branch} up to that commit, newest first` +
       (snapshot.commits.length === 100 ? " (the most recent 100 only)" : "") +
@@ -633,9 +670,9 @@ async function readRepository(
     historyLines.push(
       ``,
       `The files labeled ${name} [${changes.branch}]/ are from commit ` +
-        `${changes.commitSha.slice(0, 7)}, the last commit on ${changes.branch} before the ` +
-        `hand-in. They are only the files that the commits on ${changes.branch} listed below add ` +
-        `or change.`,
+        `${changes.commitSha.slice(0, 7)}, the last commit on ${changes.branch} before ` +
+        `${cutoff}. They are only the files that the commits on ${changes.branch} listed below ` +
+        `add or change.`,
     );
     if (changes.removed.length > 0) {
       historyLines.push(`Files those commits delete: ${changes.removed.join(", ")}.`);
@@ -653,7 +690,7 @@ async function readRepository(
   if (unchanged.length > 0) {
     historyLines.push(
       ``,
-      `Branches with no work from before the hand-in that ${snapshot.branch} lacks: ` +
+      `Branches with no work from before ${cutoff} that ${snapshot.branch} lacks: ` +
         `${unchanged.sort().join(", ")}.`,
     );
   }
@@ -676,8 +713,72 @@ async function readRepository(
         commitSha: changes.commitSha,
         filesSent: filesSent.get(`${name} [${changes.branch}]`) ?? 0,
       })),
+      handedInAt: handedInAt.toISOString(),
+      readUpTo: readUpTo.toISOString(),
     },
   };
+}
+
+/** A linked repository pushed to after it was handed in. */
+export type PushAfterHandIn = { repository: string; handedInAt: Date; lastPushedAt: Date };
+
+/**
+ * The repositories a fellow linked and then pushed to after handing them in, so the instructor can
+ * choose which state of the work to grade before a report is written.
+ *
+ * Empty for a repository assignment, which is graded from its pull request, and for a team
+ * member's copy of the team's grade, which holds no links of its own. One request to GitHub per
+ * linked repository. A repository GitHub will not describe is left out here, because the grader
+ * reports it by name when it runs.
+ *
+ * Because "as handed in" reads commits by the date written into them, a commit made before the
+ * hand-in and pushed after it is reported here and is still graded as handed in.
+ */
+export async function pushesAfterHandIn(submissionId: string): Promise<PushAfterHandIn[]> {
+  const submission = await db.submission.findUnique({
+    where: { id: submissionId },
+    select: {
+      lastActivityAt: true,
+      assignment: { select: { kind: true } },
+      artifacts: {
+        where: { kind: "LINK" },
+        orderBy: { createdAt: "asc" },
+        select: { url: true, createdAt: true },
+      },
+    },
+  });
+  if (!submission || submission.assignment.kind === "REPO") return [];
+
+  // The first link to each repository, the same one the grader reads it by.
+  const links = new Map<string, { owner: string; repo: string; handedInAt: Date }>();
+  for (const artifact of submission.artifacts) {
+    const ref = artifact.url ? parseGithubRepoUrl(artifact.url) : null;
+    const name = ref ? `${ref.owner}/${ref.repo}` : null;
+    if (ref && name && !links.has(name)) {
+      links.set(name, {
+        ...ref,
+        handedInAt: handInTime(submission.lastActivityAt, artifact.createdAt),
+      });
+    }
+  }
+  if (links.size === 0) return [];
+
+  const installationId = getConfiguredInstallationId();
+  const pushes: PushAfterHandIn[] = [];
+  for (const [repository, link] of links) {
+    // One repository GitHub refuses to describe, or a limit on requests, leaves out that
+    // repository only, so the notice still reaches the instructor for the others.
+    let lastPushedAt: Date | null = null;
+    try {
+      lastPushedAt = await readLastPushedAt(installationId, link);
+    } catch {
+      continue;
+    }
+    if (lastPushedAt && lastPushedAt > link.handedInAt) {
+      pushes.push({ repository, handedInAt: link.handedInAt, lastPushedAt });
+    }
+  }
+  return pushes;
 }
 
 /**
@@ -686,4 +787,5 @@ async function readRepository(
  */
 // `document-2026-11-16.1` can carry a GitHub repository's files and its commit history.
 // `document-2026-12-01.1` also carries the work on up to three branches the default branch lacks.
-const PROMPT_VERSION = "document-2026-12-01.1";
+// `document-2026-12-01.2` can read a repository as it stands now, and says so, when asked to.
+const PROMPT_VERSION = "document-2026-12-01.2";
