@@ -165,15 +165,6 @@ export function AssembledSectionEditor({
         */}
         <SectionNotes section={section} />
 
-        {unsaved && onReset && (
-          <div className="flex justify-end">
-            <Button size="sm" variant="ghost" onClick={onReset}>
-              <Undo2 data-icon="inline-start" />
-              Undo
-            </Button>
-          </div>
-        )}
-
         {previewing ? (
           <div className="rounded-md border border-border bg-muted/20 p-4">
             <Markdown
@@ -192,6 +183,20 @@ export function AssembledSectionEditor({
               onChange={(summaryMarkdown) => onParts({ ...parts, summaryMarkdown })}
               ariaLabel={`${label} summary`}
               emptyText="No summary was written for this section."
+              /*
+                Beside Preview rather than on a row of its own. Undo shows only until the autosave
+                stores the change, a few seconds later, and a row that came and went with it pushed
+                everything beneath it down and then pulled it back up.
+              */
+              actions={
+                unsaved &&
+                onReset && (
+                  <Button size="sm" variant="ghost" onClick={onReset}>
+                    <Undo2 data-icon="inline-start" />
+                    Undo
+                  </Button>
+                )
+              }
             />
 
             {/*
