@@ -8,8 +8,10 @@ import { getConfiguredInstallationId } from "../github/app-client";
 import {
   fetchRepoFile,
   MAX_FETCHED_FILE_BYTES,
+  readBranchChanges,
   readRepoSnapshot,
   RepoSnapshotError,
+  type BranchChanges,
 } from "../github/files";
 import { exportPrivateDocMarkdown, exportPublicDoc, GoogleDocError } from "../google/docs";
 import { readSubmissionUpload } from "../uploads/storage";
@@ -18,6 +20,8 @@ import { crossCheck } from "./cross-check";
 import { effectiveSection } from "./delivery";
 import {
   isGithubUrl,
+  MAX_REPO_BYTES,
+  MAX_REPO_FILES,
   parseGithubRepoUrl,
   partFromUpload,
   selectRepoFiles,
@@ -451,7 +455,20 @@ export async function generateDocumentReportForSubmission(
 }
 
 /** What `modelMetadata` records about one repository the model was shown. */
-type RepositoryRead = { repository: string; branch: string; commitSha: string; filesSent: number };
+type RepositoryRead = {
+  repository: string;
+  branch: string;
+  commitSha: string;
+  filesSent: number;
+  /** Each other branch whose own work was sent, at its last commit before the hand-in. */
+  otherBranches: { branch: string; commitSha: string; filesSent: number }[];
+};
+
+/**
+ * At most this many branches besides the default one are read: the ones with the most recent
+ * commits, which are the likeliest to hold the work being graded. The rest are named as unread.
+ */
+const MAX_OTHER_BRANCHES = 3;
 
 /**
  * A repository a fellow handed in by link, as the parts a prompt can carry.
@@ -460,6 +477,11 @@ type RepositoryRead = { repository: string; branch: string; commitSha: string; f
  * one more part holding the branch names and the commit list, because a rubric may score how the
  * work was made (small, frequent commits; a branch kept apart from the one that is always
  * working), and the files at one commit cannot show that.
+ *
+ * Work left on another branch is read as well, because a fellow who never merged that branch would
+ * otherwise be scored as never having done the work. Each such branch contributes only the files
+ * its own commits add or change, labeled with the branch name (`owner/repo [menu]/menu.py`) so
+ * that two versions of one file stay apart, and its commits join the history part.
  */
 async function readRepository(
   ref: { owner: string; repo: string },
@@ -469,24 +491,102 @@ async function readRepository(
   const snapshot = await readRepoSnapshot(installationId, { ...ref, before: handedInAt });
   const name = `${ref.owner}/${ref.repo}`;
 
-  const selection = selectRepoFiles(snapshot.files, MAX_FETCHED_FILE_BYTES);
-  const refused: Refusal[] = selection.refused.map((item) => ({
-    ...item,
-    label: `${name}/${item.label}`,
-  }));
+  const refused: Refusal[] = [];
   if (snapshot.truncated) {
     refused.push({ label: name, reason: "GitHub listed only part of the repository's files" });
+  }
+
+  // ---- The other branches, each as the work it adds to the default branch -----------------
+  const ahead: BranchChanges[] = [];
+  const unchanged: string[] = [];
+  // Branches a bot made, such as Dependabot's dependency updates, hold no work of the fellow's and
+  // would otherwise take the places of the fellow's own branches when they are more recent.
+  const otherNames = snapshot.branches.filter(
+    (branch) =>
+      branch !== snapshot.branch &&
+      !branch.startsWith("dependabot/") &&
+      !branch.startsWith("renovate/"),
+  );
+  // Ten branches at a time, for the reason given below. Each branch's own requests run one after
+  // another, so ten branches are ten requests at once.
+  for (let start = 0; start < otherNames.length; start += 10) {
+    const batch = otherNames.slice(start, start + 10);
+    await Promise.all(
+      batch.map(async (branch) => {
+        try {
+          const changes = await readBranchChanges(installationId, {
+            ...ref,
+            branch,
+            baseSha: snapshot.commitSha,
+            baseFiles: snapshot.files,
+            before: handedInAt,
+          });
+          if (changes) ahead.push(changes);
+          else unchanged.push(branch);
+        } catch (err) {
+          // Only a branch GitHub cannot compare is named as unread. Any other failure, such as
+          // GitHub limiting requests, is thrown, for the same reason as for the default branch:
+          // the branch may hold all of the fellow's work, and grading without it would score
+          // that work as missing.
+          if (!(err instanceof RepoSnapshotError)) throw err;
+          refused.push({ label: `${name} [${branch}]`, reason: err.message });
+        }
+      }),
+    );
+  }
+  ahead.sort((a, b) => b.committedAt.localeCompare(a.committedAt));
+  const branchesRead = ahead.slice(0, MAX_OTHER_BRANCHES);
+  for (const skipped of ahead.slice(MAX_OTHER_BRANCHES)) {
+    refused.push({
+      label: `${name} [${skipped.branch}]`,
+      reason: `only the ${MAX_OTHER_BRANCHES} branches with the most recent commits are read`,
+    });
+  }
+  for (const changes of branchesRead) {
+    if (changes.truncated) {
+      refused.push({
+        label: `${name} [${changes.branch}]`,
+        reason: "GitHub listed only part of the branch's changed files",
+      });
+    }
+  }
+
+  // ---- Which files to download: the default branch's, then each branch's own ---------------
+  //
+  // One allowance for the whole repository, spent on the default branch first. Each branch having
+  // its own would let one repository send four times what it could before, and a request larger
+  // than the model accepts fails the draft.
+  const room = { files: MAX_REPO_FILES, bytes: MAX_REPO_BYTES };
+  const sources = [
+    { prefix: name, sha: snapshot.commitSha, files: snapshot.files },
+    ...branchesRead.map((changes) => ({
+      prefix: `${name} [${changes.branch}]`,
+      sha: changes.commitSha,
+      files: changes.changed,
+    })),
+  ];
+  const wanted: { prefix: string; sha: string; path: string }[] = [];
+  for (const source of sources) {
+    const selection = selectRepoFiles(source.files, MAX_FETCHED_FILE_BYTES, room);
+    room.files -= selection.kept.length;
+    room.bytes -= selection.bytes;
+    refused.push(
+      ...selection.refused.map((item) => ({ ...item, label: `${source.prefix}/${item.label}` })),
+    );
+    for (const path of selection.kept) {
+      wanted.push({ prefix: source.prefix, sha: source.sha, path });
+    }
   }
 
   // Ten at a time, because GitHub answers a burst of simultaneous requests by refusing them, and
   // a batch of submissions graded together would otherwise send hundreds at once.
   const contents: (string | null)[] = [];
-  for (let start = 0; start < selection.kept.length; start += 10) {
-    const batch = selection.kept.slice(start, start + 10);
+  for (let start = 0; start < wanted.length; start += 10) {
+    const batch = wanted.slice(start, start + 10);
     contents.push(
       ...(await Promise.all(
-        batch.map((path) =>
-          fetchRepoFile(installationId, { ...ref, ref: snapshot.commitSha, path }),
+        batch.map((file) =>
+          fetchRepoFile(installationId, { ...ref, ref: file.sha, path: file.path }),
         ),
       )),
     );
@@ -498,9 +598,10 @@ async function readRepository(
   }
 
   const parts: DocumentPart[] = [];
-  selection.kept.forEach((path, index) => {
+  const filesSent = new Map<string, number>();
+  wanted.forEach((file, index) => {
     const text = contents[index];
-    const label = `${name}/${path}`;
+    const label = `${file.prefix}/${file.path}`;
     if (text === null) {
       refused.push({ label, reason: "GitHub did not return the file" });
     } else if (text.includes("\u0000")) {
@@ -509,29 +610,57 @@ async function readRepository(
       refused.push({ label, reason: "not a text file" });
     } else {
       parts.push({ label, kind: "text", text });
+      filesSent.set(file.prefix, (filesSent.get(file.prefix) ?? 0) + 1);
     }
   });
 
   const handedIn = handedInAt.toISOString().replace("T", " ").slice(0, 16);
-  const commitLines = snapshot.commits.map(
-    (commit) =>
-      `- ${commit.date.replace("T", " ").slice(0, 16)} UTC ${commit.sha.slice(0, 7)} ${commit.message}`,
-  );
+  const commitLine = (commit: { sha: string; date: string; message: string }) =>
+    `- ${commit.date.replace("T", " ").slice(0, 16)} UTC ${commit.sha.slice(0, 7)} ${commit.message}`;
+  const historyLines = [
+    `Branches in the repository now, which may include ones created after the hand-in: ` +
+      `${snapshot.branches.join(", ")}.`,
+    ``,
+    `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
+      `commit on ${snapshot.branch} before the work was handed in at ${handedIn} UTC.`,
+    ``,
+    `Commits on ${snapshot.branch} up to that commit, newest first` +
+      (snapshot.commits.length === 100 ? " (the most recent 100 only)" : "") +
+      `:`,
+    ...snapshot.commits.map(commitLine),
+  ];
+  for (const changes of branchesRead) {
+    historyLines.push(
+      ``,
+      `The files labeled ${name} [${changes.branch}]/ are from commit ` +
+        `${changes.commitSha.slice(0, 7)}, the last commit on ${changes.branch} before the ` +
+        `hand-in. They are only the files that the commits on ${changes.branch} listed below add ` +
+        `or change.`,
+    );
+    if (changes.removed.length > 0) {
+      historyLines.push(`Files those commits delete: ${changes.removed.join(", ")}.`);
+    }
+    historyLines.push(
+      ``,
+      `Commits on ${changes.branch} that ${snapshot.branch} does not have, newest first` +
+        (changes.commits.length < changes.aheadBy
+          ? ` (${changes.commits.length} of ${changes.aheadBy})`
+          : "") +
+        `:`,
+      ...changes.commits.map(commitLine),
+    );
+  }
+  if (unchanged.length > 0) {
+    historyLines.push(
+      ``,
+      `Branches with no work from before the hand-in that ${snapshot.branch} lacks: ` +
+        `${unchanged.sort().join(", ")}.`,
+    );
+  }
   parts.push({
     label: `${name}: commit history and branches`,
     kind: "text",
-    text: [
-      `Branches in the repository now, which may include ones created after the hand-in: ` +
-        `${snapshot.branches.join(", ")}.`,
-      ``,
-      `The files above are from commit ${snapshot.commitSha.slice(0, 7)}, the last commit on ` +
-        `${snapshot.branch} before the work was handed in at ${handedIn} UTC.`,
-      ``,
-      `Commits on ${snapshot.branch} up to that commit, newest first` +
-        (snapshot.commits.length === 100 ? " (the most recent 100 only)" : "") +
-        `:`,
-      ...commitLines,
-    ].join("\n"),
+    text: historyLines.join("\n"),
   });
 
   return {
@@ -541,7 +670,12 @@ async function readRepository(
       repository: name,
       branch: snapshot.branch,
       commitSha: snapshot.commitSha,
-      filesSent: parts.length - 1,
+      filesSent: filesSent.get(name) ?? 0,
+      otherBranches: branchesRead.map((changes) => ({
+        branch: changes.branch,
+        commitSha: changes.commitSha,
+        filesSent: filesSent.get(`${name} [${changes.branch}]`) ?? 0,
+      })),
     },
   };
 }
@@ -551,4 +685,5 @@ async function readRepository(
  * repository prompt's because the two change independently.
  */
 // `document-2026-11-16.1` can carry a GitHub repository's files and its commit history.
-const PROMPT_VERSION = "document-2026-11-16.1";
+// `document-2026-12-01.1` also carries the work on up to three branches the default branch lacks.
+const PROMPT_VERSION = "document-2026-12-01.1";

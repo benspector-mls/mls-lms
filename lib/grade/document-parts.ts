@@ -151,11 +151,16 @@ export const MAX_REPO_BYTES = 400_000;
  * a refusal: nobody wrote it, and a committed virtual environment would otherwise list thousands of
  * refusals. A file over `maxBytes`, or past either limit above, is refused by name so the
  * instructor knows the model did not read it.
+ *
+ * `room` is what is left of those limits. A repository read from several branches passes what the
+ * branches before it left, so that the whole repository stays within one allowance; `bytes` in the
+ * result is what this call used of it.
  */
 export function selectRepoFiles(
   files: { path: string; size: number }[],
   maxBytes: number,
-): { kept: string[]; refused: Refusal[] } {
+  room: { files: number; bytes: number } = { files: MAX_REPO_FILES, bytes: MAX_REPO_BYTES },
+): { kept: string[]; refused: Refusal[]; bytes: number } {
   const kept: string[] = [];
   const refused: Refusal[] = [];
   let bytes = 0;
@@ -174,7 +179,7 @@ export function selectRepoFiles(
       });
       continue;
     }
-    if (kept.length >= MAX_REPO_FILES || bytes + file.size > MAX_REPO_BYTES) {
+    if (kept.length >= room.files || bytes + file.size > room.bytes) {
       overLimit += 1;
       continue;
     }
@@ -188,7 +193,7 @@ export function selectRepoFiles(
       reason: `only ${MAX_REPO_FILES} files and ${MAX_REPO_BYTES / 1000} KB of a repository are read`,
     });
   }
-  return { kept, refused };
+  return { kept, refused, bytes };
 }
 
 /** Whether the attachments together fit in one request. */

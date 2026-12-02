@@ -177,6 +177,21 @@ describe("selectRepoFiles", () => {
     expect(kept).toEqual(["a.py", "b.py"]);
     expect(refused).toEqual([expect.objectContaining({ label: "1 more file" })]);
   });
+
+  // A repository read from several branches spends one allowance: the files the default branch
+  // took are not available again to a branch read after it.
+  it("keeps within the room a previous call left and reports the bytes it used", () => {
+    const main = selectRepoFiles([file("main.py", 300_000)], 300_000);
+    expect(main.bytes).toBe(300_000);
+
+    const branch = selectRepoFiles([file("menu.py", 60_000), file("cart.py", 60_000)], 200_000, {
+      files: MAX_REPO_FILES - main.kept.length,
+      bytes: MAX_REPO_BYTES - main.bytes,
+    });
+    expect(branch.kept).toEqual(["menu.py"]);
+    expect(branch.bytes).toBe(60_000);
+    expect(branch.refused).toEqual([expect.objectContaining({ label: "1 more file" })]);
+  });
 });
 
 describe("isGithubUrl", () => {
