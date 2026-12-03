@@ -35,8 +35,7 @@ async function main() {
   const { db } = await import("../lib/prisma");
   const { readToolkitFile } = await import("../lib/grade/assets");
   const { buildSystemPrompt } = await import("../lib/grade/prompts");
-  const { SECTION_TYPES } = await import("../lib/section-types");
-  const { GUIDANCE, TOOLKIT_RUBRICS, extractRubricSection, splitAgentRules } =
+  const { GUIDANCE, PORTED_SECTION_TYPES, TOOLKIT_RUBRICS, extractRubricSection, splitAgentRules } =
     await import("../lib/rubrics/port");
 
   const read = async (name: string) => {
@@ -63,11 +62,11 @@ async function main() {
     .filter((line) => line.startsWith("- Whenever a student's submission branch isn't named"));
 
   let differing = 0;
-  for (const type of SECTION_TYPES) {
+  for (const type of PORTED_SECTION_TYPES) {
     const toolkit = TOOLKIT_RUBRICS[type];
     const expectedGone = new Set([
       ...branchRule,
-      ...SECTION_TYPES.filter((other) => other !== type).flatMap((other) =>
+      ...PORTED_SECTION_TYPES.filter((other) => other !== type).flatMap((other) =>
         (split.scoring[other] ?? "").split("\n"),
       ),
     ]);

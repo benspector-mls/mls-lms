@@ -530,11 +530,25 @@ export async function generateReportForSubmission(submissionId: string): Promise
         );
       }
 
-      const studentFiles = await fetchChangedFiles(installationId, {
+      const fetchedFiles = await fetchChangedFiles(installationId, {
         ...studentRepo,
         ref: submission.headSha,
         paths: changedPaths.filter((path) => belongsToSection(path, sectionType)),
       });
+
+      // An image or other binary file decodes to text full of null characters, which the model
+      // would score as noise. A Project Documents section reads every file under docs/, so a
+      // diagram there is skipped and named in the notice, which tells the instructor that the
+      // model never saw it.
+      const studentFiles = fetchedFiles.filter((file) => !file.content.includes("\u0000"));
+      const binaryPaths = fetchedFiles
+        .filter((file) => file.content.includes("\u0000"))
+        .map((file) => file.path);
+      if (binaryPaths.length > 0) {
+        reviewReasons.push(
+          `${sectionType}: not read, because they are not text files: ${binaryPaths.join(", ")}.`,
+        );
+      }
 
       // Matched by section type, which is also what a hand-written round stores for a section
       // graded by the pipeline. A section the previous round did not have — one added to the

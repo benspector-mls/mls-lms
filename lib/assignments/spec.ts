@@ -511,16 +511,16 @@ export function inDeclaredOrder<T extends { sectionType: string }>(
  * Whether a section's score is checked against the test suite.
  *
  * Derived, never asked. The rule has no cases an instructor could usefully disagree with: a
- * short response has nothing to execute, and every other section type is checked against the
- * suite whenever the assignment has one. Asking produced a checkbox whose only two settings
- * were "correct" and "silently graded without the evidence it should have had".
+ * short response and a project document have nothing to execute, and every other section type
+ * is checked against the suite whenever the assignment has one. Asking produced a checkbox whose
+ * only two settings were "correct" and "silently graded without the evidence it should have had".
  *
  * `sections[].evidence` is still stored, because grading reads it and the flag it produces —
  * `TEST_EVIDENCE` against `NO_TESTS_EXPECTED` — is the difference between "checked" and
  * "nothing to check", which an instructor reading a report needs to see.
  */
 export function derivesTestEvidence(sectionType: SectionType, runnerPreset: string): boolean {
-  if (sectionType === "short_response") return false;
+  if (sectionType === "short_response" || sectionType === "project_documents") return false;
   return runnerPreset !== "none";
 }
 

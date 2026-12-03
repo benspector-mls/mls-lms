@@ -37,9 +37,13 @@ async function main() {
 
   const { db } = await import("../lib/prisma");
   const { readToolkitFile } = await import("../lib/grade/assets");
-  const { SECTION_TYPES } = await import("../lib/section-types");
-  const { PORTED_RULE_SET_NAME, TOOLKIT_RUBRICS, portedRubricText, splitAgentRules } =
-    await import("../lib/rubrics/port");
+  const {
+    PORTED_RULE_SET_NAME,
+    PORTED_SECTION_TYPES,
+    TOOLKIT_RUBRICS,
+    portedRubricText,
+    splitAgentRules,
+  } = await import("../lib/rubrics/port");
   const { createRuleSet, publishRubricVersion, publishRuleSetVersion } =
     await import("../lib/rubrics/versions");
 
@@ -56,7 +60,7 @@ async function main() {
   const split = splitAgentRules(agentRules);
 
   const rubrics = await Promise.all(
-    SECTION_TYPES.map(async (type) => ({
+    PORTED_SECTION_TYPES.map(async (type) => ({
       type,
       name: TOOLKIT_RUBRICS[type].rubricName,
       text: portedRubricText(type, {

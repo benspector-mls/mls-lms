@@ -157,14 +157,14 @@ export function SectionEditor({
 
           {/*
             No checkbox. Whether the suite covers this section follows from its type and from
-            the assignment having a runner at all — a short response has nothing to execute and
-            every other type is checked against the suite when there is one. The only two
-            settings a checkbox could have had were "correct" and "silently graded without the
-            evidence it should have had".
+            the assignment having a runner at all — a short response and a project document have
+            nothing to execute and every other type is checked against the suite when there is
+            one. The only two settings a checkbox could have had were "correct" and "silently
+            graded without the evidence it should have had".
           */}
           {section.type !== "document" && (
             <p className="text-xs text-muted-foreground">
-              {section.type === "short_response"
+              {section.type === "short_response" || section.type === "project_documents"
                 ? "Graded against the rubric and the reference answer."
                 : hasRunner
                   ? "The score is checked against the instructor’s test suite. A report claiming a test passed that failed is held for review."

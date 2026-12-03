@@ -384,6 +384,7 @@ describe("sectionLabel", () => {
     ["coding_algorithm", "Coding Exercises"],
     ["coding_sql", "SQL Queries"],
     ["coding_frontend", "Web Pages and App Code"],
+    ["project_documents", "Project Documents"],
   ])("names %s", (type, expected) => {
     expect(sectionLabel(type)).toBe(expected);
   });

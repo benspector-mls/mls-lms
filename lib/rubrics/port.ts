@@ -21,9 +21,15 @@ import type { SectionType } from "../section-types";
  * branch at all.
  */
 
+/**
+ * The section types the toolkit held a rubric for. Project Documents was added after the port
+ * and never had a toolkit file, so the port reads only these four.
+ */
+export type PortedSectionType = Exclude<SectionType, "project_documents">;
+
 /** The toolkit file each rubric was read from, by the name of its row. */
 export const TOOLKIT_RUBRICS: Record<
-  SectionType,
+  PortedSectionType,
   {
     rubricName: string;
     heading: string;
@@ -65,6 +71,12 @@ export const TOOLKIT_RUBRICS: Record<
   },
 };
 
+/**
+ * The four ported types, read from the map's keys so the compiler's check that the map names
+ * every one of them also covers this list.
+ */
+export const PORTED_SECTION_TYPES = Object.keys(TOOLKIT_RUBRICS) as PortedSectionType[];
+
 /** The name the ported rule set is written under. */
 export const PORTED_RULE_SET_NAME = "Marcy Lab grading rules";
 
@@ -72,7 +84,7 @@ export const PORTED_RULE_SET_NAME = "Marcy Lab grading rules";
  * The scoring arithmetic that was hardcoded per section type, word for word, so the ported
  * guidance reads exactly as the prompt did before the port.
  */
-export const GUIDANCE: Record<SectionType, string> = {
+export const GUIDANCE: Record<PortedSectionType, string> = {
   short_response: `
 ## Scoring this section
 
@@ -196,17 +208,17 @@ const BRANCH_RULE_OPENING = "- Whenever a student's submission branch isn't name
  */
 export function splitAgentRules(markdown: string): {
   ruleSet: string;
-  scoring: Partial<Record<SectionType, string>>;
+  scoring: Partial<Record<PortedSectionType, string>>;
 } {
-  const scoringHeadings = new Map<string, SectionType>();
-  for (const type of Object.keys(TOOLKIT_RUBRICS) as SectionType[]) {
+  const scoringHeadings = new Map<string, PortedSectionType>();
+  for (const type of PORTED_SECTION_TYPES) {
     const heading = TOOLKIT_RUBRICS[type].scoringSection;
     if (heading) scoringHeadings.set(heading, type);
   }
 
   const kept: string[] = [];
-  const scoring: Partial<Record<SectionType, string>> = {};
-  let taking: SectionType | null = null;
+  const scoring: Partial<Record<PortedSectionType, string>> = {};
+  let taking: PortedSectionType | null = null;
   let taken: string[] = [];
 
   const close = () => {
@@ -238,7 +250,7 @@ export function splitAgentRules(markdown: string): {
 
 /** The three texts of one ported rubric's first version, from the toolkit's files. */
 export function portedRubricText(
-  type: SectionType,
+  type: PortedSectionType,
   files: { rubric: string; sample: string | null; scoring: string | undefined },
 ): { rubricMarkdown: string; guidanceMarkdown: string; sampleReportMarkdown: string | null } {
   return {

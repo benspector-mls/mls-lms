@@ -92,7 +92,10 @@ export type ClassificationResult = {
  */
 type Rule = {
   type: SectionType;
-  matches: (path: string, context: { hasTestRunner: boolean }) => boolean;
+  matches: (
+    path: string,
+    context: { hasTestRunner: boolean; declaresProjectDocuments: boolean },
+  ) => boolean;
 };
 
 /**
@@ -106,6 +109,21 @@ type Rule = {
  */
 export function isShortResponseFile(path: string): boolean {
   return /(^|\/)short[^a-z0-9]?response\.md$/i.test(path);
+}
+
+/**
+ * A document the fellow wrote for a Project Documents section: any file under the `docs/` folder
+ * at the repository root, such as `docs/DESIGN.md`, other than a README and the short response
+ * file.
+ *
+ * The root folder alone, so that a frontend project's `src/components/docs/` stays code. Any
+ * extension, so a `.markdown` file or a Mermaid diagram is read; a binary file such as a PNG is
+ * skipped when its contents are fetched, and named to the instructor. A README is the assignment's
+ * instructions, which the prompt already carries under its own heading, and `isIgnorable`
+ * refuses it. The short response file belongs to its own section.
+ */
+export function isProjectDocumentFile(path: string): boolean {
+  return path.startsWith("docs/") && !isIgnorable(path) && !isShortResponseFile(path);
 }
 
 const RULES: Rule[] = [
@@ -124,6 +142,13 @@ const RULES: Rule[] = [
     // not match.
     type: "short_response",
     matches: isShortResponseFile,
+  },
+  {
+    // Only on an assignment that declares the section. Fellows commit stray notes to coding
+    // assignments, and matching them everywhere would report each one as an undeclared section
+    // on assignments that have graded correctly until now.
+    type: "project_documents",
+    matches: (path, ctx) => ctx.declaresProjectDocuments && isProjectDocumentFile(path),
   },
   {
     type: "coding_sql",
@@ -191,22 +216,24 @@ export function classifySections(params: {
   declaredSections: AssignmentSection[];
   hasTestRunner: boolean;
 }): ClassificationResult {
+  const declared = new Set(
+    params.declaredSections.map((section) => section.type).filter(isSectionType),
+  );
+  const context = {
+    hasTestRunner: params.hasTestRunner,
+    declaresProjectDocuments: declared.has("project_documents"),
+  };
+
   const detected = new Set<SectionType>();
   const unclassified: string[] = [];
 
   for (const path of params.changedPaths) {
     if (isIgnorable(path)) continue;
 
-    const rule = RULES.find((candidate) =>
-      candidate.matches(path, { hasTestRunner: params.hasTestRunner }),
-    );
+    const rule = RULES.find((candidate) => candidate.matches(path, context));
     if (rule) detected.add(rule.type);
     else unclassified.push(path);
   }
-
-  const declared = new Set(
-    params.declaredSections.map((section) => section.type).filter(isSectionType),
-  );
 
   return {
     present: [...declared].filter((type) => detected.has(type)),
@@ -234,6 +261,8 @@ export function belongsToSection(path: string, sectionType: SectionType): boolea
       return /\.(html|css|jsx|tsx|js|ts)$/i.test(path) && !isShortResponseFile(path);
     case "coding_algorithm":
       return /\.(js|ts|py)$/i.test(path);
+    case "project_documents":
+      return isProjectDocumentFile(path);
   }
 }
 

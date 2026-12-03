@@ -23,7 +23,7 @@
  */
 
 /**
- * The four types, in the order the interface offers them.
+ * The five types, in the order the interface offers them.
  *
  * A tuple rather than the registry's keys, because `z.enum` needs one and because the order is a
  * decision — this is what the section editor's dropdown lists, and short response first is the
@@ -34,6 +34,7 @@ export const SECTION_TYPES = [
   "coding_algorithm",
   "coding_sql",
   "coding_frontend",
+  "project_documents",
 ] as const;
 
 export type SectionType = (typeof SECTION_TYPES)[number];
@@ -75,6 +76,10 @@ export const SECTION_TYPE_REGISTRY = {
   coding_frontend: {
     label: "Web Pages and App Code",
     reportTitle: "Web Pages and App Code Score Report",
+  },
+  project_documents: {
+    label: "Project Documents",
+    reportTitle: "Project Documents Score Report",
   },
 } satisfies Record<SectionType, SectionTypeEntry>;
 

@@ -142,6 +142,10 @@ describe("derivesTestEvidence", () => {
     expect(derivesTestEvidence("short_response", "node-jest")).toBe(false);
   });
 
+  it("is false for project documents, which have nothing to execute", () => {
+    expect(derivesTestEvidence("project_documents", "node-jest")).toBe(false);
+  });
+
   it("is false for any section when the assignment has no suite", () => {
     // `none` is a real preset and the default. Short response assignments have nothing to run
     // and frontend assignments have tests this build cannot run yet.
