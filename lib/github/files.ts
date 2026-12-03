@@ -109,7 +109,9 @@ export class RepoSnapshotError extends Error {
  * A repository on its default branch, at the last commit made on or before `before`.
  *
  * For a repository a fellow owns and handed in by link. The link stays the same while the
- * repository changes, so the time of the hand-in is what fixes the work being graded.
+ * repository changes, so grading the work as handed in means reading it up to the time of the
+ * hand-in. A null `before` reads the newest commit instead, which is how such a repository is
+ * graded unless the instructor chooses the hand-in.
  *
  * GitHub's `until` compares the date written into each commit, which the fellow's own machine
  * sets, rather than the time the commit was pushed. So a commit made before the hand-in and pushed
@@ -182,7 +184,7 @@ export async function readRepoSnapshot(
   }
 }
 
-/** What one branch holds that the default branch does not, as of the hand-in. */
+/** What one branch holds that the default branch does not, as of the moment being graded. */
 export type BranchChanges = {
   branch: string;
   commitSha: string;

@@ -44,7 +44,8 @@ import { ReportValidationError } from "./schema";
  * classifies them into sections and diffs against the previous review's commit. This one reads
  * the links and files the fellow attached — a Google Doc as markdown, a Slides deck or a PDF as
  * a document the model is handed, an image as an image, a public GitHub repository as its files
- * and commit history at the last commit before the hand-in — and grades the whole against the one
+ * and commit history at its newest commit, or at the last commit before the hand-in when the
+ * instructor chooses that instead — and grades the whole against the one
  * rubric the assignment's document section names. What they share is reached through the same
  * functions: the claim, the assets, the system prompt, the cross-check, the composed report.
  *
@@ -58,8 +59,9 @@ const SECTION_TYPE = "document";
 
 /**
  * Which state of a linked repository the model reads: as it stood when the fellow handed it in,
- * or as it stands now. The instructor chooses when the repository was pushed to after the hand-in
- * (`pushesAfterHandIn`). Every other kind of hand-in is read as it is now either way.
+ * or as it stands now. As it stands now is the default, which matches a pull request, graded at its
+ * newest commit. The instructor can choose the hand-in instead when the repository was pushed to
+ * after it (`pushesAfterHandIn`). Every other kind of hand-in is read as it is now either way.
  */
 export type GradeAsOf = "HAND_IN" | "LATEST";
 
@@ -74,7 +76,7 @@ function handInTime(lastActivityAt: Date | null, linkAttachedAt: Date): Date {
 
 export async function generateDocumentReportForSubmission(
   submissionId: string,
-  options: { asOf: GradeAsOf } = { asOf: "HAND_IN" },
+  options: { asOf: GradeAsOf } = { asOf: "LATEST" },
 ): Promise<GradingDraft> {
   const submission = await db.submission.findUnique({
     where: { id: submissionId },
@@ -480,8 +482,8 @@ type RepositoryRead = {
   /** Each other branch whose own work was sent, at its last commit before `readUpTo`. */
   otherBranches: { branch: string; commitSha: string; filesSent: number }[];
   handedInAt: string;
-  /** The time the repository was read as of: the hand-in, or the moment of grading when the
-   * instructor chose to grade the latest work. */
+  /** The time the repository was read as of: the moment of grading, or the hand-in when the
+   * instructor chose to grade the work as handed in. */
   readUpTo: string;
 };
 
@@ -504,8 +506,9 @@ const MAX_OTHER_BRANCHES = 3;
  * its own commits add or change, labeled with the branch name (`owner/repo [menu]/menu.py`) so
  * that two versions of one file stay apart, and its commits join the history part.
  *
- * `latest` is the moment of grading when the instructor chose to grade the work as it stands now,
- * and null to read it as it stood at the hand-in. Every branch is read up to the same moment.
+ * `latest` is the moment of grading, to read the work as it stands now, and null when the
+ * instructor chose to read it as it stood at the hand-in. Every branch is read up to the same
+ * moment.
  */
 async function readRepository(
   ref: { owner: string; repo: string },
@@ -656,8 +659,8 @@ async function readRepository(
       ? `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
         `commit on ${snapshot.branch} when this report was generated at ` +
         `${latest.toISOString().replace("T", " ").slice(0, 16)} UTC. The work was handed in ` +
-        `earlier, at ${handedIn} UTC, and the instructor chose to grade the work as it stands ` +
-        `now, including commits made after the hand-in.`
+        `earlier, at ${handedIn} UTC. The work is graded as it stands now, including any ` +
+        `commits made after the hand-in.`
       : `The files labeled ${name}/ are from commit ${snapshot.commitSha.slice(0, 7)}, the last ` +
         `commit on ${snapshot.branch} before the work was handed in at ${handedIn} UTC.`,
     ``,
@@ -788,4 +791,5 @@ export async function pushesAfterHandIn(submissionId: string): Promise<PushAfter
 // `document-2026-11-16.1` can carry a GitHub repository's files and its commit history.
 // `document-2026-12-01.1` also carries the work on up to three branches the default branch lacks.
 // `document-2026-12-01.2` can read a repository as it stands now, and says so, when asked to.
-const PROMPT_VERSION = "document-2026-12-01.2";
+// `document-2026-12-03.1` reads a repository as it stands now unless asked for the hand-in.
+const PROMPT_VERSION = "document-2026-12-03.1";

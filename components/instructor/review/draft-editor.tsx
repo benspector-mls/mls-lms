@@ -1079,8 +1079,8 @@ export function DraftEditor({
 function RegenerateRow({ submissionId, unsaved }: { submissionId: string; unsaved: boolean }) {
   const generate = useGenerateReport();
   const pushes = usePushesAfterHandIn(submissionId);
-  // A run started from the single button sends no choice, which the server reads as HAND_IN.
-  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "HAND_IN") : undefined;
+  // A run started from the single button sends no choice, which the server reads as LATEST.
+  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "LATEST") : undefined;
 
   return (
     <div className="flex flex-col gap-3">
@@ -1100,19 +1100,6 @@ function RegenerateRow({ submissionId, unsaved }: { submissionId: string; unsave
               variant="outline"
               size="sm"
               disabled={unsaved || generate.isPending}
-              onClick={() => generate.mutate({ submissionId, asOf: "HAND_IN" })}
-            >
-              {pendingAsOf === "HAND_IN" ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              ) : (
-                <RotateCcw data-icon="inline-start" />
-              )}
-              {pendingAsOf === "HAND_IN" ? "Grading again…" : "Grade as handed in"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={unsaved || generate.isPending}
               onClick={() => generate.mutate({ submissionId, asOf: "LATEST" })}
             >
               {pendingAsOf === "LATEST" ? (
@@ -1121,6 +1108,19 @@ function RegenerateRow({ submissionId, unsaved }: { submissionId: string; unsave
                 <RotateCcw data-icon="inline-start" />
               )}
               {pendingAsOf === "LATEST" ? "Grading again…" : "Grade the latest work"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unsaved || generate.isPending}
+              onClick={() => generate.mutate({ submissionId, asOf: "HAND_IN" })}
+            >
+              {pendingAsOf === "HAND_IN" ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
+              {pendingAsOf === "HAND_IN" ? "Grading again…" : "Grade as handed in"}
             </Button>
           </div>
         ) : (

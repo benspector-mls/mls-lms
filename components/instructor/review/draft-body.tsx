@@ -467,8 +467,8 @@ function GeneratePanel({
   const generate = useGenerateReport();
   const pushes = usePushesAfterHandIn(submission.id);
   const title = retry ? "Generate another report" : "Generate a report";
-  // A run started from the single button sends no choice, which the server reads as HAND_IN.
-  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "HAND_IN") : undefined;
+  // A run started from the single button sends no choice, which the server reads as LATEST.
+  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "LATEST") : undefined;
 
   return (
     <Card>
@@ -499,18 +499,6 @@ function GeneratePanel({
             <>
               <Button
                 disabled={!data.canGenerate || generate.isPending}
-                onClick={() => generate.mutate({ submissionId: submission.id, asOf: "HAND_IN" })}
-              >
-                {pendingAsOf === "HAND_IN" ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : (
-                  <Bot data-icon="inline-start" />
-                )}
-                {pendingAsOf === "HAND_IN" ? "Grading…" : "Grade as handed in"}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!data.canGenerate || generate.isPending}
                 onClick={() => generate.mutate({ submissionId: submission.id, asOf: "LATEST" })}
               >
                 {pendingAsOf === "LATEST" ? (
@@ -519,6 +507,18 @@ function GeneratePanel({
                   <Bot data-icon="inline-start" />
                 )}
                 {pendingAsOf === "LATEST" ? "Grading…" : "Grade the latest work"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!data.canGenerate || generate.isPending}
+                onClick={() => generate.mutate({ submissionId: submission.id, asOf: "HAND_IN" })}
+              >
+                {pendingAsOf === "HAND_IN" ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <Bot data-icon="inline-start" />
+                )}
+                {pendingAsOf === "HAND_IN" ? "Grading…" : "Grade as handed in"}
               </Button>
             </>
           ) : (

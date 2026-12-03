@@ -154,10 +154,10 @@ export const gradingDraftsRouter = createTRPCRouter({
         submissionId: z.string().uuid(),
         /**
          * Which state of a linked repository to grade, chosen when it was pushed to after the
-         * hand-in (`pushesAfterHandIn`). Optional so that a screen loaded before the choice
-         * existed keeps grading the work as handed in.
+         * hand-in (`pushesAfterHandIn`). Without a choice, the latest work is graded, as a pull
+         * request is.
          */
-        asOf: z.enum(["HAND_IN", "LATEST"]).default("HAND_IN"),
+        asOf: z.enum(["HAND_IN", "LATEST"]).default("LATEST"),
       }),
     )
     .mutation(async ({ ctx, input }) => {

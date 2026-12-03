@@ -13,11 +13,12 @@ import { generateReportForSubmission, ReportGenerationError } from "./generate-r
  * about, so this is the one name the review screen, the batch and the script call.
  *
  * `asOf` matters only to a repository handed in by link, and a pull request ignores it: the
- * pull request is graded at its head commit whatever is chosen.
+ * pull request is graded at its head commit whatever is chosen. The default, LATEST, grades a
+ * linked repository at its newest commits in the same way.
  */
 export async function generateReportFor(
   submissionId: string,
-  options: { asOf: GradeAsOf } = { asOf: "HAND_IN" },
+  options: { asOf: GradeAsOf } = { asOf: "LATEST" },
 ): Promise<GradingDraft> {
   const submission = await db.submission.findUnique({
     where: { id: submissionId },
