@@ -200,6 +200,8 @@ Every kind takes **assignment instructions**, written in Markdown, which the stu
 
 **Copy to…** on an assignment's menu carries it into another course you instruct — usually last year's into this year's — matching the module by name where it can and telling you which happened. An archived course takes no copies.
 
+**Copy link to assignment** on the same menu puts the address fellows open that assignment at on your clipboard, ready to paste into Slack or an email. A fellow who follows it lands on their course page with the assignment open. You can copy the link of a draft to write an announcement ahead of time, but fellows cannot open it until you publish it.
+
 ### Rubrics, and the rules a report follows
 
 **Rubrics** is in the sidebar whichever program you are in, and it lists two things on one screen: every rubric, and every rule set.

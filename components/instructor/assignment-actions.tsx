@@ -9,6 +9,7 @@ import {
   CalendarClock,
   Copy,
   Eye,
+  Link2,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useServerMutation } from "@/hooks/use-server-mutation";
-import { editAssignmentHref } from "@/lib/links";
+import { editAssignmentHref, studentAssignmentHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 
@@ -35,7 +36,7 @@ import { RemoveAssignmentDialog } from "./remove-assignment-dialog";
 
 /**
  * What can be done to one assignment: preview it as a student, edit it, publish or unpublish it,
- * agree extensions on it, copy it, remove it.
+ * agree extensions on it, copy the link fellows open it at, copy it, remove it.
  *
  * **Two buttons and a menu.** Preview and edit are the two an instructor presses over and over
  * while reading their own curriculum, so they are buttons and cost one press. Publishing, copying
@@ -127,6 +128,29 @@ export function AssignmentActions({
   );
   const busy = publish.isPending || unpublish.isPending;
 
+  /*
+    The address a fellow's own course page shows with this assignment open, so an instructor can
+    paste it into Slack without first opening the course as a student. The origin is read at click
+    time because a preview deployment and production share this code. A draft is still copyable,
+    so the link can be written into an announcement before publishing, and the toast says that
+    fellows cannot open it yet.
+  */
+  const copyLink = () => {
+    const url = `${window.location.origin}${studentAssignmentHref(courseId, assignment.id)}`;
+    navigator.clipboard.writeText(url).then(
+      () => {
+        toast.success(
+          published
+            ? `Copied the link to ${assignment.title}.`
+            : `Copied the link to ${assignment.title}. Fellows can open it once it is published.`,
+        );
+      },
+      () => {
+        toast.error(`The browser refused to copy. The link is ${url}`);
+      },
+    );
+  };
+
   return (
     <>
       <div className="hidden shrink-0 items-center gap-2 md:flex">
@@ -215,6 +239,10 @@ export function AssignmentActions({
               Extensions…
             </DropdownMenuItem>
           )}
+          <DropdownMenuItem onClick={copyLink}>
+            <Link2 data-icon="inline-start" />
+            Copy link to assignment
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setCopying(true)}>
             <Copy data-icon="inline-start" />
             Copy to…
