@@ -105,6 +105,39 @@ export async function exportPublicDoc(ref: DriveDocRef): Promise<DocExport> {
   return classify(Buffer.from(response.body), response.contentType);
 }
 
+/**
+ * A matched line of a Doc's markdown export that holds an embedded image: `[image1]:
+ * <data:image/png;base64,…>`. Google writes every picture in the Doc into the export this way, so
+ * a worksheet with two screenshots exported as 520 KB, of which its words were 8 KB.
+ */
+const EMBEDDED_IMAGE_LINE = /^\[[^\]\n]+\]: <data:image\/[^>\n]*>\n?/gm;
+
+/**
+ * The words of a public Doc or Slides deck as text, read with no credential, for a reader that
+ * wants the words and not the pictures: the Tutor, and the check that the Tutor will be able to
+ * read an assignment's template.
+ *
+ * A Doc comes back as markdown with its embedded images taken out. Each `![][image1]` reference
+ * is left where it was, so the text still shows that a picture stood there. A deck comes back as
+ * Google's plain-text export, one text box to a line.
+ */
+export async function exportPublicText(ref: {
+  kind: "DOC" | "SLIDES";
+  fileId: string;
+}): Promise<string> {
+  if (ref.kind === "DOC") {
+    const exported = await exportPublicDoc(ref);
+    // A Doc always exports as text; the other kinds are for Slides and Drive files.
+    if (exported.kind !== "text") throw notPublic();
+    return exported.text.replace(EMBEDDED_IMAGE_LINE, "");
+  }
+  const response = await fetchPublic(
+    `https://docs.google.com/presentation/d/${ref.fileId}/export/txt`,
+  );
+  if (!response) throw notPublic();
+  return Buffer.from(response.body).toString("utf-8");
+}
+
 function notPublic(): GoogleDocError {
   return new GoogleDocError(
     "This document is not shared. Set it to “Anyone with the link can view” in Google's " +

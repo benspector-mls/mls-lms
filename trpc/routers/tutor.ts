@@ -7,6 +7,7 @@ import { askTutor, TutorError } from "@/lib/tutor/ask";
 import {
   assignmentMaterial,
   assignmentReadme,
+  assignmentTemplateDoc,
   carrySections,
   curriculumOutline,
   formatSections,
@@ -41,8 +42,9 @@ const turnSelect = { id: true, role: true, content: true, sources: true, created
 
 /**
  * What the question is about, checked to belong to the course: the course itself, or an
- * assignment of it that a fellow has been given. The assignment's README is read later, once the
- * question has passed the hourly limit, so a refused question costs no GitHub request.
+ * assignment of it that a fellow has been given. The assignment's README or template document is
+ * read later, once the question has passed the hourly limit, so a refused question costs no
+ * request to GitHub or Google.
  */
 async function resolveScope(db: Tx, courseId: string, scope: Scope, membership: Membership) {
   const course = await db.course.findUnique({
@@ -67,6 +69,7 @@ async function resolveScope(db: Tx, courseId: string, scope: Scope, membership: 
       title: true,
       templateRepo: true,
       templateRef: true,
+      templateDriveUrl: true,
       submissionInstructions: true,
       distributedAt: true,
     },
@@ -161,10 +164,15 @@ export const tutorRouter = createTRPCRouter({
         resolved.curriculumId ? retrieveSections(ctx.db, resolved.curriculumId, input.message) : [],
         resolved.curriculumId ? sectionsByReference(ctx.db, resolved.curriculumId, carried) : [],
         resolved.curriculumId ? curriculumOutline(ctx.db, resolved.curriculumId) : "",
+        // A repository assignment has a README and a Drive one a template document, never both,
+        // so at most one of the two reads goes over the network.
         resolved.kind === "course"
           ? resolved.material
-          : assignmentReadme(resolved.assignment).then((readme) =>
-              assignmentMaterial(resolved.assignment, readme),
+          : Promise.all([
+              assignmentReadme(resolved.assignment),
+              assignmentTemplateDoc(resolved.assignment),
+            ]).then(([readme, templateDoc]) =>
+              assignmentMaterial(resolved.assignment, readme, templateDoc),
             ),
       ]);
       const sections = carrySections(found, previous);

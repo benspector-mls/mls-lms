@@ -2,14 +2,16 @@ import "server-only";
 
 import { redact, type RedactionNames } from "@/lib/coaching/redact";
 import { keywordsIn, SEARCH_CONFIG } from "@/lib/lessons/search";
+import { parseDriveDocUrl } from "@/lib/drive/embed";
 import { getConfiguredInstallationId } from "@/lib/github/app-client";
 import { fetchRepoFile } from "@/lib/github/files";
+import { exportPublicText } from "@/lib/google/docs";
 import type { Tx } from "@/lib/prisma";
 
 /**
- * What the Tutor is told about the course, read from the database and from GitHub: the
- * curriculum's outline, the sections that match an assignment question, and an assignment's
- * README. See `lib/tutor/ask.ts` for what is done with it.
+ * What the Tutor is told about the course, read from the database, from GitHub and from Google:
+ * the curriculum's outline, the sections that match an assignment question, and an assignment's
+ * README or template document. See `lib/tutor/ask.ts` for what is done with it.
  */
 
 /** How many sections an assignment question retrieves: about 5,000 tokens of lesson text. */
@@ -205,16 +207,44 @@ export async function assignmentReadme(assignment: {
   }
 }
 
-/** An assignment as the Tutor reads it: its title, its instructions, and its README. */
+/**
+ * The words of a Drive assignment's template, when it is a Doc or a Slides deck, or null. A Sheet
+ * is left out, because the Tutor is given text and a Sheet is numbers in cells. Saving a Drive
+ * assignment checks that this read succeeds (`checkTemplateDoc` in `lib/assignments/validate.ts`).
+ * A null here for a Doc or a deck therefore has one of three causes: the template's sharing changed
+ * after it was saved, the assignment was last saved before that check existed, or Google did not
+ * answer.
+ */
+export async function assignmentTemplateDoc(assignment: {
+  templateDriveUrl: string | null;
+}): Promise<string | null> {
+  if (!assignment.templateDriveUrl) return null;
+  const ref = parseDriveDocUrl(assignment.templateDriveUrl);
+  if (!ref || (ref.kind !== "DOC" && ref.kind !== "SLIDES")) return null;
+  try {
+    return await exportPublicText({ kind: ref.kind, fileId: ref.fileId });
+  } catch (err) {
+    // Unshared since it was saved, or Google did not answer: the question is answered without it.
+    console.error("The Tutor could not read the assignment's template document:", err);
+    return null;
+  }
+}
+
+/**
+ * An assignment as the Tutor reads it: its title, its instructions, and its README or its
+ * template document, whichever its kind has.
+ */
 export function assignmentMaterial(
   assignment: { title: string; submissionInstructions: string | null },
   readme: string | null,
+  templateDoc: string | null,
 ): string {
   const parts = [`# ${assignment.title}`];
   if (assignment.submissionInstructions) {
     parts.push("## Instructions", assignment.submissionInstructions);
   }
   if (readme) parts.push("## README", readme);
+  if (templateDoc) parts.push("## Template document", templateDoc);
   if (parts.length === 1) parts.push("The assignment has no written instructions.");
   return parts.join("\n\n");
 }

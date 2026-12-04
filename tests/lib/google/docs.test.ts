@@ -1,4 +1,9 @@
-import { exportPublicDoc, GoogleDocError, publicExportUrl } from "@/lib/google/docs";
+import {
+  exportPublicDoc,
+  exportPublicText,
+  GoogleDocError,
+  publicExportUrl,
+} from "@/lib/google/docs";
 
 /**
  * Reading a public Google file with no credential.
@@ -80,6 +85,42 @@ describe("exportPublicDoc", () => {
     global.fetch = jest.fn(async () => answer("PK", "application/zip"));
     await expect(exportPublicDoc({ kind: "DRIVE_FILE", fileId: "f1" })).rejects.toThrow(
       "application/zip",
+    );
+  });
+});
+
+describe("exportPublicText", () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  // The shape Google's markdown export gives a Doc with a picture in it, with the data shortened.
+  it("takes a Doc's embedded images out and leaves the reference where the picture stood", async () => {
+    const exported =
+      "# Worksheet\n\n![][image1]\n\n**Q1.** What changed?\n\n" +
+      "[image1]: <data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==>\n";
+    global.fetch = jest.fn(async () => answer(exported, "text/x-markdown; charset=utf-8"));
+    await expect(exportPublicText(doc)).resolves.toBe(
+      "# Worksheet\n\n![][image1]\n\n**Q1.** What changed?\n\n",
+    );
+  });
+
+  it("reads a deck from its plain-text export", async () => {
+    global.fetch = jest.fn(async () => answer("Question\n[ Paste your question here ]", "text/plain"));
+    await expect(exportPublicText({ kind: "SLIDES", fileId: "s1" })).resolves.toBe(
+      "Question\n[ Paste your question here ]",
+    );
+    expect(global.fetch).toHaveBeenCalledWith(
+      "https://docs.google.com/presentation/d/s1/export/txt",
+      expect.anything(),
+    );
+  });
+
+  it("treats a deck's sign-in page as not shared", async () => {
+    global.fetch = jest.fn(async () => answer("<html>Sign in</html>", "text/html"));
+    await expect(exportPublicText({ kind: "SLIDES", fileId: "s1" })).rejects.toThrow(
+      "Anyone with the link",
     );
   });
 });

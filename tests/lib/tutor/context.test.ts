@@ -47,11 +47,25 @@ describe("formatSections", () => {
 describe("assignmentMaterial", () => {
   it("holds the title, the instructions and the README, and says when there are none", () => {
     expect(
-      assignmentMaterial({ title: "Task Manager", submissionInstructions: "Push it." }, "# README"),
+      assignmentMaterial(
+        { title: "Task Manager", submissionInstructions: "Push it." },
+        "# README",
+        null,
+      ),
     ).toBe("# Task Manager\n\n## Instructions\n\nPush it.\n\n## README\n\n# README");
-    expect(assignmentMaterial({ title: "Task", submissionInstructions: null }, null)).toBe(
+    expect(assignmentMaterial({ title: "Task", submissionInstructions: null }, null, null)).toBe(
       "# Task\n\nThe assignment has no written instructions.",
     );
+  });
+
+  it("holds a Drive assignment's template document under its own heading", () => {
+    expect(
+      assignmentMaterial(
+        { title: "Reflection", submissionInstructions: null },
+        null,
+        "**Q1.** What changed?",
+      ),
+    ).toBe("# Reflection\n\n## Template document\n\n**Q1.** What changed?");
   });
 });
 

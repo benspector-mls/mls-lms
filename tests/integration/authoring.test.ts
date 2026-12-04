@@ -388,6 +388,79 @@ describe("validating a draft", () => {
       noRubric.findings.filter((finding) => finding.path === "sections.0.rubricId"),
     ).toMatchObject([{ severity: "error", message: "Choose a rubric." }]);
   });
+
+  /*
+    The Tutor reads a Drive template with no credential, so a template shared only within the
+    school would leave it with nothing to go on. The check runs only when the link is new to the
+    assignment, so an assignment saved before the check existed can still be edited and copied.
+    Google's answer is stood in for, because the case is what this application does with a
+    sign-in page, not whether Google sends one.
+  */
+  it("a Drive template not shared by link is refused only when its link is new", async () => {
+    const savedUrl = "https://docs.google.com/document/d/1AbC_dEF-123/view";
+    const otherUrl = "https://docs.google.com/document/d/9ZyX_wVU-987/view";
+    const driveDraft = (templateDriveUrl: string) => ({
+      kind: "GOOGLE_DRIVE",
+      title: `${MARKER} worksheet`,
+      courseUnitId: fixture.world.unitId,
+      dueAt: null,
+      templateDriveUrl,
+      submissionInstructions: null,
+      sections: [{ grading: "manual", label: "Worksheet", pointValue: 10 }],
+    });
+    const templateFindings = (result: Awaited<ReturnType<typeof validate>>) =>
+      result.findings.filter((finding) => finding.path === "templateDriveUrl");
+
+    // Written directly, as an assignment saved before the check existed would have been.
+    const saved = await tx().assignment.create({
+      data: {
+        courseId: fixture.world.courseId,
+        courseUnitId: fixture.world.unitId,
+        title: `${MARKER} worksheet`,
+        kind: "GOOGLE_DRIVE",
+        pointValue: 10,
+        templateDriveUrl: savedUrl,
+        sections: [{ grading: "manual", label: "Worksheet", pointValue: 10 }],
+      },
+      select: { id: true },
+    });
+
+    const realFetch = global.fetch;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      url: "https://accounts.google.com/ServiceLogin",
+      headers: new Headers({ "content-type": "text/html" }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    })) as unknown as typeof fetch;
+    try {
+      const created = await validate(driveDraft(savedUrl));
+      const keptLink = await validate(driveDraft(savedUrl), saved.id);
+      const changedLink = await validate(driveDraft(otherUrl), saved.id);
+      const copied = await createCaller(tx(), fixture.world.instructorId).assignments.duplicate({
+        assignmentId: saved.id,
+        targetCourseId: fixture.world.courseId,
+      });
+
+      expect({
+        created: { canSave: created.canSave, findings: templateFindings(created) },
+        keptLink: templateFindings(keptLink),
+        changedLink: templateFindings(changedLink),
+        copiedTemplate: copied.assignment.templateDriveUrl,
+      }).toMatchObject({
+        created: {
+          canSave: false,
+          findings: [
+            { severity: "error", message: expect.stringContaining("Anyone with the link") },
+          ],
+        },
+        keptLink: [],
+        changedLink: [{ severity: "error" }],
+        copiedTemplate: savedUrl,
+      });
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
 });
 
 /*

@@ -59,6 +59,16 @@ import {
 } from "./fixtures";
 import { withRollback, type Tx } from "./transaction";
 
+/*
+  Saving a Drive assignment reads its template from Google to check that the template is shared
+  by link. The fixture's template id is made up, so Google would answer that it is not shared and
+  the save would be refused. Answered here as though the template were shared.
+*/
+jest.mock("../../lib/google/docs", () => ({
+  ...jest.requireActual("../../lib/google/docs"),
+  exportPublicText: jest.fn(async () => "Template text"),
+}));
+
 const factory = createCallerFactory(appRouter);
 
 /** The procedures as one person would reach them, bound to this group's transaction. */

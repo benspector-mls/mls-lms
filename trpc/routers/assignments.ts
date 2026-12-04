@@ -1676,6 +1676,7 @@ export async function copyAssignmentInto(
 
   const { findings, spec, pointValue } = await validateAssignmentDraft(db, {
     courseId: targetCourseId,
+    copiedTemplateDriveUrl: source.templateDriveUrl,
     draft,
   });
   refuseOnErrors(findings);
