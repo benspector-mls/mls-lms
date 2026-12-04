@@ -303,7 +303,9 @@ A set an assignment is handed in through cannot be removed, and neither can a te
 
 **Remove the days you do not meet.** Under the same Schedule tab, **The program's days** is a calendar you page through month by month. A filled square is a day that was held and whose record is in, a dashed one is a day scheduled ahead, and a plain number is a day the program does not meet — so a holiday in the middle of a working week is a hole you can see. Open any day to read or correct it, or to remove that one day. **Remove days** above the calendar takes out a single day or a whole break at once: choose a first day and the last day follows it, so one Tuesday costs one field. A day somebody has already checked into is kept rather than destroyed, and the screen names it. A holiday nobody removes in time opens itself, takes no check-ins, and marks the whole roster absent — which shows up as a column of red on the term grid, and removing the day afterwards takes those absences with it.
 
-**Add a day the calendar has none for.** A blank square today or later is an offer: press it and a dialog says what the day will look like before you make it. That is how a holiday that turned out not to be one comes back, and how a make-up Saturday is added. A day already behind cannot be made this way, because a code for a morning that has been and gone is useless; write that day up by hand from its own screen instead.
+**Add a day the calendar has none for.** A blank square today or later is an offer: press it and a dialog says what the day will look like before you make it. That is how a holiday that turned out not to be one comes back, and how a make-up Saturday is added.
+
+**Write up a day that has already passed.** The calendar reaches back to the first day under **Class meets**, and a past meeting day with no session is a link to that day's screen. Press **Start check-in** there and the day becomes a session you can fill in by hand. That is how a program set up in the LMS after it began gets its first weeks recorded: open each missing day in turn, mark everyone, and move to the next.
 
 **Three tabs, in the order they are asked about.** **Today** is the morning's board. **The whole term** is the record: the grid and the export. **Schedule** is which days exist — the rule, the calendar it produces, and the printable codes. Everything about attendance is on this one screen; the program's settings screen is about what the program is and who runs it.
 
@@ -319,6 +321,8 @@ Two things prove two different facts, and separating them is the point: the code
 
 **The board fills in live** while the session runs — who has checked in, who has not, and four counts across the top. Beside it, every fellow has four buttons: Present, Late, Absent, Excused. Phones die and people are in the bathroom, so correcting a row is one click, and the screen says in words whether a mark came from the fellow or from you.
 
+**Give several fellows the same mark at once.** Tick the box beside each fellow, or the box beside a group's heading to tick everyone in that group, and a bar above the list offers Present, Late, Absent and Excused. Pressing one gives every ticked fellow that mark, exactly as pressing their own button would. A fellow who already has that mark is left as they are, so a fellow's own check-in is never relabeled as yours. Writing up a past day is usually two steps: tick everyone and press Present, then correct the few who were not there.
+
 **Arriving in the first five minutes is on time**, and a program can set its own number on its Settings screen. One number for the whole program, because there is one morning. It applies to sessions started from then on and never rewrites a morning already recorded.
 
 **A session ends when you press End, or eight hours after it started, whichever comes first.** Extend buys another thirty minutes as often as you need. The backstop exists so a session nobody closed does not leave a working code alive until the next day. Ending it writes down who was absent; **Reopen** puts it back and clears exactly those absences, keeping every check-in and every decision you made.
@@ -329,13 +333,15 @@ Two things prove two different facts, and separating them is the point: the code
 
 **The grid opens on the last two weeks**, in first-name order. A term is sixty columns and the ones you want are the recent ones, so it draws the latest session's week and the week before, and the double arrow between the term's figures and the first date brings the earlier dates in; the same arrow puts them away. The rate and the counts beside each name are for the whole term whichever is showing. **The cohort picker** above the grid narrows this tab the way it narrows the gradebook — the grid and the download both follow it, so a file you download describes the fellows you were looking at. Today is never narrowed, because attendance is taken for everybody in the room.
 
-**Jump to a date**, on Today and on every day's screen, opens the Schedule tab's calendar in a dialog, held days and scheduled days alike, and any square with a session opens that day's screen — to correct a past morning, or to read a coming day's code. **Today**, above the calendar, is the way back to today's board.
+**Jump to a date**, on Today and on every day's screen, opens the Schedule tab's calendar in a dialog, held days and scheduled days alike, and any square with a session opens that day's screen — to correct a past morning, or to read a coming day's code. A past meeting day with no session opens too, so it can be written up. The calendar opens on the month of the day you are looking at, so working through October one day at a time keeps you in October. **Today**, above the calendar, is the way back to today's board.
 
 **When somebody arrives is the other half of the record, and it answers a different question from whether they turned up.** A fellow marked present at 10:47 every Monday has a perfect attendance rate and a problem. So each fellow's average check-in time is reported overall and by day of the week — "on average they check in at 10:20 AM, but on Mondays at 10:47 AM" — on this screen for everybody at once, on their own record when you open one, and on the fellow's own attendance page so they can read it before you mention it.
 
 Three things about that figure, so it can be quoted safely. **Only mornings they checked in are counted**, so an absence neither raises it nor lowers it. **The day of the week comes from the session** rather than from the moment they typed the code. And **a weekday with fewer than three check-ins shows no average at all**, because a mean over one morning is a number somebody would repeat.
 
-**An excused absence still counts as a missed session.** The note explains it; it does not undo it. One denominator, one rate, and nothing for anybody to interpret before quoting it.
+**An excused absence counts neither for nor against a fellow.** It is left out of every attendance figure — the fellow's rate, each day's rate, the Performance tab, and the warnings about who is often absent or arriving late — and counted on its own in the grid's E column. So excusing a fellow for a hospital appointment leaves their rate where it was.
+
+**Every fellow on the roster is measured against every session, whenever they joined.** A fellow who joins after the program has begun is excused for the days before they arrived: open their record, and on its Attendance tab use **Excuse days** over that stretch. Until then, those days count as missed.
 
 **No cohort filter here, unlike most instructor screens.** Attendance is taken for everybody present, and a remembered filter would have the morning board reading "11 of 15" — a number that is wrong about the room while looking entirely correct.
 
@@ -501,7 +507,7 @@ Graded work never appears as a deadline, including work that came back below the
 
 Once you are in, it says so for the rest of the day. If it says **Late** and you were here on time, tell your instructor — they can change it. If check-in has closed and you missed it, the Attendance screen says that too, and the answer is the same: tell your instructor, because they are the only ones who can record it.
 
-**Your full attendance record** is on that Attendance screen, in the sidebar beside your program's name. It says how many sessions you have been to since you joined and shows the whole term as a **calendar you can page through month by month**, in the same colours as the week on your dashboard. Grey is a session where nothing was recorded for you. An excused absence still counts as missed, which the screen says rather than leaving you to work it out.
+**Your full attendance record** is on that Attendance screen, in the sidebar beside your program's name. It says how many sessions you have been to and shows the whole term as a **calendar you can page through month by month**, in the same colours as the week on your dashboard. Grey is a session where nothing was recorded for you. An excused absence counts neither for nor against you, which the screen says rather than leaving you to work it out.
 
 ### Your due dates in your own calendar
 
