@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { StaffProgramsDialog } from "@/components/admin/staff-programs-dialog";
+import { LinkTabs } from "@/components/link-tabs";
 import { EmptyState } from "@/components/list-states";
 import { PageHeader } from "@/components/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -31,7 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { STAFF_TAB_LABEL, STAFF_TABS, staffHref, type StaffTab } from "@/lib/links";
 import { INVITE_LIFETIME_DAYS } from "@/lib/staff/invite";
 import { initials } from "@/lib/people";
 import { formatDate, formatRelative } from "@/lib/status";
@@ -46,6 +47,9 @@ import type { RouterOutputs } from "@/trpc/types";
  * more. Neither substitutes for the other — an invitation works before the person has an account,
  * and promotion only acts on somebody already here.
  *
+ * **Each tab is a page, as the Fellows screen's tabs are**, so a link and search can name one.
+ * `StaffAdmin` is the frame both pages render inside, and each page passes in its own tab.
+ *
  * Everything on this screen is admin-only, enforced by `adminProcedure` rather than by this
  * component rendering or not: the page is one URL away from any instructor who guesses it.
  */
@@ -57,18 +61,15 @@ type Programs = RouterOutputs["programs"]["listMine"];
 
 export function StaffAdmin({
   people,
-  programs,
   invites,
-  now,
+  active,
+  children,
 }: {
+  /** Read by both tabs' pages, because the heading counts people and open invitations together. */
   people: People;
-  programs: Programs;
   invites: Invites;
-  /**
-   * Passed in rather than read here, so every relative time on the screen is measured from one
-   * instant and two rows cannot disagree about whether a link has expired.
-   */
-  now: Date;
+  active: StaffTab;
+  children: React.ReactNode;
 }) {
   const openInvites = invites.filter((invite) => invite.state === "open").length;
 
@@ -87,19 +88,17 @@ export function StaffAdmin({
           .join(" · ")}
       />
 
-      <Tabs defaultValue="people">
-        <TabsList>
-          <TabsTrigger value="people">People</TabsTrigger>
-          <TabsTrigger value="invites">Invitations</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="people" className="mt-4">
-          <PeopleTab people={people} programs={programs} />
-        </TabsContent>
-        <TabsContent value="invites" className="mt-4">
-          <InvitesTab invites={invites} now={now} />
-        </TabsContent>
-      </Tabs>
+      <div className="flex flex-col gap-4">
+        <LinkTabs
+          active={active}
+          tabs={STAFF_TABS.map((tab) => ({
+            value: tab,
+            label: STAFF_TAB_LABEL[tab],
+            href: staffHref(tab),
+          }))}
+        />
+        {children}
+      </div>
     </div>
   );
 }
@@ -108,7 +107,7 @@ export function StaffAdmin({
 // People
 // ---------------------------------------------------------------------------
 
-function PeopleTab({ people, programs }: { people: People; programs: Programs }) {
+export function PeopleTab({ people, programs }: { people: People; programs: Programs }) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 
@@ -296,7 +295,11 @@ function PeopleTab({ people, programs }: { people: People; programs: Programs })
 // Invitations
 // ---------------------------------------------------------------------------
 
-function InvitesTab({ invites, now }: { invites: Invites; now: Date }) {
+/**
+ * `now` is passed in rather than read here, so every relative time on the tab is measured from one
+ * instant and two rows cannot disagree about whether a link has expired.
+ */
+export function InvitesTab({ invites, now }: { invites: Invites; now: Date }) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 

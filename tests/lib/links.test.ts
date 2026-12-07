@@ -1,4 +1,5 @@
 import {
+  attendanceDayHref,
   attendanceHref,
   courseHref,
   courseSettingsHref,
@@ -18,6 +19,7 @@ import {
   coachingSessionHref,
   sameViewInCourse,
   sameViewInProgram,
+  staffHref,
   studentHref,
   teamsHref,
   triageHref,
@@ -122,6 +124,33 @@ describe("the Fellows screen and a fellow's record address their tabs", () => {
     expect(coachingSessionHref(PROGRAM, STUDENT, SUBMISSION)).toBe(
       `${programStudentHref(PROGRAM, STUDENT, "coaching")}/${SUBMISSION}`,
     );
+  });
+});
+
+/**
+ * Attendance and Staff address their tabs the way Fellows does, so every screen with tabs follows
+ * one rule: the first tab is the bare address and the others sit one segment beneath it.
+ */
+describe("the Attendance and Staff screens address their tabs", () => {
+  it("today is the bare Attendance address", () => {
+    expect(attendanceHref(PROGRAM)).toBe(`/instructor/programs/${PROGRAM}/attendance`);
+    expect(attendanceHref(PROGRAM, "today")).toBe(attendanceHref(PROGRAM));
+  });
+
+  it.each(["term", "schedule"] as const)("%s sits one segment beneath it", (tab) => {
+    expect(attendanceHref(PROGRAM, tab)).toBe(`/instructor/programs/${PROGRAM}/attendance/${tab}`);
+  });
+
+  it("one day stays under day/, so a date never shares a segment with a tab", () => {
+    expect(attendanceDayHref(PROGRAM, "2026-11-12")).toBe(
+      `/instructor/programs/${PROGRAM}/attendance/day/2026-11-12`,
+    );
+  });
+
+  it("people is the bare Staff address, and invitations sits beneath it", () => {
+    expect(staffHref()).toBe("/admin");
+    expect(staffHref("people")).toBe("/admin");
+    expect(staffHref("invitations")).toBe("/admin/invitations");
   });
 });
 
@@ -304,6 +333,15 @@ describe("sameViewInProgram", () => {
       (tab) => {
         expect(sameViewInProgram(fellowsHref(PROGRAM, tab), OTHER_PROGRAM)).toBe(
           fellowsHref(OTHER_PROGRAM, tab),
+        );
+      },
+    );
+
+    it.each(["term", "schedule"] as const)(
+      "the Attendance screen's %s tab becomes the other program's %s tab",
+      (tab) => {
+        expect(sameViewInProgram(attendanceHref(PROGRAM, tab), OTHER_PROGRAM)).toBe(
+          attendanceHref(OTHER_PROGRAM, tab),
         );
       },
     );

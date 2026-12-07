@@ -5,7 +5,12 @@ import { Loader2, MessageSquare } from "lucide-react";
 
 import { DraftStatusBadge, LatenessBadge, SubmissionStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { completionMeta, draftStatusAddsSomething, formatRelative } from "@/lib/status";
+import {
+  completionMeta,
+  draftStatusAddsSomething,
+  formatDateTime,
+  formatRelative,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -83,6 +88,23 @@ export function SubmissionRow({
 }) {
   const draft = row.activeDraft;
 
+  /*
+    The exact times behind the relative one on the row. The first hand-in comes first because it
+    is the time lateness is judged against; the latest activity is added only when the work has
+    moved since, so a fellow who handed in once does not get the same time twice.
+  */
+  const timeLines: string[] = [];
+  if (row.submittedAt) {
+    timeLines.push(`Handed in ${formatDateTime(row.submittedAt)}`);
+  }
+  if (
+    row.lastActivityAt &&
+    (!row.submittedAt || row.lastActivityAt.getTime() !== row.submittedAt.getTime())
+  ) {
+    timeLines.push(`Latest activity ${formatDateTime(row.lastActivityAt)}`);
+  }
+  const exactTimes = timeLines.length > 0 ? timeLines.join("\n") : undefined;
+
   return (
     <li className="relative">
       {/*
@@ -96,6 +118,10 @@ export function SubmissionRow({
         type="button"
         onClick={onSelect}
         aria-label={`Open ${primary}`}
+        // On the button rather than on the time text, because the text layer above is
+        // pointer-events-none and a browser never shows a title on an element the pointer
+        // cannot reach.
+        title={exactTimes}
         className={cn(
           "absolute inset-0 rounded-md border transition-colors",
           active

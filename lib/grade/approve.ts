@@ -76,6 +76,52 @@ export {
 };
 export type { DeliveryOutcome, EffectiveSection };
 
+/**
+ * The text of one round as the student reads it, from the round's effective values.
+ *
+ * A keyed round is one document composed from the summary and every section's label, heading,
+ * score and feedback, the way the review screen previews it; the heading is the section's own,
+ * with the declaration's by key for a round stored before sections carried theirs. A round from
+ * before keys joins its sections' own text, each of which was written whole.
+ *
+ * Shared by approval and by `deleteReleased`, which restores an earlier round as the grade and has
+ * to record the same text approval recorded for it.
+ */
+export function roundFeedbackMarkdown({
+  summaryMarkdown,
+  sections,
+  declared,
+}: {
+  summaryMarkdown: string | null;
+  /** The round's sections in the order the student reads them. */
+  sections: (EffectiveSection & {
+    sectionKey: string | null;
+    label: string | null;
+    heading: string | null;
+  })[];
+  /** The assignment's `sections` column, as stored. */
+  declared: unknown;
+}): string {
+  const keyed = sections.every((section) => section.sectionKey !== null);
+  if (!keyed) return buildFeedbackMarkdown(sections);
+
+  const declaredByKey = new Map(declaredUnits(declared).map((unit) => [unit.key, unit]));
+  return composeRound({
+    summaryMarkdown: summaryMarkdown ?? "",
+    sections: sections.map((section) => {
+      const unit = section.sectionKey === null ? undefined : declaredByKey.get(section.sectionKey);
+      return {
+        label: section.label ?? unit?.label ?? section.sectionType,
+        heading: section.heading ?? unit?.heading ?? null,
+        type: section.sectionType,
+        scoreEarned: section.scoreEarned,
+        scorePossible: section.scorePossible ?? 0,
+        feedbackMarkdown: section.reportMarkdown ?? "",
+      };
+    }),
+  });
+}
+
 export type ApprovalResult = {
   submissionId: string;
   finalScore: number;
@@ -283,7 +329,6 @@ export async function approveDraft(params: {
     sections then carry their own text whole.
   */
   const summaryMarkdown = draft.editedSummaryMarkdown ?? draft.summaryMarkdown;
-  const keyed = sections.every((section) => section.sectionKey !== null);
 
   const blank = blankSectionRefusal(sections, {
     hasPullRequest: hasSomewhereToPost(submission),
@@ -332,33 +377,12 @@ export async function approveDraft(params: {
 
   const threshold = submission.assignment.completionThreshold;
   const isComplete = meetsCompletionThreshold(finalScore, finalScorePossible, threshold);
-  /*
-    The comment, and the feedback the student's page shows. A keyed round is one document
-    composed from the summary and every section's label, heading, score and feedback, the way
-    the review screen previews it; the heading is the section's own, with the declaration's by
-    key for a round stored before sections carried theirs. A round from before keys joins its
-    sections' own text, each of which was written whole.
-  */
-  const declaredByKey = new Map(
-    declaredUnits(submission.assignment.sections).map((unit) => [unit.key, unit]),
-  );
-  const feedbackMarkdown = keyed
-    ? composeRound({
-        summaryMarkdown: summaryMarkdown ?? "",
-        sections: sections.map((section) => {
-          const declared =
-            section.sectionKey === null ? undefined : declaredByKey.get(section.sectionKey);
-          return {
-            label: section.label ?? declared?.label ?? section.sectionType,
-            heading: section.heading ?? declared?.heading ?? null,
-            type: section.sectionType,
-            scoreEarned: section.scoreEarned,
-            scorePossible: section.scorePossible ?? 0,
-            feedbackMarkdown: section.reportMarkdown ?? "",
-          };
-        }),
-      })
-    : buildFeedbackMarkdown(sections);
+  // The comment, and the feedback the student's page shows.
+  const feedbackMarkdown = roundFeedbackMarkdown({
+    summaryMarkdown,
+    sections,
+    declared: submission.assignment.sections,
+  });
   const approvedAt = new Date();
 
   /*

@@ -252,7 +252,11 @@ export type ReleasedGrade = {
   finalScorePossible: number;
   isComplete: boolean;
   feedbackMarkdown: string;
-  gradedById: string;
+  /**
+   * Null only when an earlier round is restored after a later one is deleted, and the instructor
+   * who released that earlier round no longer has an account. A new release always names one.
+   */
+  gradedById: string | null;
   gradedAt: Date;
   gradedHeadSha: string | null;
 };

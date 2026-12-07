@@ -524,6 +524,7 @@ export function GradingReview({
             submission={submission}
             drafts={previous}
             declared={data.handSections}
+            rounds={drafts.data?.drafts ?? []}
             now={now}
           />
         </TabsContent>
