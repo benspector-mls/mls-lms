@@ -3,15 +3,8 @@ import type { ReactNode } from "react";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
 import { LinkTabs } from "@/components/link-tabs";
 import { PageHeader } from "@/components/page-header";
-import { FELLOWS_TABS, fellowsHref, type FellowsTab } from "@/lib/links";
+import { FELLOWS_TAB_LABEL, FELLOWS_TABS, fellowsHref, type FellowsTab } from "@/lib/links";
 import type { CohortChoice } from "@/lib/programs/cohorts";
-
-const TAB_LABEL: Record<FellowsTab, string> = {
-  roster: "Roster",
-  performance: "Performance",
-  coaching: "Coaching",
-  trends: "Trends",
-};
 
 /**
  * The frame every tab of the Fellows screen renders inside: the title, the cohort picker, and the
@@ -57,7 +50,7 @@ export function FellowsPage({
           active={active}
           tabs={FELLOWS_TABS.map((tab) => ({
             value: tab,
-            label: TAB_LABEL[tab],
+            label: FELLOWS_TAB_LABEL[tab],
             href: `${fellowsHref(programId, tab)}${query}`,
           }))}
         />

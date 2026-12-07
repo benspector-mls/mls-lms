@@ -1,11 +1,12 @@
 import { Suspense } from "react";
 
-import { StaffAdmin } from "@/components/admin/staff-admin";
+import { PeopleTab, StaffAdmin } from "@/components/admin/staff-admin";
 import { PageFallback } from "@/components/list-states";
 import { getQueryClient, trpc } from "@/trpc/server";
 
 /**
- * Who may teach, and who may decide that. Admins only.
+ * Who may teach, and who may decide that. Admins only. The People tab of the Staff screen, and the
+ * bare `/admin` address; Invitations is at `/admin/invitations`.
  *
  * Not gated here. Both reads are `adminProcedure`, so an instructor who guesses this URL gets a
  * refusal from the procedures rather than a screen this page decided not to render — which is the
@@ -38,10 +39,9 @@ async function Staff() {
     queryClient.fetchQuery(trpc.staff.invites.queryOptions()),
   ]);
 
-  /*
-    Read once, here, and passed down, so every "expires in 3 days" on the screen is measured from
-    the same instant — two invitations created a second apart must not disagree about whether they
-    have expired. Safe in this position because the render is already dynamic.
-  */
-  return <StaffAdmin people={people} programs={programs} invites={invites} now={new Date()} />;
+  return (
+    <StaffAdmin people={people} invites={invites} active="people">
+      <PeopleTab people={people} programs={programs} />
+    </StaffAdmin>
+  );
 }

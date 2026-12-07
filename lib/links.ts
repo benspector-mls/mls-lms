@@ -34,13 +34,32 @@ export function programsHref(): string {
 }
 
 /**
- * Attendance: today's check-in on one tab, the whole term on the other.
+ * The tabs of the Attendance screen, in the order they are offered. Each is an address, as the
+ * Fellows screen's are: Today is the bare `attendance` address, and the rest sit one segment
+ * beneath it.
+ */
+export const ATTENDANCE_TABS = ["today", "term", "schedule"] as const;
+export type AttendanceTab = (typeof ATTENDANCE_TABS)[number];
+
+/** What each Attendance tab is called, on its tab strip and in search. */
+export const ATTENDANCE_TAB_LABEL: Record<AttendanceTab, string> = {
+  today: "Today",
+  term: "The whole term",
+  schedule: "Schedule",
+};
+
+/**
+ * Attendance: today's check-in, the whole term behind it, and the schedule that makes the days.
  *
  * **The program's, not a course's.** A fellow arrives at the building once, so there is one morning
  * to open and one code to type however many courses they are taking.
+ *
+ * **Today is the bare address**, because taking attendance is what this screen is opened for every
+ * morning, and every link that names no tab means it.
  */
-export function attendanceHref(programId: string): string {
-  return `/instructor/programs/${programId}/attendance`;
+export function attendanceHref(programId: string, tab: AttendanceTab = "today"): string {
+  const base = `/instructor/programs/${programId}/attendance`;
+  return tab === "today" ? base : `${base}/${tab}`;
 }
 
 /**
@@ -93,6 +112,14 @@ export function myGoalsHref(programId: string): string {
  */
 export const FELLOWS_TABS = ["roster", "performance", "coaching", "trends"] as const;
 export type FellowsTab = (typeof FELLOWS_TABS)[number];
+
+/** What each Fellows tab is called, on its tab strip and in search. */
+export const FELLOWS_TAB_LABEL: Record<FellowsTab, string> = {
+  roster: "Roster",
+  performance: "Performance",
+  coaching: "Coaching",
+  trends: "Trends",
+};
 
 /**
  * The Fellows screen: everybody on the program's roster, and the readings of them.
@@ -171,6 +198,28 @@ export function coachingSessionHref(
  */
 export function gcfHref(): string {
   return "/gcf";
+}
+
+/**
+ * The tabs of the Staff screen, in the order they are offered. Each is an address, as the Fellows
+ * screen's are: People is the bare `/admin` address, and Invitations sits one segment beneath it.
+ */
+export const STAFF_TABS = ["people", "invitations"] as const;
+export type StaffTab = (typeof STAFF_TABS)[number];
+
+/** What each Staff tab is called, on its tab strip and in search. */
+export const STAFF_TAB_LABEL: Record<StaffTab, string> = {
+  people: "People",
+  invitations: "Invitations",
+};
+
+/**
+ * Who may teach, and who may decide that: the accounts with staff access, and the invitations
+ * that grant it. Admins only. Takes no scope, like `gcfHref`, because staff access is granted for
+ * the application rather than for a program.
+ */
+export function staffHref(tab: StaffTab = "people"): string {
+  return tab === "people" ? "/admin" : `/admin/${tab}`;
 }
 
 /**
@@ -433,8 +482,8 @@ export function sameViewInCourse(pathname: string, courseId: string): string {
  * A fellow's record does not travel either: a person is on one roster or another, and a page naming
  * somebody who is not on this one would refuse rather than render.
  *
- * **A Fellows tab travels as that tab.** Somebody comparing two years' Performance wants the other
- * year's Performance, and every program has all four tabs.
+ * **A Fellows tab or an Attendance tab travels as that tab.** Somebody comparing two years'
+ * Performance wants the other year's Performance, and every program has every tab.
  */
 export function sameViewInProgram(pathname: string, programId: string): string {
   const segments = pathname.split("/").filter(Boolean);
@@ -442,7 +491,12 @@ export function sameViewInProgram(pathname: string, programId: string): string {
   // ["instructor", "programs", <id>, ...rest]
   const rest = segments[0] === "instructor" && segments[1] === "programs" ? segments.slice(3) : [];
 
-  if (rest[0] === "attendance" && rest.length === 1) return attendanceHref(programId);
+  if (rest[0] === "attendance") {
+    if (rest.length === 1) return attendanceHref(programId);
+    // Only a tab travels. `day` is not in the list, so one day falls through to settings below.
+    const tab = ATTENDANCE_TABS.find((candidate) => candidate === rest[1]);
+    if (tab) return attendanceHref(programId, tab);
+  }
   if (rest[0] === "fellows") {
     const tab = FELLOWS_TABS.find((candidate) => candidate === rest[1]);
     return fellowsHref(programId, tab ?? "roster");

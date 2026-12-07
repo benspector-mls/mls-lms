@@ -77,6 +77,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { formatSchoolDay } from "@/lib/school-time";
+import { SiteSearch } from "@/components/site-search";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { feedbackFormUrl } from "@/lib/feedback-form";
@@ -100,11 +101,14 @@ import {
   rubricsHref,
   sameViewInCourse,
   sameViewInProgram,
+  STAFF_TABS,
+  staffHref,
   teamsHref,
   triageHref,
 } from "@/lib/links";
 import { LAST_PLACE_COOKIE, LAST_PLACE_MAX_AGE, viewPlaceOf } from "@/lib/instructor/last-place";
 import { slugFromSegments } from "@/lib/lessons/summary";
+import { searchScope } from "@/lib/site-search";
 import { initials } from "@/lib/people";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -401,14 +405,17 @@ function useBreadcrumbs(
     ];
 
     if (programRest[0] === "attendance") {
+      // A link only from one day, which is the one address beneath Attendance that is not a tab.
+      // On a tab the crumb is the screen being read, as Fellows' is, so it links nowhere.
       crumbs.push({
         label: "Attendance",
-        href: programRest.length > 1 ? attendanceHref(programId) : undefined,
+        href: programRest[1] === "day" ? attendanceHref(programId) : undefined,
       });
 
-      // The two tabs are one address and get no crumb of their own. A day does, and the date is
-      // already the label a reader wants — "Friday, Aug 14" rather than the id of a session
-      // nobody has seen. `formatSchoolDay` takes the segment as it stands in the URL.
+      // The tabs get no crumb of their own, as Fellows' do not: the strip on the page already says
+      // which is open. A day does, and the date is already the label a reader wants — "Friday,
+      // Aug 14" rather than the id of a session nobody has seen. `formatSchoolDay` takes the
+      // segment as it stands in the URL.
       if (programRest[1] === "day" && programRest[2]) {
         crumbs.push({ label: formatSchoolDay(programRest[2]) });
       }
@@ -1479,9 +1486,9 @@ function AdminGroup({ isAdmin, pathname }: { isAdmin: boolean; pathname: string 
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
-            isActive={pathname === "/admin"}
+            isActive={STAFF_TABS.some((tab) => pathname === staffHref(tab))}
             tooltip="Staff"
-            render={<Link href="/admin" />}
+            render={<Link href={staffHref()} />}
           >
             <ShieldCheck />
             <span>Staff</span>
@@ -1709,6 +1716,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ShellBreadcrumb />
           </React.Suspense>
           <div className="flex items-center gap-2">
+            {/*
+              In a boundary of its own for the reason the breadcrumb is in one: it reads the address
+              and the caller's lists. Nothing is drawn until they arrive, which is the moment the
+              sidebar and the breadcrumb appear as well.
+            */}
+            <React.Suspense fallback={null}>
+              <ShellSearch />
+            </React.Suspense>
             <ThemeToggle />
           </div>
         </header>
@@ -1861,6 +1876,46 @@ function ShellSidebar() {
         )}
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+/**
+ * The Search button, given what it searches.
+ *
+ * **Here rather than in `components/site-search.tsx`**, because which program the reader is in is
+ * worked out by this file's `useActiveProgramId`, `useActiveCourseId` and `programOfCourse`, and
+ * search has to agree with the sidebar about it. The three lists are the ones the sidebar has
+ * already fetched, so reading them here makes no request.
+ *
+ * The sidebar's own lists of views are passed down, so search lists every page the sidebar does.
+ */
+function ShellSearch() {
+  const trpc = useTRPC();
+  const { data: profile } = useSuspenseQuery(trpc.me.queryOptions());
+  const { data: courses } = useSuspenseQuery(trpc.courses.listMine.queryOptions());
+  const { data: programs } = useSuspenseQuery(trpc.programs.listMine.queryOptions());
+  const activeCourseId = useActiveCourseId();
+  const activeProgramId = useActiveProgramId();
+
+  // The sidebar's rule: the role from the profile, never from the address.
+  const role: Role =
+    profile?.role === "INSTRUCTOR" || profile?.role === "ADMIN" ? "instructor" : "student";
+
+  const scope = searchScope({
+    role,
+    programs,
+    courses,
+    addressProgramId: activeProgramId ?? programOfCourse(courses, activeCourseId),
+  });
+
+  return (
+    <SiteSearch
+      role={role}
+      isAdmin={profile?.role === "ADMIN"}
+      scope={scope}
+      programViews={PROGRAM_VIEWS}
+      courseViews={COURSE_VIEWS}
+    />
   );
 }
 

@@ -33,6 +33,24 @@ Beyond those there are no settings. No email change, no way to delete your own a
 
 ---
 
+## Finding a page, an assignment or a person
+
+**Search**, at the top right of every screen, opens a box where you type part of a name and then open what it finds. **Cmd+K** opens the same box, or **Ctrl+K** on Windows. Inside a feedback box, or anywhere else you write, Cmd+K adds a link instead, as it does in most editors.
+
+What the box finds depends on who you are.
+
+- **An instructor** finds pages, assignments, fellows, attendance days and lessons. A page is any screen in the sidebar and each of its tabs, written with its course in front, so `triage` lists every course's Triage, `intro triage` narrows to one course's, and `settings` lists the program's settings beside each course's. An assignment opens its grading queue, a fellow opens their record, and a lesson opens that chapter.
+- **An attendance day** can be typed the way you would say it: `nov 12`, `11/12`, `tuesday`, `today` or `yesterday`. A day opens that day's attendance screen, and today opens the morning's board.
+- **A fellow** finds their own pages, the assignments handed out to them, and their lessons. An assignment opens on the course page.
+
+**It searches the program you are in.** The box covers the program the sidebar is showing. On a screen that belongs to no program, such as Rubrics or the program list, it covers every program you instruct that has not been archived, and each result names its program and term.
+
+**It finds things by their name, not by what is written inside them.** To search the text of the lessons, use the search box in the bar above the lessons.
+
+Each group shows eight results at most and says how many more matched. Typing more of the name narrows the list.
+
+---
+
 ## What an admin can do
 
 An admin can do everything [an instructor can do](#what-an-instructor-can-do), in **every** program, without being added to it. That is the main thing to understand about the role, and it is the recovery path when an instructor leaves mid-term: an admin can reach their programs, hand them to somebody else, and keep the year running.
@@ -43,7 +61,7 @@ Seven things are an admin's alone.
 
 **Admin → Staff** lists everybody who is an instructor or an admin, with the programs they instruct.
 
-**Instructor invitations** are how somebody becomes staff. Generate a link, copy it, and send it however you already talk to that person — the application sends no email. Opening it and signing in makes them an instructor. An invitation is **single use and expires after seven days**, because it grants access to authoring and to every fellow's grades in every program, so a forwarded one costs a great deal.
+**Instructor invitations**, on the Staff screen's **Invitations** tab, are how somebody becomes staff. Generate a link, copy it, and send it however you already talk to that person — the application sends no email. Opening it and signing in makes them an instructor. An invitation is **single use and expires after seven days**, because it grants access to authoring and to every fellow's grades in every program, so a forwarded one costs a great deal.
 
 A **used invitation cannot be revoked**, and it stays on the list on purpose. It has stopped being a way in and become the record of how somebody got access, which is the question worth being able to answer months later. Taking their access away is a role change, not a tidied list. An unused invitation can be revoked at any time.
 
@@ -309,7 +327,7 @@ A set an assignment is handed in through cannot be removed, and neither can a te
 
 **Write up a day that has already passed.** The calendar reaches back to the first day under **Class meets**, and a past meeting day with no session is a link to that day's screen. Press **Start check-in** there and the day becomes a session you can fill in by hand. That is how a program set up in the LMS after it began gets its first weeks recorded: open each missing day in turn, mark everyone, and move to the next.
 
-**Three tabs, in the order they are asked about.** **Today** is the morning's board. **The whole term** is the record: the grid and the export. **Schedule** is which days exist — the rule, the calendar it produces, and the printable codes. Everything about attendance is on this one screen; the program's settings screen is about what the program is and who runs it.
+**Three tabs, in the order they are asked about.** **Today** is the morning's board. **The whole term** is the record: the grid and the export. **Schedule** is which days exist — the rule, the calendar it produces, and the printable codes. Everything about attendance is on this one screen; the program's settings screen is about what the program is and who runs it. Each tab has its own address, as the Fellows tabs do, so you can bookmark The whole term, send a colleague a link to the Schedule, or open any tab from search.
 
 **Each column of the grid says how many turned up.** A rate per day sits at the top of the grid, under the date and above the fellows, so one bad morning in a term is visible without counting a column of letters. The dates stay put as you scroll down the roster.
 
