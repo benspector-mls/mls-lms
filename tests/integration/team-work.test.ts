@@ -870,6 +870,54 @@ describe("work an instructor is reading is not work a member may replace", () =>
 });
 
 /*
+  Deleting a team's only released round. The grade was copied onto every member's row when it went
+  out, so deleting it has to clear every copy, or a member would keep a grade the team no longer has.
+*/
+describe("deleting a team's released feedback", () => {
+  const tx = withRollback();
+  let world: World;
+  let assignmentId: string;
+
+  beforeAll(async () => {
+    world = await makeWorld(tx(), { students: 3 });
+    assignmentId = (await teamWork(tx(), world, world.students)).assignmentId;
+
+    await createCaller(tx(), world.students[0]!.studentId).submissions.addLink({
+      assignmentId,
+      url: "https://example.com/a",
+    });
+    const work = await tx().submission.findFirstOrThrow({
+      where: { assignmentId, teamSubmissionId: null },
+      select: { id: true },
+    });
+
+    const asInstructor = createCaller(tx(), world.instructorId);
+    const draft = await asInstructor.gradingDrafts.startManual({ submissionId: work.id });
+    for (const section of draft.sections) {
+      await asInstructor.gradingDrafts.updateSection({
+        sectionId: section.id,
+        scoreEarned: 10,
+        reportMarkdown: "Released to the wrong team.",
+      });
+    }
+    await asInstructor.gradingDrafts.approve({ draftId: draft.id });
+    await asInstructor.gradingDrafts.deleteReleased({ draftId: draft.id });
+  });
+
+  it("every member's row is handed in and ungraded again", async () => {
+    const rows = await tx().submission.findMany({
+      where: { assignmentId },
+      select: { status: true, finalScore: true, feedbackMarkdown: true },
+    });
+    expect(rows).toEqual([
+      { status: "SUBMITTED", finalScore: null, feedbackMarkdown: null },
+      { status: "SUBMITTED", finalScore: null, feedbackMarkdown: null },
+      { status: "SUBMITTED", finalScore: null, feedbackMarkdown: null },
+    ]);
+  });
+});
+
+/*
   Every group above rolled its transaction back, and this is the check that says so. It reads the
   committed database, outside any transaction, after all of them have ended.
 */

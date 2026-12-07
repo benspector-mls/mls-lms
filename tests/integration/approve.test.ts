@@ -1413,3 +1413,334 @@ describe("a hand-written round started again on a newer commit", () => {
     });
   });
 });
+
+/**
+ * Hands in a self-directed assignment as the fellow, ready for an instructor to grade by hand.
+ *
+ * Self-directed and handed in by link, because that kind needs no GitHub, no sandbox and no
+ * model, and `makeAssignment` gives it one hand-graded section worth 10 points.
+ */
+async function handedIn(tx: Tx, world: World) {
+  const assignment = await makeAssignment(tx, {
+    courseId: world.courseId,
+    courseUnitId: world.unitId,
+  });
+  const submitted = await createCaller(tx, world.student.studentId).submissions.addLink({
+    assignmentId: assignment.id,
+    url: "https://example.com/work",
+  });
+  return { assignmentId: assignment.id, submissionId: submitted.id };
+}
+
+/**
+ * Writes and releases one round: the first through `startManual`, every later one as a correction
+ * through `reviseReleased`. Returns the released round's id.
+ *
+ * The report states no score, so the check comparing a report's stated score with the recorded one
+ * has nothing to compare.
+ */
+async function releaseRound(
+  tx: Tx,
+  world: World,
+  submissionId: string,
+  round: { first: boolean; score: number; report: string },
+) {
+  const asInstructor = createCaller(tx, world.instructorId);
+  const opened = round.first
+    ? await asInstructor.gradingDrafts.startManual({ submissionId })
+    : await asInstructor.gradingDrafts.reviseReleased({ submissionId });
+
+  const sections = await tx.gradingDraftSection.findMany({
+    where: { gradingDraftId: opened.id },
+    select: { id: true },
+  });
+  for (const section of sections) {
+    await asInstructor.gradingDrafts.updateSection({
+      sectionId: section.id,
+      scoreEarned: round.score,
+      reportMarkdown: round.report,
+    });
+  }
+
+  await asInstructor.gradingDrafts.approve({ draftId: opened.id });
+  return opened.id;
+}
+
+/** The grade columns of one submission, in a shape the checks can compare. */
+async function gradeOf(tx: Tx, submissionId: string) {
+  return tx.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    select: {
+      status: true,
+      finalScore: true,
+      finalScorePossible: true,
+      isComplete: true,
+      feedbackMarkdown: true,
+      gradedAt: true,
+    },
+  });
+}
+
+/**
+ * Deleting the only released round.
+ *
+ * The case of feedback released by mistake on work that had no grade before: deleting the round has
+ * to leave the work exactly where an instructor would find ungraded work, or it stays out of the
+ * queue with nothing on record.
+ */
+describe("deleting the only released round", () => {
+  const tx = withRollback();
+  let world: World;
+  let assignmentId: string;
+  let submissionId: string;
+  let roundId: string;
+  let commentId: string;
+  let result: { status: string | null };
+
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  beforeAll(async () => {
+    world = await makeWorld(tx());
+    ({ assignmentId, submissionId } = await handedIn(tx(), world));
+    roundId = await releaseRound(tx(), world, submissionId, {
+      first: true,
+      score: 8,
+      report: "Released by mistake.",
+    });
+
+    // A fellow's reply naming the round, which the database would refuse to leave pointing at a
+    // round that no longer exists.
+    const comment = await createCaller(tx(), world.student.studentId).submissionComments.post({
+      assignmentId,
+      body: "Thanks for the feedback.",
+      gradingDraftId: roundId,
+    });
+    commentId = comment.lastCommentId!;
+
+    result = await asInstructor().gradingDrafts.deleteReleased({ draftId: roundId });
+  });
+
+  it("the work is handed in and ungraded again", async () => {
+    expect(await gradeOf(tx(), submissionId)).toEqual({
+      status: "SUBMITTED",
+      finalScore: null,
+      finalScorePossible: null,
+      isComplete: null,
+      feedbackMarkdown: null,
+      gradedAt: null,
+    });
+  });
+
+  it("the procedure reports the status it set", () => {
+    expect(result.status).toBe("SUBMITTED");
+  });
+
+  it("the round is gone", async () => {
+    expect(await tx().gradingDraft.count({ where: { id: roundId } })).toBe(0);
+  });
+
+  it("the work is back in the grading queue", async () => {
+    const queued = await asInstructor().submissions.listForAssignment({ assignmentId });
+    expect(queued.submissions.find((entry) => entry.id === submissionId)?.bucket).toBe(
+      "needs_manual_grade",
+    );
+  });
+
+  it("the fellow's reply stays in the thread, no longer naming the round", async () => {
+    const comment = await tx().submissionComment.findUniqueOrThrow({
+      where: { id: commentId },
+      select: { body: true, gradingDraftId: true },
+    });
+    expect(comment).toEqual({ body: "Thanks for the feedback.", gradingDraftId: null });
+  });
+
+  it("the fellow no longer sees a grade", async () => {
+    const forStudent = await createCaller(tx(), world.student.studentId).assignments.listForCourse({
+      courseId: world.courseId,
+    });
+    const mine = forStudent.find((entry) => entry.id === assignmentId);
+    expect([mine?.submissions[0]?.finalScore, mine?.submissions[0]?.gradingDrafts]).toEqual([
+      null,
+      [],
+    ]);
+  });
+
+  it("deleting it a second time is refused", async () => {
+    const code = await refusal(() =>
+      asInstructor().gradingDrafts.deleteReleased({ draftId: roundId }),
+    );
+    expect(code).toBe("NOT_FOUND");
+  });
+});
+
+/**
+ * Deleting the older of two released rounds.
+ *
+ * The case of a wrong round already corrected by a later one. The grade is the later round, so it
+ * must not move, and no status is asked for.
+ */
+describe("deleting the older of two released rounds", () => {
+  const tx = withRollback();
+  let world: World;
+  let submissionId: string;
+  let olderId: string;
+  let newerId: string;
+  let result: { status: string | null };
+
+  beforeAll(async () => {
+    world = await makeWorld(tx());
+    ({ submissionId } = await handedIn(tx(), world));
+    olderId = await releaseRound(tx(), world, submissionId, {
+      first: true,
+      score: 4,
+      report: "The wrong round.",
+    });
+    newerId = await releaseRound(tx(), world, submissionId, {
+      first: false,
+      score: 9,
+      report: "The corrected round.",
+    });
+
+    result = await createCaller(tx(), world.instructorId).gradingDrafts.deleteReleased({
+      draftId: olderId,
+    });
+  });
+
+  it("the grade is still the newer round", async () => {
+    const grade = await gradeOf(tx(), submissionId);
+    expect([grade.status, grade.finalScore, grade.feedbackMarkdown]).toEqual([
+      "GRADED",
+      9,
+      "The corrected round.",
+    ]);
+  });
+
+  it("the procedure reports that no status changed", () => {
+    expect(result.status).toBeNull();
+  });
+
+  it("only the newer round remains", async () => {
+    const rounds = await tx().gradingDraft.findMany({
+      where: { submissionId, status: "APPROVED" },
+      select: { id: true },
+    });
+    expect(rounds).toEqual([{ id: newerId }]);
+  });
+});
+
+/**
+ * Deleting the newest of two released rounds.
+ *
+ * The earlier round becomes the grade again, and the instructor says whether the work is finished
+ * with it or waiting for a new round. Each choice runs in its own transaction, because each starts
+ * from two released rounds.
+ */
+describe.each(["GRADED", "RESUBMITTED"] as const)(
+  "deleting the newest of two released rounds, choosing %s",
+  (status) => {
+    const tx = withRollback();
+    let world: World;
+    let assignmentId: string;
+    let submissionId: string;
+    let newerId: string;
+    let refusedWithoutStatus: string;
+
+    const asInstructor = () => createCaller(tx(), world.instructorId);
+
+    beforeAll(async () => {
+      world = await makeWorld(tx());
+      ({ assignmentId, submissionId } = await handedIn(tx(), world));
+      await releaseRound(tx(), world, submissionId, {
+        first: true,
+        score: 6,
+        report: "The earlier round.",
+      });
+      newerId = await releaseRound(tx(), world, submissionId, {
+        first: false,
+        score: 10,
+        report: "Released by mistake.",
+      });
+
+      refusedWithoutStatus = await refusal(() =>
+        asInstructor().gradingDrafts.deleteReleased({ draftId: newerId }),
+      );
+      await asInstructor().gradingDrafts.deleteReleased({ draftId: newerId, status });
+    });
+
+    it("is refused until a status is chosen", () => {
+      expect(refusedWithoutStatus).toBe("BAD_REQUEST");
+    });
+
+    it("the earlier round is the grade again, judged against the threshold", async () => {
+      const grade = await gradeOf(tx(), submissionId);
+      expect([grade.finalScore, grade.finalScorePossible, grade.isComplete]).toEqual([
+        6,
+        10,
+        false,
+      ]);
+    });
+
+    it("...with the earlier round's text and release time", async () => {
+      const grade = await gradeOf(tx(), submissionId);
+      const earlier = await tx().gradingDraft.findFirstOrThrow({
+        where: { submissionId, status: "APPROVED" },
+        select: { approvedAt: true },
+      });
+      expect([grade.feedbackMarkdown, grade.gradedAt]).toEqual([
+        "The earlier round.",
+        earlier.approvedAt,
+      ]);
+    });
+
+    it("the status is the one chosen", async () => {
+      expect((await gradeOf(tx(), submissionId)).status).toBe(status);
+    });
+
+    it("the grading queue holds the work only when Resubmitted was chosen", async () => {
+      const queued = await asInstructor().submissions.listForAssignment({ assignmentId });
+      const bucket = queued.submissions.find((entry) => entry.id === submissionId)?.bucket;
+      expect(bucket === null).toBe(status === "GRADED");
+    });
+  },
+);
+
+describe("deleting a round that was never released", () => {
+  const tx = withRollback();
+
+  it("is refused, because discarding is what removes an unreleased round", async () => {
+    const world = await makeWorld(tx());
+    const { submissionId } = await handedIn(tx(), world);
+    const asInstructor = createCaller(tx(), world.instructorId);
+    const opened = await asInstructor.gradingDrafts.startManual({ submissionId });
+
+    const code = await refusal(() =>
+      asInstructor.gradingDrafts.deleteReleased({ draftId: opened.id }),
+    );
+    expect(code).toBe("BAD_REQUEST");
+  });
+});
+
+/*
+  A correction opened from a released round holds that round's text. Deleting the round while the
+  correction is open would let releasing the correction send the deleted feedback again.
+*/
+describe("deleting the newest released round while a correction of it is open", () => {
+  const tx = withRollback();
+
+  it("is refused until the correction is released or discarded", async () => {
+    const world = await makeWorld(tx());
+    const { submissionId } = await handedIn(tx(), world);
+    const roundId = await releaseRound(tx(), world, submissionId, {
+      first: true,
+      score: 8,
+      report: "Released by mistake.",
+    });
+    const asInstructor = createCaller(tx(), world.instructorId);
+    await asInstructor.gradingDrafts.reviseReleased({ submissionId });
+
+    const code = await refusal(() =>
+      asInstructor.gradingDrafts.deleteReleased({ draftId: roundId }),
+    );
+    expect(code).toBe("PRECONDITION_FAILED");
+  });
+});

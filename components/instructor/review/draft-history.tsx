@@ -11,6 +11,7 @@ import { ChevronDown, ExternalLink, GitPullRequest } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { formatRelative, shortSha } from "@/lib/status";
 import { ReleasedSection } from "@/components/instructor/review/draft-body";
+import { DeleteRound } from "@/components/instructor/review/delete-round";
 import {
   Draft,
   QueueSubmission,
@@ -36,11 +37,17 @@ import {
 export function DraftHistory({
   submission,
   drafts,
+  rounds,
   now,
 }: {
   /** Holds the pull request's address, which each round's link to its comment is built from. */
   submission: QueueSubmission;
   drafts: Draft[];
+  /**
+   * Every round on the submission, including the one on screen, which each round's Delete
+   * confirmation reads to say what deleting that round does to the grade.
+   */
+  rounds: Draft[];
   now: Date;
 }) {
   return (
@@ -110,6 +117,9 @@ export function DraftHistory({
                 {entry.sections.map((section, index) => (
                   <ReleasedSection key={section.id} section={section} first={index === 0} />
                 ))}
+                <div className="flex justify-end border-t border-border pt-3">
+                  <DeleteRound submission={submission} round={entry} rounds={rounds} />
+                </div>
               </div>
             </CollapsibleContent>
           </Collapsible>

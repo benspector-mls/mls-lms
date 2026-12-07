@@ -36,6 +36,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { formatDateTime, formatPercent, scorePercent, sectionLabel, shortSha } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPCClient } from "@/trpc/client";
+import { DeleteRound } from "@/components/instructor/review/delete-round";
 import { Blueprint, DraftEditor } from "@/components/instructor/review/draft-editor";
 import {
   Draft,
@@ -662,14 +663,15 @@ export function ReleasedGradeCard({
           pushed the conversation down to say it; this opens the correction editor on the click,
           already holding what the student was sent.
         */}
-        {onEdit && (
-          <div className="flex justify-end border-t border-border pt-4">
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <DeleteRound submission={submission} round={draft} rounds={data.drafts} />
+          {onEdit && (
             <Button variant="outline" size="sm" onClick={onEdit}>
               <Pencil data-icon="inline-start" />
               Edit
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </CardContent>
     </Card>
   );

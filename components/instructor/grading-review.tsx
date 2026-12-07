@@ -503,7 +503,12 @@ export function GradingReview({
 
       {previous.length > 0 && (
         <TabsContent value="history" keepMounted className="text-base">
-          <DraftHistory submission={submission} drafts={previous} now={now} />
+          <DraftHistory
+            submission={submission}
+            drafts={previous}
+            rounds={drafts.data?.drafts ?? []}
+            now={now}
+          />
         </TabsContent>
       )}
     </Tabs>

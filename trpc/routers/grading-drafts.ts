@@ -12,10 +12,13 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import {
   approveDraft,
   ApprovalError,
+  buildFeedbackMarkdown,
   deliveryOutcome,
   effectiveSection,
   retryComment,
 } from "@/lib/grade/approve";
+import { meetsCompletionThreshold } from "@/lib/status";
+import { sharedAfterGrade } from "@/lib/submissions/team";
 import { teachableSubmission } from "@/lib/courses/scope";
 import { inTransaction } from "@/lib/prisma";
 import { GradingAssetsError } from "@/lib/grade/assets";
@@ -630,8 +633,9 @@ export const gradingDraftsRouter = createTRPCRouter({
    * evidence the grading is off; keeping only the accepted ones would leave any later judgment
    * of quality reading from a sample that cannot disagree with itself.
    *
-   * Two refusals. An approved round is feedback a student has read, and unsaying it is not
-   * something this can do. A run still in flight cannot be discarded either — see below.
+   * Two refusals. An approved round is feedback a student has read, and removing it is
+   * `deleteReleased`'s job, because removing it also has to decide what becomes of the grade. A
+   * run still in flight cannot be discarded either — see below.
    */
   discard: instructorProcedure
     .input(z.object({ draftId: z.string().uuid() }))
@@ -680,6 +684,208 @@ export const gradingDraftsRouter = createTRPCRouter({
         where: { id: draft.id },
         data: { status: "SUPERSEDED" },
         select: { id: true, status: true },
+      });
+    }),
+
+  /**
+   * Deletes a released round, so that neither the fellow nor any instructor sees it again.
+   *
+   * For feedback that should not have gone out: released by mistake, released and then corrected
+   * by a later round, or released while trying the system out. A comment already posted to a pull
+   * request and a Slack message already sent stay where they are, because this changes only what
+   * the application holds.
+   *
+   * **The row is deleted rather than hidden.** Every reader of released rounds asks for
+   * `status: "APPROVED"`, so a deleted row disappears from all of them at once, where a hidden one
+   * would have to be excluded by each. The sections go with it by cascade. A thread comment that
+   * answered this round keeps its words and loses only the label naming the round, because the
+   * database refuses to delete a round that a comment still names.
+   *
+   * **What becomes of the grade depends on which round goes.** The submission's grade columns are
+   * a copy of the newest released round, so deleting an older round changes nothing a fellow or the
+   * gradebook reads. Deleting the newest round leaves those columns describing a round that no
+   * longer exists, so they are rewritten:
+   *
+   * - When an older round remains, its score and text become the grade again, and the instructor
+   *   chooses the status. `GRADED` takes the work out of the grading queue. `RESUBMITTED` keeps the
+   *   older grade on record and puts the work back in the queue, which is right when the deleted
+   *   round was the only grade the newest work had.
+   * - When no round remains, the grade is cleared and the work is `SUBMITTED`, back in the queue.
+   *   The app does not record what status the work had before its first grade, so `SUBMITTED` is
+   *   the one status that matches a hand-in with no grade.
+   *
+   * Every teammate's copy is rewritten with the row holding the work, for the reason `approveDraft`
+   * writes them together: a team whose members read different grades for one piece of work.
+   */
+  deleteReleased: instructorProcedure
+    .input(
+      z.object({
+        draftId: z.string().uuid(),
+        /**
+         * Where the work stands afterwards. Required when deleting the newest of two or more
+         * released rounds, and ignored otherwise, because in every other case there is only one
+         * correct status.
+         */
+        status: z.enum(["GRADED", "RESUBMITTED"]).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const draft = await ctx.db.gradingDraft.findUnique({
+        where: { id: input.draftId },
+        select: { id: true, submissionId: true, status: true },
+      });
+
+      if (!draft) throw new TRPCError({ code: "NOT_FOUND", message: "Round not found." });
+
+      // Authorization lives on the submission, as it does for `discard`.
+      const submission = await teachableSubmission(ctx, draft.submissionId, {
+        id: true,
+        teamSubmissionId: true,
+        assignment: { select: { completionThreshold: true, sections: true } },
+      });
+
+      refuseIfMirror(submission, "graded");
+
+      if (draft.status !== "APPROVED") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This round was never released, so there is nothing to delete. Discard it instead.",
+        });
+      }
+
+      return inTransaction(ctx.db, async (tx) => {
+        /*
+          Every released round, newest first, read inside the transaction so that a round deleted
+          or released in another tab since the read above is counted as it now stands.
+        */
+        const released = await tx.gradingDraft.findMany({
+          where: { submissionId: submission.id, status: "APPROVED" },
+          orderBy: [{ approvedAt: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            headSha: true,
+            approvedAt: true,
+            approvedById: true,
+            createdAt: true,
+            sections: {
+              orderBy: sectionFetchOrder,
+              select: {
+                sectionType: true,
+                reportMarkdown: true,
+                scoreEarned: true,
+                scorePossible: true,
+                editedReportMarkdown: true,
+                editedScoreEarned: true,
+              },
+            },
+          },
+        });
+
+        if (!released.some((round) => round.id === draft.id)) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "This round has already been deleted.",
+          });
+        }
+
+        const isNewest = released[0]!.id === draft.id;
+        const restored = released.find((round) => round.id !== draft.id) ?? null;
+
+        /*
+          An open round could be a correction, and `reviseReleased` fills a correction with the
+          newest released round's text. Deleting that round while its copy stays open would let
+          releasing the copy send the deleted feedback again, so the open round has to be released
+          or discarded first.
+        */
+        if (isNewest) {
+          const open = await tx.gradingDraft.count({
+            where: {
+              submissionId: submission.id,
+              approvedAt: null,
+              status: { in: ["GENERATING", "READY", "NEEDS_MANUAL_REVIEW"] },
+            },
+          });
+          if (open > 0) {
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message:
+                "Another round is open on this submission. Release or discard it first, then " +
+                "delete this feedback.",
+            });
+          }
+        }
+
+        if (isNewest && restored && !input.status) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Choose whether the work is graded with the earlier round, or waiting for a new one.",
+          });
+        }
+
+        await tx.submissionComment.updateMany({
+          where: { gradingDraftId: draft.id },
+          data: { gradingDraftId: null },
+        });
+        await tx.gradingDraft.delete({ where: { id: draft.id } });
+
+        if (!isNewest) return { status: null };
+
+        // The refusal above guarantees a chosen status whenever a round is restored.
+        const status = restored && input.status ? input.status : "SUBMITTED";
+        let grade: Prisma.SubmissionUncheckedUpdateManyInput;
+
+        if (restored) {
+          // The grade the restored round would have recorded had it been released today: its own
+          // sections in the declared order, judged against the completion threshold as it now is.
+          const sections = inDeclaredOrder(
+            submission.assignment.sections,
+            restored.sections.map(effectiveSection),
+          );
+          const finalScore = sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0);
+          const finalScorePossible = sections.reduce(
+            (total, s) => total + (s.scorePossible ?? 0),
+            0,
+          );
+
+          grade = {
+            ...sharedAfterGrade({
+              finalScore,
+              finalScorePossible,
+              isComplete: meetsCompletionThreshold(
+                finalScore,
+                finalScorePossible,
+                submission.assignment.completionThreshold,
+              ),
+              feedbackMarkdown: buildFeedbackMarkdown(sections),
+              gradedById: restored.approvedById,
+              gradedAt: restored.approvedAt ?? restored.createdAt,
+              gradedHeadSha: restored.headSha,
+            }),
+            status,
+          };
+        } else {
+          grade = {
+            status,
+            finalScore: null,
+            finalScorePossible: null,
+            isComplete: null,
+            feedbackMarkdown: null,
+            gradedById: null,
+            gradedAt: null,
+            gradedHeadSha: null,
+            salesforceSyncStatus: "PENDING",
+          };
+        }
+
+        await tx.submission.update({ where: { id: submission.id }, data: grade });
+        await tx.submission.updateMany({
+          where: { teamSubmissionId: submission.id },
+          data: grade,
+        });
+
+        return { status };
       });
     }),
 

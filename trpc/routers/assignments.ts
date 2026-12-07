@@ -132,7 +132,7 @@ const studentWorkSelect = {
   /*
     Earlier rounds of feedback, oldest first. A student who resubmits gets a second report
     describing different work rather than an edit of the first, and reading them in order is what
-    shows what changed. Collapsed in the interface, never discarded.
+    shows what changed. Collapsed in the interface, and gone only when an instructor deletes one.
 
     Read through the team's row for a member who does not hold it. Drafts hang off the row holding
     the work, so without this every member but one would see a single undifferentiated block of
