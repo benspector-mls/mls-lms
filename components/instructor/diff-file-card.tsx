@@ -56,6 +56,7 @@ export function DiffFileCard({
   submissionId,
   file,
   changeScope,
+  showsRemoved,
   view,
   onViewChange,
   open,
@@ -65,6 +66,12 @@ export function DiffFileCard({
   file: DiffFile;
   /** Where the changes are measured from, as words: "in this pull request" or "since Review 1". */
   changeScope: string;
+  /**
+   * Whether the preview shows passages the diff removed. True when the diff starts from a review:
+   * a removed passage is then the answer the fellow replaced after feedback. Measured from the
+   * template, a removed passage is mostly placeholder text the fellow wrote over.
+   */
+  showsRemoved: boolean;
   /** Preview or Diff, for a Markdown file. Held above this card so it survives a new diff. */
   view: DiffView;
   onViewChange: (view: DiffView) => void;
@@ -93,10 +100,11 @@ export function DiffFileCard({
     this diff shows as new: every block of it is the fellow's, and shading all of them says
     nothing that the sentence above the preview does not.
   */
-  const changes = React.useMemo(
-    () => (!hunks || !showsPreview || file.kind === "added" ? undefined : previewChanges(hunks)),
-    [hunks, showsPreview, file.kind],
-  );
+  const changes = React.useMemo(() => {
+    if (!hunks || !showsPreview || file.kind === "added") return undefined;
+    const found = previewChanges(hunks);
+    return showsRemoved ? found : { ...found, removedPassages: [] };
+  }, [hunks, showsPreview, file.kind, showsRemoved]);
 
   /*
     Indexed the same way as `tokens`: the nth line drawn is the nth entry. Computed only while the
@@ -352,6 +360,7 @@ function MarkdownPreview({
   */
   const added = (changes?.addedLines.size ?? 0) > 0;
   const edited = (changes?.editedLines.size ?? 0) > 0;
+  const removed = (changes?.removedPassages.length ?? 0) > 0;
   const legend =
     file.kind === "added"
       ? `This file is new ${changeScope}, so all of it is the fellow's writing.`
@@ -360,8 +369,12 @@ function MarkdownPreview({
           edited &&
             `Passages marked in amber were edited ${changeScope}: the words added are marked ` +
               "green and the words taken out are struck through in red.",
+          removed &&
+            `Passages shaded red were removed ${changeScope}, and are shown as plain text, ` +
+              "without their Markdown formatting.",
           !added &&
             !edited &&
+            !removed &&
             `Nothing in this file reads differently ${changeScope}. The changes are to spacing ` +
               "or line endings, which Diff shows.",
           file.truncated &&

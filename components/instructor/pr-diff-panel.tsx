@@ -125,6 +125,8 @@ export function PrDiffPanel({
             submissionId={diff.submissionId}
             file={file}
             changeScope={changeScope}
+            // `baseSha` is set only when the diff starts from the commit a review graded.
+            showsRemoved={diff.baseSha !== null}
             view={views.get(file.path) ?? "preview"}
             onViewChange={(view) => onViewChange(file.path, view)}
             open={openPaths.has(file.path)}

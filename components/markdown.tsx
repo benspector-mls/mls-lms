@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { useFileHighlight } from "@/hooks/use-file-highlight";
 import { languageForFence, type DiffLanguage } from "@/lib/diff/languages";
 import type { PreviewChanges } from "@/lib/diff/patch";
-import { rehypeMarkChanged, rehypeMarkEdits } from "@/lib/markdown/mark-changed";
+import { rehypeMarkChanged, rehypeMarkEdits, rehypeShowRemoved } from "@/lib/markdown/mark-changed";
 import { cn } from "@/lib/utils";
 
 // Real GFM markdown rendering. This is deliberate: feedback contains headings,
@@ -32,7 +32,8 @@ export function Markdown({
    * What a diff added to `content`, by line number. Each block holding a wholly new line is
    * shaded, which is how the preview of a short response tells the fellow's answers from the
    * template's questions. Inside an edited block, the words added are marked and the words taken
-   * out are struck through where they stood. See `rehypeMarkChanged` and `rehypeMarkEdits`.
+   * out are struck through where they stood. A removed passage is shown, shaded red, where it
+   * stood. See `rehypeMarkChanged`, `rehypeMarkEdits` and `rehypeShowRemoved`.
    */
   changes?: PreviewChanges;
 }) {
@@ -49,6 +50,9 @@ export function Markdown({
       changes.addedLines,
       new Set(changes.editedLines.keys()),
     ]);
+    if (changes.removedPassages.length > 0) {
+      rehypePlugins.push([rehypeShowRemoved, changes.removedPassages]);
+    }
   }
 
   return (

@@ -202,12 +202,20 @@ export type LinePairDiff = {
   deletions: Deletion[];
 };
 
+/**
+ * Removed lines with no added line to pair with, as one passage, and the line of the new file
+ * they stood after. `after` is 0 for a passage that stood before the first line.
+ */
+export type RemovedPassage = { after: number; text: string };
+
 /** What the preview of a Markdown file needs from a diff, by line number in the new file. */
 export type PreviewChanges = {
   /** Lines that are wholly new: added with no removed line to pair with, or rewritten. */
   addedLines: Set<number>;
   /** Lines that were edited, with the words added to each and the words taken out. */
   editedLines: Map<number, { added: ChangedRange[]; deletions: Deletion[] }>;
+  /** Runs of removed lines that no added line edits, in the order they stood. */
+  removedPassages: RemovedPassage[];
 };
 
 /**
@@ -241,25 +249,88 @@ export function changedRanges(hunks: DiffHunk[]): ChangedRange[][] {
  * and a removed line ending is not a character a reader can see at all. A line whose only change
  * was of that kind, such as trailing spaces an editor trimmed on save, is left out altogether:
  * marking it as edited would point the instructor at a passage with nothing in it to find.
+ *
+ * **Removed lines with no partner.** A fellow who replaces an answer with a different one removes
+ * lines that share too little with any added line to be paired, and the new file has no line to
+ * mark them on. Each run of them is kept as a removed passage, with the line of the new file it
+ * stood after, so the preview can show the old answer beside the new one. Blank lines at either
+ * end of a run are trimmed, and a run of nothing but blank lines is left out.
  */
 export function previewChanges(hunks: DiffHunk[]): PreviewChanges {
   const pairs = pairedDiffs(hunks);
   const addedLines = new Set<number>();
   const editedLines: PreviewChanges["editedLines"] = new Map();
+  const removedPassages: RemovedPassage[] = [];
 
-  for (const [index, line] of hunks.flatMap((hunk) => hunk.lines).entries()) {
-    if (line.kind !== "add" || line.newLine === null) continue;
-    const pair = pairs[index];
-    if (!pair) {
-      addedLines.add(line.newLine);
-      continue;
-    }
-    const deletions = pair.deletions.filter((deletion) => deletion.text.trim() !== "");
-    if (pair.added.length === 0 && deletions.length === 0) continue;
-    editedLines.set(line.newLine, { added: pair.added, deletions });
+  /*
+    The line of the new file each pair's added line is on. A removed line has no line in the new
+    file, so a paired one stands where its partner stands, and a removed line after it in the same
+    run stands after that partner rather than before the whole run.
+  */
+  const partnerLine = new Map<LinePairDiff, number>();
+  for (const [lineIndex, line] of hunks.flatMap((hunk) => hunk.lines).entries()) {
+    const pair = pairs[lineIndex];
+    if (pair && line.kind === "add" && line.newLine !== null) partnerLine.set(pair, line.newLine);
   }
 
-  return { addedLines, editedLines };
+  let index = 0;
+  for (const hunk of hunks) {
+    /*
+      The line of the new file the next removed line stands after. A hunk that keeps no lines of
+      the new file, such as one emptying the file, names the line before it as its start.
+    */
+    let lastNewLine = hunk.newCount === 0 ? hunk.newStart : hunk.newStart - 1;
+    let passage: string[] = [];
+    const addedInHunk = hunk.lines.filter((line) => line.kind === "add");
+    const lastAdded = addedInHunk[addedInHunk.length - 1];
+    const oldInHunk = hunk.lines.filter((line) => line.kind !== "add");
+    const lastOld = oldInHunk[oldInHunk.length - 1];
+
+    const endPassage = () => {
+      while (passage.length > 0 && passage[0].trim() === "") passage.shift();
+      while (passage.length > 0 && passage[passage.length - 1].trim() === "") passage.pop();
+      if (passage.length > 0) {
+        removedPassages.push({ after: lastNewLine, text: passage.join("\n") });
+      }
+      passage = [];
+    };
+
+    for (const line of hunk.lines) {
+      const pair = pairs[index];
+      index += 1;
+
+      if (line.kind === "remove" && !pair) {
+        /*
+          A change to the newline at the end of the file alone. Git writes the last line as
+          removed and added again with the same text, and the text was never taken out. Only the
+          old last line is compared, so a removed line that merely repeats the new last line, such
+          as a code fence, is still kept.
+        */
+        const onlyFinalNewline =
+          line === lastOld &&
+          lastAdded !== undefined &&
+          lastAdded.text === line.text &&
+          (line.noNewlineAtEof || lastAdded.noNewlineAtEof);
+        if (!onlyFinalNewline) passage.push(line.text.replace(/\r$/, ""));
+        continue;
+      }
+      endPassage();
+      if (line.newLine !== null) lastNewLine = line.newLine;
+      else if (pair) lastNewLine = partnerLine.get(pair) ?? lastNewLine;
+
+      if (line.kind !== "add" || line.newLine === null) continue;
+      if (!pair) {
+        addedLines.add(line.newLine);
+        continue;
+      }
+      const deletions = pair.deletions.filter((deletion) => deletion.text.trim() !== "");
+      if (pair.added.length === 0 && deletions.length === 0) continue;
+      editedLines.set(line.newLine, { added: pair.added, deletions });
+    }
+    endPassage();
+  }
+
+  return { addedLines, editedLines, removedPassages };
 }
 
 /**
