@@ -26,8 +26,10 @@ import { AttendanceStatusBadge } from "@/components/status-badge";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { runPool } from "@/lib/concurrency";
 import { splitForCorrection, type GridRow } from "@/lib/attendance/grid";
 import { attendancePresentHref, programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
@@ -82,6 +84,7 @@ const ARRIVAL_MINUTES = 30;
 
 export function AttendanceDay({ data }: { data: Grid }) {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const settled = useServerMutation();
   const programId = data.program.id;
 
@@ -118,8 +121,14 @@ export function AttendanceDay({ data }: { data: Grid }) {
     trpc.attendance.start.mutationOptions(
       settled({
         onSuccess: (result) => {
+          // A past day in a scheduled program is closed the moment it is made, so "open" would be
+          // wrong about it; what the instructor does next on either kind is record the day.
           toast.success(
-            result.started ? "Check-in is open." : "Check-in was already open for today.",
+            !result.started
+              ? "Check-in was already open for today."
+              : view.isPast
+                ? `${formatSchoolDay(view.day)} is ready to record.`
+                : "Check-in is open.",
           );
           if (result.swept.length > 0) {
             toast.info(
@@ -193,13 +202,87 @@ export function AttendanceDay({ data }: { data: Grid }) {
     ),
   );
 
+  /** The fellows ticked for a status, by enrollment. */
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
+  const [applying, setApplying] = React.useState(false);
+
+  /*
+    Read through the rows rather than the set alone, so a fellow removed from the roster while
+    ticked is neither counted in the bar nor sent a status.
+  */
+  const selectedRows = view.rows.filter((row) => selected.has(row.enrollmentId));
+
+  const toggle = (enrollmentIds: string[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of enrollmentIds) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
+  const setStatus = useMutation(trpc.attendance.setStatus.mutationOptions());
+
+  /*
+    One `setStatus` per fellow, so a status given to five fellows at once is saved exactly as five
+    presses of the row buttons would save it. A fellow whose request fails stays ticked and keeps
+    the status it had, so pressing the status again retries only those.
+
+    A fellow who already has the status is skipped, as the row's own button for it cannot be
+    pressed: rewriting it would turn a self check-in into an instructor's mark and erase its note.
+
+    Four at a time, because each request holds a database transaction, and a whole roster sent at
+    once can leave some waiting for a connection until they time out.
+  */
+  const applyToSelected = async (status: (typeof STATUSES)[number]) => {
+    if (!session) return;
+    setApplying(true);
+
+    const changing = selectedRows.filter((row) => row.record?.status !== status);
+    const results = await runPool(changing, 4, (row) =>
+      setStatus.mutateAsync({ sessionId: session.id, enrollmentId: row.enrollmentId, status }),
+    );
+    const failed = changing.filter((_, index) => results[index]!.status !== "done");
+    const saved = changing.length - failed.length;
+    const already = selectedRows.length - changing.length;
+
+    setSelected(new Set(failed.map((row) => row.enrollmentId)));
+    setApplying(false);
+    void queryClient.invalidateQueries({
+      queryKey: trpc.attendance.grid.queryKey({ programId, day: view.day }),
+    });
+
+    const label = status.toLowerCase();
+    const alreadyNote =
+      already === 0 ? "" : ` ${already} already ${already === 1 ? "was" : "were"}.`;
+    if (failed.length === 0) {
+      toast.success(
+        `${saved} ${saved === 1 ? "fellow" : "fellows"} marked ${label}.${alreadyNote}`,
+      );
+    } else {
+      // The server's own words for the first refusal, so the instructor can tell a timeout worth
+      // retrying from a refusal that will happen again.
+      const firstFailure = results.find((result) => result.status === "failed");
+      const reason =
+        firstFailure?.status === "failed" && firstFailure.error instanceof Error
+          ? ` ${firstFailure.error.message}`
+          : "";
+      toast.error(
+        `${saved} marked ${label}; ${failed.length} could not be saved and ` +
+          `${failed.length === 1 ? "is" : "are"} still ticked.${reason}`,
+      );
+    }
+  };
+
   const busy =
     start.isPending ||
     prepare.isPending ||
     end.isPending ||
     extend.isPending ||
     reopen.isPending ||
-    remove.isPending;
+    remove.isPending ||
+    applying;
 
   const { unresolved, recorded } = splitForCorrection(view.rows);
 
@@ -247,6 +330,32 @@ export function AttendanceDay({ data }: { data: Grid }) {
             />
           ) : (
             <>
+              {selectedRows.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+                  <span className="text-sm font-medium">{selectedRows.length} selected</span>
+                  {STATUSES.map((status) => (
+                    <Button
+                      key={status}
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      className="h-7 px-2 text-xs"
+                      onClick={() => void applyToSelected(status)}
+                    >
+                      {status.charAt(0) + status.slice(1).toLowerCase()}
+                    </Button>
+                  ))}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    className="ml-auto h-7 px-2 text-xs"
+                    onClick={() => setSelected(new Set())}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              )}
               {unresolved.length > 0 && (
                 <RowGroup
                   heading={`Not checked in · ${unresolved.length}`}
@@ -255,6 +364,8 @@ export function AttendanceDay({ data }: { data: Grid }) {
                   day={view.day}
                   sessionId={session.id}
                   busy={busy}
+                  selected={selected}
+                  onToggle={toggle}
                 />
               )}
               {recorded.length > 0 && (
@@ -265,6 +376,8 @@ export function AttendanceDay({ data }: { data: Grid }) {
                   day={view.day}
                   sessionId={session.id}
                   busy={busy}
+                  selected={selected}
+                  onToggle={toggle}
                 />
               )}
             </>
@@ -754,6 +867,8 @@ function RowGroup({
   day,
   sessionId,
   busy,
+  selected,
+  onToggle,
 }: {
   heading: string;
   rows: GridRow[];
@@ -761,10 +876,24 @@ function RowGroup({
   day: string;
   sessionId: string;
   busy: boolean;
+  selected: Set<string>;
+  onToggle: (enrollmentIds: string[], on: boolean) => void;
 }) {
+  const ids = rows.map((row) => row.enrollmentId);
+  const allSelected = ids.every((id) => selected.has(id));
+
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium text-muted-foreground">{heading}</h3>
+      <div className="flex items-center gap-3 px-3">
+        {/* Ticks every row in the group, or clears them all once every row is ticked. */}
+        <Checkbox
+          checked={allSelected}
+          disabled={busy}
+          aria-label={`Select everybody under ${heading}`}
+          onCheckedChange={(next) => onToggle(ids, next === true)}
+        />
+        <h3 className="text-sm font-medium text-muted-foreground">{heading}</h3>
+      </div>
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
         {rows.map((row) => (
           <Row
@@ -774,6 +903,8 @@ function RowGroup({
             day={day}
             sessionId={sessionId}
             busy={busy}
+            selected={selected.has(row.enrollmentId)}
+            onToggle={(on) => onToggle([row.enrollmentId], on)}
           />
         ))}
       </div>
@@ -787,12 +918,16 @@ function Row({
   day,
   sessionId,
   busy,
+  selected,
+  onToggle,
 }: {
   row: GridRow;
   programId: string;
   day: string;
   sessionId: string;
   busy: boolean;
+  selected: boolean;
+  onToggle: (on: boolean) => void;
 }) {
   const name = displayNameOf(row.student, "Unnamed");
   const [editingNote, setEditingNote] = React.useState(false);
@@ -808,6 +943,12 @@ function Row({
       */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center gap-3 sm:flex-1">
+          <Checkbox
+            checked={selected}
+            disabled={busy}
+            aria-label={`Select ${name}`}
+            onCheckedChange={(next) => onToggle(next === true)}
+          />
           <Avatar className="size-8 shrink-0">
             <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
               {initials(row.student.displayName)}
@@ -928,7 +1069,7 @@ function NoteEditor({
 
   return (
     <form
-      className="flex flex-wrap items-center gap-2 pl-11"
+      className="flex flex-wrap items-center gap-2 pl-18"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate({

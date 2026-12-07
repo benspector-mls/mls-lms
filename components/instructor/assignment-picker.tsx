@@ -14,7 +14,7 @@ import { useTRPC } from "@/trpc/client";
  * Which assignment the grading queue beside this is open on, switchable to another in the course.
  *
  * Grouped by module, in curriculum order — the same shape `courseUnits.listForCourse` already
- * computes for the Curriculum screen's own tree, read here rather than recomputed: a unit, the
+ * computes for the Coursework screen's own tree, read here rather than recomputed: a unit, the
  * work in it, in the order an instructor put it in.
  *
  * A combobox rather than a select, because a course has dozens of assignments and finding one by
@@ -151,9 +151,13 @@ export function AssignmentPicker({
             </Combobox.Empty>
             <Combobox.List className="overflow-y-auto p-1">
               {(group: { value: string; label: string; items: AssignmentChoice[] }) => (
-                <Combobox.Group key={group.value} items={group.items}>
+                <Combobox.Group
+                  key={group.value}
+                  items={group.items}
+                  className="not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1"
+                >
                   {group.label !== "" && (
-                    <Combobox.GroupLabel className="px-1.5 py-1 text-xs text-muted-foreground">
+                    <Combobox.GroupLabel className="px-1.5 py-1 text-xs font-semibold text-foreground">
                       {group.label}
                     </Combobox.GroupLabel>
                   )}

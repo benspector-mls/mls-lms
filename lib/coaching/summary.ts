@@ -88,7 +88,7 @@ export type PromptStanding = {
     excused: number;
     missed: number;
     rate: number | null;
-    /** Of the last `recentOf` sessions they were enrolled for. */
+    /** Of the last `recentOf` sessions that were not excused. */
     recentMissed: number;
     recentOf: number;
     recentLate: number;
@@ -111,6 +111,8 @@ export type PromptGoal = {
   actionPlan: string;
   marker: string | null;
   setOn: Day;
+  /** The day the fellow marked the goal completed, or null while they are still working on it. */
+  completedOn: Day | null;
   updates: { on: Day; body: string; files: number }[];
   comments: { on: Day; by: "coach" | "fellow"; body: string }[];
 };
@@ -235,7 +237,7 @@ function standingLines(standing: PromptStanding): string[] {
   const { attendance } = standing;
   const lines = [
     "### Attendance",
-    `Attended ${attendance.attended} of ${attendance.eligible} sessions since joining (${percent(attendance.rate)}): ${attendance.late} of those late, ${attendance.excused} excused, ${attendance.missed} missed.`,
+    `Attended ${attendance.attended} of ${attendance.eligible} counted sessions (${percent(attendance.rate)}): ${attendance.late} of those late, ${attendance.missed} missed. ${attendance.excused} more were excused, which counts neither for nor against them.`,
     attendance.recentOf === 0
       ? "No recent sessions yet."
       : `Recently: missed ${attendance.recentMissed} of the last ${attendance.recentOf} sessions, and late ${attendance.recentLate} times in the last ${attendance.recentLateOf}.`,
@@ -281,6 +283,9 @@ function writingLines(writing: PromptWriting): string[] {
       lines.push(`Competency: ${[goal.competency, goal.entry].filter(Boolean).join(" — ")}`);
     }
     lines.push(`Where the fellow places themselves: ${goal.marker ?? "not stated"}.`);
+    if (goal.completedOn !== null) {
+      lines.push(`The fellow marked this goal completed on ${goal.completedOn}.`);
+    }
     lines.push(...fenced("fellow_text", goal.title, ' part="title"'));
     for (const [part, text] of [
       ["success criteria", goal.successCriteria],

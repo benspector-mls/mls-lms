@@ -29,11 +29,12 @@ import { cn } from "@/lib/utils";
  * and the key. What a square *means* is the caller's, which is why the squares are rendered by a
  * function it passes in.
  *
- * **Opens on the month today is in.** A reader opening this in November is asking about
- * November. Opening on the last month with anything in it, which the fellow's calendar once did,
- * opened on the final month of the schedule the moment a program had one — June, in September.
- * When today falls outside the months there are to show, which is a program whose first day has
- * not come, it opens on the nearest month that exists so the arrows always have somewhere to go.
+ * **Opens on the month today is in**, unless the caller names another day with `openOn`. A reader
+ * opening this in November is asking about November. Opening on the last month with anything in
+ * it, which the fellow's calendar once did, opened on the final month of the schedule the moment a
+ * program had one — June, in September. When that day falls outside the months there are to show,
+ * which is a program whose first day has not come, it opens on the nearest month that exists so
+ * the arrows always have somewhere to go.
  */
 
 /** One row of the key. The swatch is the square's own classes, so the key cannot drift from the grid. */
@@ -48,6 +49,7 @@ export type CalendarKey = {
 export function MonthCalendar({
   days,
   today,
+  openOn,
   legend,
   children,
 }: {
@@ -55,6 +57,8 @@ export function MonthCalendar({
   days: SchoolDay[];
   /** Passed in rather than read here, so the server and the browser agree on which square is today. */
   today: SchoolDay;
+  /** The day whose month the calendar opens on. Today when left out. */
+  openOn?: SchoolDay;
   legend: CalendarKey[];
   /** Draws one square. The shell keys it; see `squareClass` for the shape every square shares. */
   children: (cell: CalendarCell) => React.ReactNode;
@@ -63,7 +67,7 @@ export function MonthCalendar({
   const [month, setMonth] = React.useState<SchoolMonth>(() => {
     const first = months[0];
     const last = months[months.length - 1];
-    const current = monthOf(today);
+    const current = monthOf(openOn ?? today);
     if (first === undefined) return current;
     return current < first ? first : current > last ? last : current;
   });

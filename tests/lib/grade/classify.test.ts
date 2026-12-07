@@ -285,6 +285,104 @@ describe("classifySections", () => {
 });
 
 /**
+ * A Project Documents section grades what the fellow wrote under the `docs/` folder at the
+ * repository root, of any file type, other than a README and the short response file.
+ */
+describe("Project Documents", () => {
+  it("finds documents under docs/ on an assignment that declares the section", () => {
+    expect(
+      classifySections({
+        changedPaths: ["docs/DESIGN.md", "docs/diagrams/flow.mmd"],
+        declaredSections: [{ type: "project_documents" }],
+        hasTestRunner: false,
+      }),
+    ).toEqual({
+      present: ["project_documents"],
+      notSubmitted: [],
+      unexpected: [],
+      unclassified: [],
+    });
+  });
+
+  // A design document saved at the root instead of under docs/ is not graded, and is named as
+  // unrecognized so the instructor can tell a misplaced file from a missing one.
+  it("names a design document outside docs/ rather than grading it", () => {
+    expect(
+      classifySections({
+        changedPaths: ["DESIGN.md"],
+        declaredSections: [{ type: "project_documents" }],
+        hasTestRunner: false,
+      }),
+    ).toEqual({
+      present: [],
+      notSubmitted: ["project_documents"],
+      unexpected: [],
+      unclassified: ["DESIGN.md"],
+    });
+  });
+
+  it("reports a design document beside code as two sections", () => {
+    expect(
+      classifySections({
+        changedPaths: ["docs/DESIGN.md", "src/from-scratch.js"],
+        declaredSections: [{ type: "project_documents" }, { type: "coding_algorithm" }],
+        hasTestRunner: true,
+      }).present,
+    ).toEqual(["project_documents", "coding_algorithm"]);
+  });
+
+  // On an assignment that never declared the section, files under docs/ stay unclassified, as
+  // they always were, instead of being reported as a section the assignment does not have.
+  it("leaves docs/ unclassified on an assignment that does not declare the section", () => {
+    expect(
+      classifySections({
+        changedPaths: ["src/from-scratch.js", "docs/NOTES.md"],
+        declaredSections: [{ type: "coding_algorithm" }],
+        hasTestRunner: true,
+      }),
+    ).toEqual({
+      present: ["coding_algorithm"],
+      notSubmitted: [],
+      unexpected: [],
+      unclassified: ["docs/NOTES.md"],
+    });
+  });
+
+  it("keeps a short response file under docs/ in its own section", () => {
+    expect(
+      classifySections({
+        changedPaths: ["docs/short-response.md", "docs/DESIGN.md"],
+        declaredSections: [{ type: "short_response" }, { type: "project_documents" }],
+        hasTestRunner: false,
+      }).present,
+    ).toEqual(["short_response", "project_documents"]);
+    expect(belongsToSection("docs/DESIGN.md", "short_response")).toBe(false);
+    expect(belongsToSection("docs/short-response.md", "project_documents")).toBe(false);
+  });
+
+  it.each([
+    "docs/DESIGN.md",
+    "docs/notes.txt",
+    "docs/design.markdown",
+    "docs/diagrams/flow.mmd",
+    "docs/requirements.txt",
+  ])("sends %s", (path) => {
+    expect(belongsToSection(path, "project_documents")).toBe(true);
+  });
+
+  it.each([
+    "DESIGN.md",
+    "README.md",
+    "docs/README.md",
+    "src/components/docs/Guide.md",
+    "src/app.js",
+    "tests/fixtures/expected.txt",
+  ])("does not send %s", (path) => {
+    expect(belongsToSection(path, "project_documents")).toBe(false);
+  });
+});
+
+/**
  * Detecting a section and deciding which files to send when grading it were two separate copies
  * of the same patterns, and they drifted: SHORT_RESPONSE.MD classified as a short response while
  * the file-selection copy still demanded a hyphen and filtered it out. The section was graded

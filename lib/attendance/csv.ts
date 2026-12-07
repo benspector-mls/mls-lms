@@ -53,8 +53,6 @@ export type AttendanceCsvFellow = {
   person: AttendanceCsvPerson;
   /** ACTIVE or REMOVED, carried as a column for the reason the gradebook carries it. */
   enrollment: string;
-  /** The first school day this fellow could have attended. */
-  enrolledFrom: SchoolDay;
 };
 
 export type AttendanceCsvRecord = {
@@ -119,11 +117,6 @@ export function attendanceCsv(data: AttendanceCsvData): string {
   */
   for (const fellow of data.fellows) {
     for (const session of data.sessions) {
-      // A fellow who was not yet enrolled has no row for that day at all, rather than a row saying
-      // absent. An empty cell can be misread; a row asserting they missed a session they were not
-      // admitted to is simply wrong, and it would be wrong in a number somebody is paid against.
-      if (session.day < fellow.enrolledFrom) continue;
-
       const record = byPair.get(`${fellow.enrollmentId}:${session.id}`) ?? null;
 
       lines.push(

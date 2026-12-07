@@ -63,7 +63,14 @@ async function Day({ params }: { params: Promise<{ programId: string; date: stri
           Today is read here and handed down, so the server and the browser agree on which square
           the calendar rings. `grid.day` is the day this screen is about, which is never today.
         */
-        actions={<JumpToDate programId={programId} today={schoolDayOf(new Date())} />}
+        actions={
+          <JumpToDate
+            programId={programId}
+            today={schoolDayOf(new Date())}
+            day={grid.day}
+            schedule={grid.program.schedule}
+          />
+        }
       />
       <AttendanceDay data={grid} />
     </div>

@@ -1,5 +1,4 @@
 import type { AttendanceStatus } from "@/lib/generated/prisma/enums";
-import type { SchoolDay } from "@/lib/school-time";
 
 /**
  * What one square of a fellow's own attendance says, and how it says it.
@@ -13,13 +12,7 @@ import type { SchoolDay } from "@/lib/school-time";
  * Pure, and no `server-only`: both callers are client components.
  */
 
-export type CellKind =
-  | AttendanceStatus
-  | "unrecorded"
-  | "open"
-  | "upcoming"
-  | "no-session"
-  | "not-enrolled";
+export type CellKind = AttendanceStatus | "unrecorded" | "open" | "upcoming" | "no-session";
 
 export const CELL: Record<CellKind, { className: string; label: string }> = {
   PRESENT: {
@@ -41,7 +34,7 @@ export const CELL: Record<CellKind, { className: string; label: string }> = {
   },
   EXCUSED: {
     className: "bg-amber-400/90 text-amber-950",
-    label: "Excused — still counts as a session you missed",
+    label: "Excused — does not count for or against your attendance",
   },
   unrecorded: {
     className: "bg-muted-foreground/30 text-foreground",
@@ -60,10 +53,9 @@ export const CELL: Record<CellKind, { className: string; label: string }> = {
     className: "border border-dashed border-muted-foreground/40 text-muted-foreground",
     label: "Class meets this day",
   },
-  // No session that day, and no session before you joined. Both are blank rather than grey:
-  // a coloured square for a morning the cohort never met is the calendar inventing an absence.
+  // No session that day. Blank rather than grey: a coloured square for a morning the cohort never
+  // met is the calendar inventing an absence.
   "no-session": { className: "text-muted-foreground/50", label: "" },
-  "not-enrolled": { className: "text-muted-foreground/50", label: "" },
 };
 
 /**
@@ -78,15 +70,14 @@ export const LATE_WEDGE_CLASS =
 
 /** Whether a square stands for something that happened, as against a morning with no session. */
 export function isMarked(kind: CellKind): boolean {
-  return kind !== "no-session" && kind !== "not-enrolled";
+  return kind !== "no-session";
 }
 
 /**
  * Which square a day gets.
  *
  * The order is the meaning. No session at all outranks everything, because a day the program never
- * met has nothing to report about anybody. Then enrolment, so a fellow who joined in March is blank
- * through February rather than absent.
+ * met has nothing to report about anybody.
  *
  * **Then a stored status, ahead of whether check-in is still open.** A fellow who checked in at
  * 9:02 has been told a fact about themselves, and check-in staying open all day is a fact about the
@@ -105,11 +96,8 @@ export function isMarked(kind: CellKind): boolean {
  */
 export function kindOf(
   entry: { status: AttendanceStatus | null; open: boolean; upcoming: boolean } | undefined,
-  day: SchoolDay,
-  enrolledFrom: SchoolDay,
 ): CellKind {
   if (!entry) return "no-session";
-  if (day < enrolledFrom) return "not-enrolled";
   if (entry.status) return entry.status;
   // Ahead of `open`, because the two are never both true and a day that has not come is the more
   // specific thing to say. Behind `status`, because a fellow excused for a day in December has

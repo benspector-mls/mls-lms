@@ -168,6 +168,7 @@ async function readWriting(db: Tx, enrollment: EnrollmentKey): Promise<PromptWri
         objectives: true,
         actionPlan: true,
         marker: true,
+        completedAt: true,
         createdAt: true,
         updates: {
           orderBy: { createdAt: "asc" },
@@ -203,6 +204,7 @@ async function readWriting(db: Tx, enrollment: EnrollmentKey): Promise<PromptWri
       actionPlan: goal.actionPlan,
       marker: goal.marker ? MARKER_META[goal.marker].label : null,
       setOn: schoolDayOf(goal.createdAt),
+      completedOn: goal.completedAt === null ? null : schoolDayOf(goal.completedAt),
       updates: goal.updates.map((update) => ({
         on: schoolDayOf(update.createdAt),
         body: update.body,
@@ -269,6 +271,7 @@ async function readNotes(db: Tx, enrollment: EnrollmentKey, since: string | null
 
 const releasedSectionSelect = {
   sectionType: true,
+  label: true,
   reportMarkdown: true,
   scoreEarned: true,
   scorePossible: true,
@@ -289,7 +292,13 @@ const releasedWorkSelect = {
   gradingDrafts: {
     where: { status: "APPROVED" as const },
     orderBy: { approvedAt: "asc" as const },
-    select: { approvedAt: true, sections: { select: releasedSectionSelect } },
+    select: {
+      approvedAt: true,
+      // A round holds its summary itself, and its sections hold only their own feedback.
+      summaryMarkdown: true,
+      editedSummaryMarkdown: true,
+      sections: { orderBy: { createdAt: "asc" as const }, select: releasedSectionSelect },
+    },
   },
 } as const;
 
@@ -326,6 +335,8 @@ async function readFeedback(db: Tx, enrollment: EnrollmentKey, since: string | n
       for (const draft of held.gradingDrafts) {
         if (!isNew(draft.approvedAt)) continue;
         const sections = draft.sections.map(effectiveSection);
+        // What the fellow read: the instructor's edit of the summary where there is one.
+        const summary = draft.editedSummaryMarkdown ?? draft.summaryMarkdown ?? "";
         rounds.push({
           at: draft.approvedAt,
           course,
@@ -333,11 +344,14 @@ async function readFeedback(db: Tx, enrollment: EnrollmentKey, since: string | n
           on: schoolDayOf(draft.approvedAt),
           earned: sumOrNull(sections.map((section) => section.scoreEarned)),
           possible: sumOrNull(sections.map((section) => section.scorePossible)),
-          sections: sections.flatMap((section) =>
-            section.reportMarkdown && section.reportMarkdown.trim() !== ""
-              ? [{ label: section.sectionType, text: section.reportMarkdown }]
-              : [],
-          ),
+          sections: [
+            ...(summary.trim() !== "" ? [{ label: "Summary", text: summary }] : []),
+            ...sections.flatMap((section) =>
+              section.reportMarkdown && section.reportMarkdown.trim() !== ""
+                ? [{ label: section.label ?? section.sectionType, text: section.reportMarkdown }]
+                : [],
+            ),
+          ],
         });
       }
     } else if (held.feedbackMarkdown && isNew(held.gradedAt)) {

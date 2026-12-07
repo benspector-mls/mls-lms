@@ -177,7 +177,7 @@ describe("declaredUnits", () => {
     expect(declaredUnits([ai])).toEqual([
       unit({
         key: "coding_algorithm",
-        label: "Algorithm Fluency",
+        label: "Coding Exercises",
         type: "coding_algorithm",
         pointValue: 30,
       }),
@@ -229,6 +229,10 @@ describe("declaredUnits", () => {
 describe("derivesTestEvidence", () => {
   it("is false for a short response, which has nothing to execute", () => {
     expect(derivesTestEvidence("short_response", "node-jest")).toBe(false);
+  });
+
+  it("is false for project documents, which have nothing to execute", () => {
+    expect(derivesTestEvidence("project_documents", "node-jest")).toBe(false);
   });
 
   it("is false for any section when the assignment has no suite", () => {

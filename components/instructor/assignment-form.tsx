@@ -22,7 +22,6 @@ import {
   type SectionDraft,
 } from "@/components/instructor/section-editor";
 import { studentRepoName } from "@/lib/courses/course-slug";
-import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -70,7 +70,6 @@ import {
   type SchoolDay,
 } from "@/lib/school-time";
 import { hasUnconvertedSections, newSectionKey, withDerivedFields } from "@/lib/assignments/spec";
-import { SECTION_TYPE_REGISTRY } from "@/lib/section-types";
 import type { AssignmentKind, HandInMethod } from "@/lib/generated/prisma/enums";
 import { NO_RUNNER, RUNNER_PRESETS } from "@/lib/sandbox/presets";
 import {
@@ -99,8 +98,8 @@ import type { RouterOutputs } from "@/trpc/types";
  * title, point values, the due date, and whether the test suite covers each section.
  *
  * **Nothing an instructor can select is typed by hand.** The module, the section type, and the
- * runner preset are all selects, the rubric follows from the section type, and answer key paths
- * come from a directory listing. A typo in any of them is a grading failure discovered weeks
+ * runner preset and the rubric are all selects, and answer key paths come from a directory
+ * listing. A typo in any of them is a grading failure discovered weeks
  * later, and the cheapest fix is an interface where the wrong value cannot be expressed.
  *
  * Validation runs on the server as fields change — the same function the write refuses on, so
@@ -166,6 +165,12 @@ type FormState = {
   runnerConfig: null;
   templateDriveUrl: string;
   /**
+   * The two reference documents a non-repository assignment may hand the model, both optional
+   * and both Google Doc links. Sent only by the two kinds that have them.
+   */
+  exemplarDocUrl: string;
+  answerKeyDocUrl: string;
+  /**
    * Whether a fellow may mark a task done themselves. Only a TASK assignment sends it.
    *
    * Held for every kind like every other field here, so that switching the kind twice while
@@ -200,11 +205,11 @@ const KIND_META: Record<Kind, { label: string; hint: string }> = {
   },
   GOOGLE_DRIVE: {
     label: "Google Drive",
-    hint: "Students take their own copy of a template Doc, Sheet, or Slides deck and submit the link. Graded by hand.",
+    hint: "Students take their own copy of a template Doc, Sheet, or Slides deck and submit the link. Graded by hand or by the model.",
   },
   SELF_DIRECTED: {
     label: "Link or file upload",
-    hint: "Students hand in a link, a file, or either. There is no template. Graded by hand.",
+    hint: "Students hand in a link, a file, or either. There is no template. Graded by hand or by the model.",
   },
   TASK: {
     label: "Task",
@@ -282,8 +287,20 @@ function toDraft(state: FormState): unknown {
     };
   }
 
+  // Empty is absent, as for the instructions: a cleared box is no document rather than a
+  // document whose address is blank.
+  const referenceDocs = {
+    exemplarDocUrl: state.exemplarDocUrl.trim() || null,
+    answerKeyDocUrl: state.answerKeyDocUrl.trim() || null,
+  };
+
   if (state.kind === "GOOGLE_DRIVE") {
-    return { ...shared, kind: "GOOGLE_DRIVE", templateDriveUrl: state.templateDriveUrl.trim() };
+    return {
+      ...shared,
+      kind: "GOOGLE_DRIVE",
+      templateDriveUrl: state.templateDriveUrl.trim(),
+      ...referenceDocs,
+    };
   }
 
   /*
@@ -302,6 +319,11 @@ function toDraft(state: FormState): unknown {
       ...shared,
       kind: "TASK",
       sections: [],
+      // A box emptied before switching to Task falls back to the schema's default, so it cannot
+      // refuse a save over a field this kind does not draw. Otherwise the stored value is kept.
+      completionThreshold: Number.isFinite(state.completionThreshold)
+        ? state.completionThreshold
+        : undefined,
       studentMayMarkDone: state.studentMayMarkDone,
     };
   }
@@ -319,6 +341,7 @@ function toDraft(state: FormState): unknown {
     kind: "SELF_DIRECTED",
     handInMethods: state.handInMethods,
     ...(state.handInMethods.includes("FILE") ? { acceptedFileTypes: state.acceptedFileTypes } : {}),
+    ...referenceDocs,
   };
 }
 
@@ -348,7 +371,7 @@ export function AssignmentForm({
    * The unit this assignment is being written into, from `?unit=`.
    *
    * A starting value for the unit selector rather than a lock: the form opened from inside a
-   * project on the Curriculum screen arrives with it chosen, and an instructor who changes their
+   * project on the Coursework screen arrives with it chosen, and an instructor who changes their
    * mind can still pick another. Ignored when editing, since an existing assignment already
    * carries its own answer.
    */
@@ -358,17 +381,18 @@ export function AssignmentForm({
   const router = useRouter();
 
   /*
-    How many assignments this form has saved since it was mounted, and part of `Editor`'s key.
+    How many times this form has been saved or discarded since it was mounted, and part of
+    `Editor`'s key.
 
     Next.js keeps the last few pages a person visited mounted inside a hidden boundary, so that
-    going back to one restores it as it was left. Saving an assignment leaves for the Curriculum
+    going back to one restores it as it was left. Saving an assignment leaves for the Coursework
     screen, and "Add assignment" there comes back to this same page — which is therefore not
     mounted afresh but revealed, with every field still holding the assignment just saved. The
     second assignment would open as a copy of the first, and the unit it was opened into would be
     ignored, because an initial value is read once on mount.
 
-    Counting saves into the key remounts `Editor` after each one, so every initial value is read
-    again. The unit is in the key as well, so a form opened from a different unit's button starts
+    Counting saves and discards into the key remounts `Editor` after each one, so every initial
+    value is read again, and a discarded edit is not waiting in the form when it is next opened. The unit is in the key as well, so a form opened from a different unit's button starts
     in that unit rather than in whichever one it was last left on.
   */
   const [saved, setSaved] = React.useState(0);
@@ -398,7 +422,7 @@ export function AssignmentForm({
       onSaved={(assignmentId) => {
         setSaved((count) => count + 1);
         /*
-          To the Curriculum screen, which is where an instructor sees the result in context —
+          To the Coursework screen, which is where an instructor sees the result in context —
           the new row, its draft badge, and its place inside the unit it belongs to.
 
           Written as the bare course address until the cohort's views became seven addresses,
@@ -411,6 +435,10 @@ export function AssignmentForm({
         router.push(curriculumHref(courseId));
         void assignmentId;
       }}
+      onDiscarded={() => {
+        setSaved((count) => count + 1);
+        router.push(curriculumHref(courseId));
+      }}
     />
   );
 }
@@ -421,18 +449,21 @@ function Editor({
   existing,
   initialCourseUnitId,
   onSaved,
+  onDiscarded,
 }: {
   courseId: string;
   context: Context;
   existing?: Draft;
   initialCourseUnitId?: string;
   onSaved: (assignmentId: string) => void;
+  /** Leaves for the Coursework screen without saving. */
+  onDiscarded: () => void;
 }) {
   const trpc = useTRPC();
 
   /**
    * The course's units in the order the instructor put them, which is one sequence across all
-   * three categories — the same order the Curriculum screen and a student's course page show.
+   * three categories — the same order the Coursework screen and a student's course page show.
    *
    * Sorted here rather than trusted from the payload, because the select groups them by category
    * below and a group's items have to stay in course order within it.
@@ -529,10 +560,6 @@ function Editor({
   // Held outside `state` because a kind can be chosen before the rest of the form is filled
   // in, and switching it rebuilds the draft into that kind's shape.
   const [kind, setKind] = React.useState<Kind>((existing?.kind as Kind) ?? "REPO");
-
-  // Whether the assignment instructions are being read rather than written. Not part of `state`
-  // because it is nothing the assignment is saved with.
-  const [previewingInstructions, setPreviewingInstructions] = React.useState(false);
 
   // What the server has been asked about. Trails the form by DEBOUNCE_MS so that typing a
   // point value does not make a GitHub request per keystroke.
@@ -706,7 +733,11 @@ function Editor({
   const update = useMutation(
     trpc.assignments.update.mutationOptions({
       onSuccess: (result) => {
-        toast.success(`Saved ${result.assignment.title}.`);
+        toast.success(
+          result.remarked > 0
+            ? `Saved ${result.assignment.title}. Re-marked ${result.remarked} graded ${result.remarked === 1 ? "submission" : "submissions"}.`
+            : `Saved ${result.assignment.title}.`,
+        );
         onSaved(result.assignment.id);
       },
       onError: (error) => toast.error(error.message),
@@ -754,6 +785,15 @@ function Editor({
   const unconverted = existing !== undefined && hasUnconvertedSections(existing.sections);
   const canSave = state !== null && checked && errors.length === 0 && !busy && !unconverted;
 
+  /*
+    Discarding leaves for the Coursework screen without saving. It asks first only when the form
+    differs from how it opened, because a form with nothing typed into it has nothing to lose.
+    Comparing `state` is enough: the kind, the unit and the due date are all written into it.
+  */
+  const [openingState] = React.useState(state);
+  const [confirmingDiscard, setConfirmingDiscard] = React.useState(false);
+  const hasChanges = JSON.stringify(state) !== JSON.stringify(openingState);
+
   const pointTotal = (state?.sections ?? []).reduce(
     (total, section) => total + (Number.isFinite(section.pointValue) ? section.pointValue : 0),
     0,
@@ -767,10 +807,10 @@ function Editor({
    * `distributedAt` is what a student's listing reads. "Create and publish" is not a different
    * kind of creation; it is the two operations an instructor otherwise performs a screen apart.
    *
-   * **A publish that fails still leaves for the Curriculum screen**, and this is the case worth
+   * **A publish that fails still leaves for the Coursework screen**, and this is the case worth
    * being deliberate about. The assignment exists by then. Staying on the form would leave an
    * instructor looking at fields they have already saved, where pressing the button again makes a
-   * second copy; the Curriculum screen shows the draft that was made, with Publish on its row.
+   * second copy; the Coursework screen shows the draft that was made, with Publish on its row.
    */
   async function createAssignment(distribute: boolean) {
     if (!state) return;
@@ -814,7 +854,7 @@ function Editor({
         /*
           The unit it opened into, named up here as well as chosen in the field below.
 
-          Pressing "Add assignment" inside a unit on the Curriculum screen has already answered
+          Pressing "Add assignment" inside a unit on the Coursework screen has already answered
           which unit this goes in, and the form is a long one — a pre-selected field two thirds of
           the way down is an answer somebody has to go looking for to confirm. Saying it in the
           heading is what makes the button's promise visible without scrolling.
@@ -926,7 +966,7 @@ function Editor({
                 <AlertTitle>This course has nothing to put an assignment in yet</AlertTitle>
                 <AlertDescription>
                   Every assignment belongs to a module, a project, or an assessment. Create one on
-                  the Curriculum screen, then come back.
+                  the Coursework screen, then come back.
                 </AlertDescription>
               </Alert>
             </Field>
@@ -1313,6 +1353,44 @@ function Editor({
               )}
 
               {/*
+                The two reference documents, only while a section the model grades exists — the
+                schema refuses them on an assignment graded by hand, where nothing reads them. Two
+                fields rather than one with a "public" tick, because the two are read differently
+                and told to the model differently: an exemplar shows the standard and may differ
+                from a correct answer; an answer key is the reference, never shown to the student.
+              */}
+              {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasAiSection && (
+                <>
+                  <Field
+                    label="Exemplar"
+                    findings={fieldFindings("exemplarDocUrl")}
+                    hint="Optional. A public Google Doc — “Anyone with the link can view” — showing the standard expected. The model treats it as an example, not the only acceptable answer."
+                  >
+                    <Input
+                      value={state.exemplarDocUrl}
+                      placeholder="https://docs.google.com/document/d/…/edit"
+                      onChange={(event) =>
+                        setState({ ...state, exemplarDocUrl: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Answer key"
+                    findings={fieldFindings("answerKeyDocUrl")}
+                    hint="Optional. A private Google Doc shared with the grading service account as a Viewer; saving is refused until it can be opened. Never shown to students. Without one, reports are less consistent and marked low confidence."
+                  >
+                    <Input
+                      value={state.answerKeyDocUrl}
+                      placeholder="https://docs.google.com/document/d/…/edit"
+                      onChange={(event) =>
+                        setState({ ...state, answerKeyDocUrl: event.target.value })
+                      }
+                    />
+                  </Field>
+                </>
+              )}
+
+              {/*
                 Checkboxes from a fixed list rather than a text field, for the reason the runner
                 preset is a select: a typo'd MIME type is not an error an instructor sees, it is
                 a student being told their correct file is the wrong kind, on the due date.
@@ -1359,46 +1437,14 @@ function Editor({
               <Field
                 label="Assignment instructions"
                 findings={fieldFindings("submissionInstructions")}
-                /*
-                  The field is markdown and the student reads it rendered, so the button shows it
-                  the way they will see it. Nothing to preview means nothing to press, which is
-                  why an empty field disables it rather than offering an empty panel.
-                */
-                action={
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={state.submissionInstructions.trim() === ""}
-                    onClick={() => setPreviewingInstructions(!previewingInstructions)}
-                  >
-                    {previewingInstructions ? (
-                      <PencilLine data-icon="inline-start" />
-                    ) : (
-                      <Eye data-icon="inline-start" />
-                    )}
-                    {previewingInstructions ? "Edit" : "Preview"}
-                  </Button>
-                }
                 hint="Optional. Instructions for how to set up and hand in this assignment."
               >
-                {/*
-                  A trimmed-empty field falls back to the textarea, so switching kind — which
-                  drops an untouched repository default — cannot leave an empty panel on screen
-                  with the disabled toggle as the only way back.
-                */}
-                {previewingInstructions && state.submissionInstructions.trim() !== "" ? (
-                  <div className="rounded-md border border-input bg-muted/20 px-3 py-2">
-                    <Markdown content={state.submissionInstructions} />
-                  </div>
-                ) : (
-                  <MarkdownEditor
-                    rows={10}
-                    value={state.submissionInstructions}
-                    onChange={(next) => setState({ ...state, submissionInstructions: next })}
-                    ariaLabel="Assignment instructions"
-                  />
-                )}
+                <MarkdownEditor
+                  rows={10}
+                  value={state.submissionInstructions}
+                  onChange={(next) => setState({ ...state, submissionInstructions: next })}
+                  ariaLabel="Assignment instructions"
+                />
               </Field>
             </CardContent>
           </Card>
@@ -1466,6 +1512,54 @@ function Editor({
                 </div>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
+                {/*
+                  Typed as a percent and stored as a fraction. The display drops float noise
+                  rather than rounding, so a stored 0.725 reads 72.5 and is not shown as a number
+                  the threshold is not. An emptied box is NaN, which validation refuses with a
+                  finding under this field rather than silently keeping the old value.
+
+                  The hint turns the percent into points, because the points are what an
+                  instructor grades in. Once anyone has submitted it also says what a change does
+                  to work already graded, since saving re-marks those submissions.
+                */}
+                <Field
+                  label="Completion threshold"
+                  findings={fieldFindings("completionThreshold")}
+                  hint={[
+                    Number.isFinite(state.completionThreshold) && pointTotal > 0
+                      ? `Fellows need at least ${Number((state.completionThreshold * pointTotal).toFixed(2))} of ${pointTotal} points to be marked Complete.`
+                      : null,
+                    existing && existing.submissionCount > 0
+                      ? "Changing it re-marks any submissions already graded."
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      className="w-24"
+                      min={1}
+                      max={100}
+                      step="any"
+                      value={
+                        Number.isFinite(state.completionThreshold)
+                          ? Number((state.completionThreshold * 100).toPrecision(12))
+                          : ""
+                      }
+                      onChange={(event) =>
+                        setState({
+                          ...state,
+                          completionThreshold:
+                            event.target.value === "" ? NaN : Number(event.target.value) / 100,
+                        })
+                      }
+                    />
+                    <span className="text-sm text-muted-foreground">%</span>
+                  </div>
+                </Field>
+
                 {/*
                 Absent rather than disabled for a kind with no repository: there is no template
                 to take a suite from, so a runner is not a setting left at its default, it is a
@@ -1548,7 +1642,7 @@ function Editor({
                       onClick={() =>
                         setState({
                           ...state,
-                          sections: [...state.sections, aiSection({ rubrics: context.rubrics })],
+                          sections: [...state.sections, aiSection()],
                         })
                       }
                     >
@@ -1582,15 +1676,41 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setState({ ...state, sections: [aiSection({ rubrics: context.rubrics })] })
-                      }
+                      onClick={() => setState({ ...state, sections: [aiSection()] })}
                     >
                       <Sparkles data-icon="inline-start" />
                       Have the model grade this instead
                     </Button>
                   )}
+                  {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasManualSection && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setState({ ...state, sections: [documentSection()] })}
+                    >
+                      <Sparkles data-icon="inline-start" />
+                      Have the model grade this instead
+                    </Button>
+                  )}
+                  {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasAiSection && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setState({ ...state, sections: [manualSection()] })}
+                    >
+                      <PencilLine data-icon="inline-start" />
+                      Grade this by hand instead
+                    </Button>
+                  )}
                 </div>
+
+                {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasAiSection && (
+                  <p className="text-xs text-muted-foreground">
+                    The model reads what the fellow handed in — a Google Doc, a Slides deck, a PDF
+                    or an image — and grades it whole against the rubric above. A Google Sheet or a
+                    Word file is not read; grade those by hand.
+                  </p>
+                )}
 
                 {isRepoKind(state.kind) && hasManualSection && (
                   <p className="text-xs text-muted-foreground">
@@ -1633,10 +1753,35 @@ function Editor({
           */}
           {/*
             Editing an existing assignment saves it and says nothing about publishing: whether
-            students can see it is already decided, and its row on the Curriculum screen is where
+            students can see it is already decided, and its row on the Coursework screen is where
             that is changed. Creating one decides both at once, so both are offered.
           */}
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <Dialog open={confirmingDiscard} onOpenChange={setConfirmingDiscard}>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => (hasChanges ? setConfirmingDiscard(true) : onDiscarded())}
+              >
+                Discard changes
+              </Button>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Discard your changes?</DialogTitle>
+                  <DialogDescription>
+                    {existing
+                      ? `${existing.title} keeps what it had when it was last saved. Everything changed on this page since then is lost.`
+                      : "Nothing on this page has been saved yet, so everything typed here is lost."}
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <DialogClose render={<Button variant="outline">Keep editing</Button>} />
+                  <Button variant="destructive" onClick={onDiscarded}>
+                    Discard
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
             {existing ? (
               <Button disabled={!canSave} onClick={() => void saveExisting()}>
                 {busy ? (
@@ -2025,16 +2170,15 @@ function FormSkeleton() {
  */
 const DEFAULT_POINT_VALUE = 1;
 
-/** A new AI-graded section, with the rubric already matched to its type. */
-function aiSection({ rubrics }: { rubrics: { id: string; name: string }[] }): SectionDraft {
-  const type = "coding_algorithm" as const;
+/** A new AI-graded section, with no rubric chosen until the instructor picks one. */
+function aiSection(): SectionDraft {
   return {
     grading: "ai",
     key: newSectionKey(),
     label: "",
-    type,
+    type: "coding_algorithm",
     pointValue: DEFAULT_POINT_VALUE,
-    rubricId: rubrics.find((r) => r.name === SECTION_TYPE_REGISTRY[type].rubricName)?.id ?? "",
+    rubricId: "",
     reportTemplate: "coding-fluency",
   };
 }
@@ -2053,6 +2197,21 @@ function manualSection(): SectionDraft {
     key: newSectionKey(),
     label: "Total Score",
     pointValue: DEFAULT_POINT_VALUE,
+  };
+}
+
+/**
+ * The one section the model grades on an assignment with no repository. The rubric is chosen
+ * in the editor; it starts empty, and the schema refuses a save until one is named.
+ */
+function documentSection(): SectionDraft {
+  return {
+    grading: "ai",
+    key: newSectionKey(),
+    label: "Total Score",
+    type: "document",
+    pointValue: DEFAULT_POINT_VALUE,
+    rubricId: "",
   };
 }
 
@@ -2132,6 +2291,8 @@ function blankDraft({
     runnerPreset: NO_RUNNER,
     runnerConfig: null,
     templateDriveUrl: existingState?.templateDriveUrl ?? "",
+    exemplarDocUrl: existingState?.exemplarDocUrl ?? "",
+    answerKeyDocUrl: existingState?.answerKeyDocUrl ?? "",
     /*
       Ticked unless something already said otherwise. Self-marking is both the commoner case and
       what every task did before the field existed, so it is the answer an instructor who has no
@@ -2168,8 +2329,9 @@ function blankDraft({
       report asks for one with the button below, and one who does not is never handed a
       model-graded section to delete.
 
-      Sections already typed carry across a change of kind whenever the new kind allows them,
-      which for a repository is either mode and for every other kind is hand grading alone.
+      Sections already typed carry across a change of kind whenever the new kind allows them:
+      a repository takes either mode, a document or a file takes hand grading or its own one
+      document section, and a repository section never carries onto a kind with no repository.
 
       **A task has none, and empty is the only shape its branch of the schema accepts.** It is the
       one kind where nothing is read, so there is nothing to write a section against. Sections
@@ -2183,7 +2345,9 @@ function blankDraft({
           ? existingState && existingState.sections.length > 0
             ? existingState.sections
             : [manualSection()]
-          : existingState?.sections.every((section) => section.grading === "manual")
+          : existingState?.sections.every(
+                (section) => section.grading === "manual" || section.type === "document",
+              )
             ? existingState.sections
             : [manualSection()],
   };
@@ -2205,6 +2369,8 @@ function fromDraft(draft: Draft): FormState {
     runnerPreset: draft.runnerPreset,
     runnerConfig: null,
     templateDriveUrl: draft.templateDriveUrl ?? "",
+    exemplarDocUrl: draft.exemplarDocUrl ?? "",
+    answerKeyDocUrl: draft.answerKeyDocUrl ?? "",
     /*
       Ticked when the stored assignment says nothing, which is what a row of any other kind holds
       and what a task saved before the column existed held. `taskIsSelfMarked` reads a null the

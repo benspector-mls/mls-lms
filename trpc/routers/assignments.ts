@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Prisma } from "@/lib/generated/prisma/client";
-import type { Db } from "@/lib/prisma";
+import { inTransaction, type Db } from "@/lib/prisma";
 
 import {
   acceptableAssignmentSelect,
@@ -21,6 +21,7 @@ import {
   newSectionKey,
 } from "@/lib/assignments/spec";
 import { readTemplateForProposal, readTemplateTests } from "@/lib/assignments/template-contents";
+import { auditActor, auditEventData } from "@/lib/audit/record";
 import {
   hasErrors,
   validateAssignmentDraft,
@@ -40,6 +41,8 @@ import {
   unreadCount,
 } from "@/lib/submissions/comments";
 import { suggestSkills } from "@/lib/skills/suggest";
+import { displayNameOf } from "@/lib/people";
+import { meetsCompletionThreshold } from "@/lib/status";
 import { effectiveDueAt } from "@/lib/submissions/hand-in";
 import { teamForStudent } from "@/lib/submissions/team";
 import {
@@ -88,6 +91,9 @@ const assignmentFields = {
   handInMethods: true,
   acceptedFileTypes: true,
   submissionInstructions: true,
+  // The two reference documents a non-repository assignment may name; see the form.
+  exemplarDocUrl: true,
+  answerKeyDocUrl: true,
   /*
     Which teams hand this in, or null for work each student does alone.
 
@@ -317,6 +323,8 @@ function writableFields(
     // column that silently keeps its old value on update and its default on create, which
     // for `templateDriveUrl` would be a Google Drive assignment with nothing to distribute.
     templateDriveUrl: spec.templateDriveUrl,
+    exemplarDocUrl: spec.exemplarDocUrl,
+    answerKeyDocUrl: spec.answerKeyDocUrl,
     studentMayMarkDone: spec.studentMayMarkDone,
     handInMethods: spec.handInMethods,
     acceptedFileTypes: spec.acceptedFileTypes,
@@ -1026,6 +1034,8 @@ export const assignmentsRouter = createTRPCRouter({
         runnerPreset: true,
         runnerConfig: true,
         templateDriveUrl: true,
+        exemplarDocUrl: true,
+        answerKeyDocUrl: true,
         studentMayMarkDone: true,
         handInMethods: true,
         acceptedFileTypes: true,
@@ -1383,6 +1393,8 @@ export const assignmentsRouter = createTRPCRouter({
         distributedAt: true,
         teamSetId: true,
         sections: true,
+        completionThreshold: true,
+        course: { select: { name: true } },
         _count: { select: { submissions: true } },
       });
 
@@ -1449,51 +1461,147 @@ export const assignmentsRouter = createTRPCRouter({
         });
       }
 
-      /*
-        Written through to the rounds graded under each changed section's key, before the
-        declaration itself is saved. The order is what makes a failure recoverable: the change
-        is computed from the stored declaration, so if a write-through fails the declaration is
-        still the old one, the form reports the error, and a retry finds the same changes and
-        writes them again, which is harmless where it already succeeded. Saved first, a failure
-        midway would leave some rounds re-tagged and a retry finding nothing left to do.
+      return inTransaction(ctx.db, async (tx) => {
+        /*
+          Written through to the rounds graded under each changed section's key, in the same
+          transaction as the declaration, so a failure leaves neither changed.
 
-        A renamed heading always, because a heading is presentation and a round grouped under a
-        name the declaration no longer uses would read as a different assignment. A new skill
-        only when the instructor said so: a round section's skill is what its score was evidence
-        of, and whether a later re-tag revises that reading is a judgment the save path cannot
-        make.
-      */
-      for (const change of retagsBetween(existing.sections, spec.sections)) {
-        const rounds = {
-          gradingDraft: {
-            submission: { assignmentId: input.assignmentId },
-            // A superseded or failed round is never read again, so it is neither counted nor
-            // rewritten: what the dialog reports is exactly what the save changes.
-            status: { notIn: ["SUPERSEDED", "FAILED"] },
+          A renamed heading always, because a heading is presentation and a round grouped under a
+          name the declaration no longer uses would read as a different assignment. A new skill
+          only when the instructor said so: a round section's skill is what its score was evidence
+          of, and whether a later re-tag revises that reading is a judgment the save path cannot
+          make.
+        */
+        for (const change of retagsBetween(existing.sections, spec.sections)) {
+          const rounds = {
+            gradingDraft: {
+              submission: { assignmentId: input.assignmentId },
+              // A superseded or failed round is never read again, so it is neither counted nor
+              // rewritten: what the dialog reports is exactly what the save changes.
+              status: { notIn: ["SUPERSEDED", "FAILED"] },
+            },
+            ...roundSectionsOf(change),
+          } satisfies Prisma.GradingDraftSectionWhereInput;
+          if (change.heading !== null) {
+            await tx.gradingDraftSection.updateMany({
+              where: rounds,
+              data: { heading: change.heading.to },
+            });
+          }
+          if (change.skill !== null && input.retagRounds === true) {
+            await tx.gradingDraftSection.updateMany({
+              where: rounds,
+              data: { skillId: change.skill.to },
+            });
+          }
+        }
+
+        const assignment = await tx.assignment.update({
+          where: { id: input.assignmentId },
+          data: writableFields(spec, pointValue),
+          select: assignmentFields,
+        });
+        const warnings = findings.filter((f) => f.severity === "warning");
+
+        if (spec.completionThreshold === existing.completionThreshold) {
+          return { assignment, warnings, remarked: 0 };
+        }
+
+        /*
+          A new threshold re-marks the work already graded against the old one.
+
+          Approval stores Complete or Incomplete on the submission once, and the gradebook,
+          Performance, the student dashboard, and the Salesforce feed all read that stored value
+          rather than the score. Left alone, two fellows with the same score would read
+          differently depending on which side of the change they were graded, and the threshold on
+          the form would not be the one the gradebook follows.
+
+          The verdict is `meetsCompletionThreshold`, the rule approval uses, applied to the score
+          each row already holds. Only rows whose verdict changes are written, so the rest keep
+          their `updatedAt` and the Salesforce feed, which pages by it, re-sends only what actually
+          changed. Each changed row goes back to `PENDING` for Salesforce, as every other write of
+          the verdict does. A team's members each hold their own copy of the score, so each row is
+          re-marked on its own and teammates still agree.
+
+          Each flip is also one COMPLETION_REMARKED event about that fellow, in this transaction,
+          so the audit log's latest word on a fellow's grade is the verdict the gradebook shows.
+        */
+        const graded = await tx.submission.findMany({
+          where: {
+            assignmentId: input.assignmentId,
+            finalScore: { not: null },
+            finalScorePossible: { gt: 0 },
+            // A row with no verdict to change is not a re-mark, and an event would claim one.
+            isComplete: { not: null },
           },
-          ...roundSectionsOf(change),
-        } satisfies Prisma.GradingDraftSectionWhereInput;
-        if (change.heading !== null) {
-          await ctx.db.gradingDraftSection.updateMany({
-            where: rounds,
-            data: { heading: change.heading.to },
-          });
-        }
-        if (change.skill !== null && input.retagRounds === true) {
-          await ctx.db.gradingDraftSection.updateMany({
-            where: rounds,
-            data: { skillId: change.skill.to },
-          });
-        }
-      }
+          select: {
+            id: true,
+            studentId: true,
+            finalScore: true,
+            finalScorePossible: true,
+            isComplete: true,
+            student: { select: { displayName: true, email: true, githubUsername: true } },
+          },
+        });
 
-      const assignment = await ctx.db.assignment.update({
-        where: { id: input.assignmentId },
-        data: writableFields(spec, pointValue),
-        select: assignmentFields,
+        const flipped = graded
+          .map((submission) => ({
+            submission,
+            isComplete: meetsCompletionThreshold(
+              submission.finalScore!,
+              submission.finalScorePossible!,
+              spec.completionThreshold,
+            ),
+          }))
+          .filter(({ submission, isComplete }) => isComplete !== submission.isComplete);
+        const nowComplete = flipped
+          .filter(({ isComplete }) => isComplete)
+          .map(({ submission }) => submission.id);
+        const nowIncomplete = flipped
+          .filter(({ isComplete }) => !isComplete)
+          .map(({ submission }) => submission.id);
+
+        if (nowComplete.length > 0) {
+          await tx.submission.updateMany({
+            where: { id: { in: nowComplete } },
+            data: { isComplete: true, salesforceSyncStatus: "PENDING" },
+          });
+        }
+        if (nowIncomplete.length > 0) {
+          await tx.submission.updateMany({
+            where: { id: { in: nowIncomplete } },
+            data: { isComplete: false, salesforceSyncStatus: "PENDING" },
+          });
+        }
+
+        if (flipped.length > 0) {
+          const actor = auditActor(ctx);
+          await tx.auditEvent.createMany({
+            data: flipped.map(({ submission, isComplete }) =>
+              auditEventData({
+                action: "COMPLETION_REMARKED",
+                actor,
+                subject: {
+                  id: submission.studentId,
+                  label: displayNameOf(submission.student, "a student"),
+                },
+                course: { id: existing.courseId, label: existing.course.name },
+                detail: {
+                  submissionId: submission.id,
+                  assignment: assignment.title,
+                  scoreEarned: submission.finalScore,
+                  scorePossible: submission.finalScorePossible,
+                  isComplete,
+                  completionThreshold: spec.completionThreshold,
+                  previousCompletionThreshold: existing.completionThreshold,
+                },
+              }),
+            ),
+          });
+        }
+
+        return { assignment, warnings, remarked: flipped.length };
       });
-
-      return { assignment, warnings: findings.filter((f) => f.severity === "warning") };
     }),
 
   /** Makes an assignment visible to students. Validated again, because publishing is the
@@ -1703,6 +1811,8 @@ type CopyableAssignment = {
   runnerPreset: string;
   runnerConfig: unknown;
   templateDriveUrl: string | null;
+  exemplarDocUrl: string | null;
+  answerKeyDocUrl: string | null;
   studentMayMarkDone: boolean | null;
   handInMethods: HandInMethod[];
   acceptedFileTypes: string[];
@@ -1727,6 +1837,8 @@ export const copyableAssignmentSelect = {
   runnerPreset: true,
   runnerConfig: true,
   templateDriveUrl: true,
+  exemplarDocUrl: true,
+  answerKeyDocUrl: true,
   studentMayMarkDone: true,
   handInMethods: true,
   acceptedFileTypes: true,
@@ -1841,6 +1953,8 @@ export async function copyAssignmentInto(
     runnerPreset: source.runnerPreset,
     runnerConfig: source.runnerConfig,
     templateDriveUrl: source.templateDriveUrl,
+    exemplarDocUrl: source.exemplarDocUrl,
+    answerKeyDocUrl: source.answerKeyDocUrl,
     studentMayMarkDone: source.studentMayMarkDone,
     handInMethods: source.handInMethods,
     acceptedFileTypes: source.acceptedFileTypes,
@@ -1850,6 +1964,7 @@ export async function copyAssignmentInto(
 
   const { findings, spec, pointValue } = await validateAssignmentDraft(db, {
     courseId: targetCourseId,
+    copiedTemplateDriveUrl: source.templateDriveUrl,
     draft,
   });
   refuseOnErrors(findings);

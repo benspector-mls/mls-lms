@@ -60,6 +60,18 @@ export function CommentThread({
     }),
   );
 
+  // The edit box awaits this and prints any refusal beside itself.
+  const edit = useMutation(
+    trpc.submissionComments.edit.mutationOptions({
+      onError: shownInPlace,
+      onSuccess: () => {
+        void queryClient.invalidateQueries({
+          queryKey: trpc.submissionComments.thread.queryKey({ assignmentId, studentId }),
+        });
+      },
+    }),
+  );
+
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       <p role="status" aria-live="polite" className="sr-only">
@@ -83,6 +95,7 @@ export function CommentThread({
           now={now}
           onDelete={(commentId) => remove.mutate({ commentId })}
           deletingId={remove.isPending ? (remove.variables?.commentId ?? null) : null}
+          onEdit={(commentId, body) => edit.mutateAsync({ commentId, body })}
         />
       )}
 

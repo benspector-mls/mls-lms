@@ -25,15 +25,15 @@ const ANY_TIME: RecentWindow = { from: "2000-01-01", to: "2099-12-31" };
  * A term reduced to a rate and a recent window.
  *
  * Three rules are the reason this is a tested function rather than arithmetic on a screen, and
- * each of them is a way to publish a wrong number: excused still counts as missed, a fellow is
- * only measured against sessions they were enrolled for, and test students are in no figure.
+ * each of them is a way to publish a wrong number: an excused session counts neither for nor
+ * against a fellow, every fellow on the roster is measured against every session, and test
+ * students are in no figure.
  */
 
 function sessions(count: number, openTail = 0): SummarySession[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `s${index + 1}`,
-    // Sequential September days. Only the ordering and the comparison against `enrolledFrom`
-    // matter, so consecutive dates are enough.
+    // Sequential September days. Only the ordering matters, so consecutive dates are enough.
     day: `2026-09-${String(index + 1).padStart(2, "0")}`,
     unsettled: index >= count - openTail,
   }));
@@ -47,7 +47,6 @@ function fellow(overrides: Partial<SummaryFellow> = {}): SummaryFellow {
     email: "ada@example.com",
     githubUsername: "ada",
     testStudentNumber: null,
-    enrolledFrom: "2026-09-01",
     ...overrides,
   };
 }
@@ -62,8 +61,7 @@ describe("countsAsAttended", () => {
   it("counts present and late, and not excused", () => {
     expect(countsAsAttended("PRESENT")).toBe(true);
     expect(countsAsAttended("LATE")).toBe(true);
-    // The decision the user made, and the one most likely to be quietly reversed by a later
-    // edit: an excusal explains a missed session rather than undoing it.
+    // Every figure leaves an excused session out before asking this, so it is never attended.
     expect(countsAsAttended("EXCUSED")).toBe(false);
     expect(countsAsAttended("ABSENT")).toBe(false);
   });
@@ -77,13 +75,13 @@ describe("summarize", () => {
       marks(["PRESENT", "LATE", "EXCUSED", "ABSENT"]),
     );
 
-    expect(summary.eligible).toBe(4);
+    expect(summary.eligible).toBe(3);
     expect(summary.present).toBe(1);
     expect(summary.late).toBe(1);
     expect(summary.excused).toBe(1);
     expect(summary.absent).toBe(1);
-    // Two of four: excused is in the denominator and out of the numerator.
-    expect(summary.rate).toBe(0.5);
+    // Two of three: the excused session is in neither the numerator nor the denominator.
+    expect(summary.rate).toBe(2 / 3);
   });
 
   it("counts a session with no record at all as missed, and reports it apart", () => {
@@ -95,21 +93,34 @@ describe("summarize", () => {
   });
 
   /*
-    The case pure derivation gets wrong, and the reason `enrolledFrom` exists. A fellow who joined
-    in week three has not missed weeks one and two — they were not admitted to them — and counting
-    those would put a real, wrong number in a report somebody is paid against.
+    A fellow who joined in week three is measured against every session, because attendance does
+    not read when anybody enrolled. Their instructor excuses the sessions before they joined, which
+    leaves their figures as though those sessions had not happened.
   */
-  it("does not count sessions from before a fellow enrolled", () => {
-    const [summary] = summarize(
+  it("counts a late joiner's earlier sessions as missed until they are excused", () => {
+    const [unexcused] = summarize(
       sessions(4),
-      [fellow({ enrolledFrom: "2026-09-03" })],
+      [fellow()],
       marks([null, null, "PRESENT", "PRESENT"]),
     );
+    expect(unexcused.eligible).toBe(4);
+    expect(unexcused.rate).toBe(0.5);
 
-    expect(summary.eligible).toBe(2);
-    expect(summary.rate).toBe(1);
-    // The grid still draws four cells; the first two say "not enrolled" rather than "absent".
-    expect(summary.cells).toEqual([null, null, "PRESENT", "PRESENT"]);
+    const [excused] = summarize(
+      sessions(4),
+      [fellow()],
+      marks(["EXCUSED", "EXCUSED", "PRESENT", "PRESENT"]),
+    );
+    expect(excused.eligible).toBe(2);
+    expect(excused.excused).toBe(2);
+    expect(excused.rate).toBe(1);
+  });
+
+  it("has no rate for a fellow whose every session was excused", () => {
+    const [summary] = summarize(sessions(2), [fellow()], marks(["EXCUSED", "EXCUSED"]));
+    expect(summary.eligible).toBe(0);
+    expect(summary.excused).toBe(2);
+    expect(summary.rate).toBeNull();
   });
 
   it("leaves an open session out of the rate for a fellow who has no record in it", () => {
@@ -186,16 +197,16 @@ describe("a day that has not happened yet", () => {
     expect(summary.unrecorded).toBe(0);
   });
 
-  // An instructor can excuse somebody ahead of time, and the moment they do the day is settled
-  // for that fellow — the same rule an open session already follows.
-  it("counts once a record exists", () => {
+  // An instructor can excuse somebody ahead of time. The excusal is counted on its own, and like
+  // every excusal it moves no figure.
+  it("counts an excusal written ahead of time, and nothing else", () => {
     const [summary] = summarize([{ id: "ahead", day: "2026-12-07", unsettled: true }], fellows, [
       { enrollmentId: "e1", sessionId: "ahead", status: "EXCUSED" },
     ]);
 
-    expect(summary.eligible).toBe(1);
+    expect(summary.eligible).toBe(0);
     expect(summary.excused).toBe(1);
-    expect(summary.rate).toBe(0);
+    expect(summary.rate).toBeNull();
   });
 
   // The drift rule reads the last few settled days. A term of days ahead must not push every real
@@ -258,50 +269,30 @@ describe("dailyRates", () => {
     expect(rates).toEqual([0.5, 1]);
   });
 
-  // The same rule the rate beside each fellow uses: late is attendance, excused is not.
-  it("counts late as attended and excused as missed", () => {
+  // The same rule the rate beside each fellow uses: late is attendance, and a fellow excused for
+  // the day is in neither half of it.
+  it("counts late as attended and leaves an excused fellow out of the day", () => {
     const rates = dailyRates(
       [day1, day2],
       summariesFor(
         [
           { enrollmentId: "e1", sessionId: "s1", status: "LATE" },
+          { enrollmentId: "e2", sessionId: "s1", status: "ABSENT" },
           { enrollmentId: "e1", sessionId: "s2", status: "EXCUSED" },
+          { enrollmentId: "e2", sessionId: "s2", status: "PRESENT" },
         ],
-        [ada],
+        [ada, bo],
       ),
     );
 
-    expect(rates).toEqual([1, 0]);
+    // The 7th is one of two; on the 8th Ada is excused, so it is one of one.
+    expect(rates).toEqual([0.5, 1]);
   });
 
   // A fellow with no record on a settled day missed it. That is what ending a session writes.
   it("counts a fellow with no record as missing the day", () => {
     const rates = dailyRates([day1], summariesFor([], [ada, bo]));
     expect(rates).toEqual([0]);
-  });
-
-  // Somebody who joined on the 8th cannot have missed the 7th, so they are in neither half of it.
-  it("leaves a fellow out of the days before they enrolled", () => {
-    const joinedLate = fellow({
-      enrollmentId: "e2",
-      studentId: "p2",
-      enrolledFrom: "2026-09-08",
-    });
-
-    const rates = dailyRates(
-      [day1, day2],
-      summariesFor(
-        [
-          { enrollmentId: "e1", sessionId: "s1", status: "PRESENT" },
-          { enrollmentId: "e1", sessionId: "s2", status: "PRESENT" },
-          { enrollmentId: "e2", sessionId: "s2", status: "ABSENT" },
-        ],
-        [ada, joinedLate],
-      ),
-    );
-
-    // The 7th is one of one; the 8th is one of two.
-    expect(rates).toEqual([1, 0.5]);
   });
 
   // Every other figure on the screen leaves them out, and a column heading that did not would be
@@ -337,16 +328,16 @@ describe("dailyRates", () => {
     expect(rates).toEqual([null]);
   });
 
-  it("has no figure for a day nobody was enrolled for", () => {
-    const early = fellow({ enrolledFrom: "2027-01-01" });
-    expect(dailyRates([day1], summariesFor([], [early]))).toEqual([null]);
+  it("has no figure for a day on which everybody was excused", () => {
+    const records: SummaryRecord[] = [{ enrollmentId: "e1", sessionId: "s1", status: "EXCUSED" }];
+    expect(dailyRates([day1], summariesFor(records, [ada]))).toEqual([null]);
   });
 });
 
 /**
  * The window behind the drift rule, for one fellow whether or not they trip it. What these protect
- * is that the window is the cohort's days narrowed to the fellow, so a fellow who joined last week
- * is measured over fewer mornings rather than charged with the days before.
+ * is that an excused morning is in neither denominator, so a fellow excused for the days before
+ * they joined is measured over the mornings since rather than charged with the days before.
  */
 describe("recentAttendance", () => {
   const term = sessions(12, 2);
@@ -382,8 +373,8 @@ describe("recentAttendance", () => {
     });
   });
 
-  // An excused morning is still a missed one. The count beside it says how many had a reason.
-  it("counts how many of the missed mornings were excused", () => {
+  // An excused morning is in neither denominator, and is counted on its own beside them.
+  it("leaves excused mornings out of both shares and counts them apart", () => {
     const [summary] = summarize(
       term,
       [fellow()],
@@ -404,19 +395,30 @@ describe("recentAttendance", () => {
     );
 
     expect(recentAttendance(summary, term, ANY_TIME)).toEqual({
-      missed: 3,
-      missedOf: 10,
+      missed: 1,
+      missedOf: 8,
       late: 0,
-      lateOf: 10,
+      lateOf: 8,
       excused: 2,
     });
   });
 
-  it("narrows the window to the mornings since a fellow joined", () => {
+  it("measures a late joiner excused for their first week over the mornings since", () => {
     const [summary] = summarize(
       term,
-      [fellow({ enrolledFrom: "2026-09-08" })],
-      marks([null, null, null, null, null, null, null, "PRESENT", "ABSENT", "PRESENT"]),
+      [fellow()],
+      marks([
+        "EXCUSED",
+        "EXCUSED",
+        "EXCUSED",
+        "EXCUSED",
+        "EXCUSED",
+        "EXCUSED",
+        "EXCUSED",
+        "PRESENT",
+        "ABSENT",
+        "PRESENT",
+      ]),
     );
 
     expect(recentAttendance(summary, term, ANY_TIME)).toEqual({
@@ -424,7 +426,7 @@ describe("recentAttendance", () => {
       missedOf: 3,
       late: 0,
       lateOf: 3,
-      excused: 0,
+      excused: 7,
     });
   });
 
@@ -496,13 +498,8 @@ describe("termRate", () => {
 
   it("is attended over eligible, summed across the roster", () => {
     const ada = fellow({ enrollmentId: "e1", studentId: "p1" });
-    // Enrolled for the last day only: one eligible morning against Ada's three.
-    const bo = fellow({
-      enrollmentId: "e2",
-      studentId: "p2",
-      displayName: "Bo",
-      enrolledFrom: "2026-09-09",
-    });
+    // Excused for the first two days: one eligible morning against Ada's two.
+    const bo = fellow({ enrollmentId: "e2", studentId: "p2", displayName: "Bo" });
     const summaries = summarize(
       [day1, day2, day3],
       [ada, bo],
@@ -510,12 +507,14 @@ describe("termRate", () => {
         { enrollmentId: "e1", sessionId: "s1", status: "PRESENT" },
         { enrollmentId: "e1", sessionId: "s2", status: "LATE" },
         { enrollmentId: "e1", sessionId: "s3", status: "EXCUSED" },
+        { enrollmentId: "e2", sessionId: "s1", status: "EXCUSED" },
+        { enrollmentId: "e2", sessionId: "s2", status: "EXCUSED" },
         { enrollmentId: "e2", sessionId: "s3", status: "ABSENT" },
       ],
     );
 
-    // Ada 2 of 3, Bo 0 of 1: 2 of 4 pooled, where a mean of the two rates would say 1 of 3.
-    expect(termRate(summaries)).toEqual({ eligible: 4, attended: 2, rate: 0.5 });
+    // Ada 2 of 2, Bo 0 of 1: 2 of 3 pooled, where a mean of the two rates would say 1 of 2.
+    expect(termRate(summaries)).toEqual({ eligible: 3, attended: 2, rate: 2 / 3 });
   });
 
   it("leaves test students out, and is null before anything is settled", () => {
@@ -547,21 +546,14 @@ describe("termRate", () => {
 describe("termAverages", () => {
   /*
     The figure at the head of each of the other five columns. The counts are a mean per fellow who
-    has an eligible session; the arrival is one mean over every check-in, so a fellow whose average
-    stands on three mornings does not weigh as much as one whose average stands on fifty.
+    has a settled session, counted or excused; the arrival is the plain mean of the times the
+    column prints.
   */
   const day1 = { id: "s1", day: "2026-09-07", unsettled: false };
   const day2 = { id: "s2", day: "2026-09-08", unsettled: false };
 
   const ada = fellow({ enrollmentId: "e1", studentId: "p1" });
   const bo = fellow({ enrollmentId: "e2", studentId: "p2", displayName: "Bo" });
-  // Enrolled for nothing settled yet: zero of everything, and out of every mean.
-  const newcomer = fellow({
-    enrollmentId: "e3",
-    studentId: "p3",
-    displayName: "New",
-    enrolledFrom: "2026-09-09",
-  });
   const tester = fellow({
     enrollmentId: "e4",
     studentId: "p4",
@@ -571,7 +563,7 @@ describe("termAverages", () => {
 
   const summaries = summarize(
     [day1, day2],
-    [ada, bo, newcomer, tester],
+    [ada, bo, tester],
     [
       { enrollmentId: "e1", sessionId: "s1", status: "PRESENT" },
       { enrollmentId: "e1", sessionId: "s2", status: "LATE" },
@@ -582,7 +574,7 @@ describe("termAverages", () => {
     ],
   );
 
-  it("means the counts per fellow with an eligible session", () => {
+  it("means the counts per fellow with a settled session", () => {
     const averages = termAverages(summaries, () => null);
     expect(averages.fellows).toBe(2);
     expect(averages.present).toBe(0.5);
@@ -604,6 +596,23 @@ describe("termAverages", () => {
       (summary) => arrivalsByEnrollment[summary.fellow.enrollmentId] ?? null,
     );
     expect(averages.arrival).toEqual({ minutes: 570, fellows: 2 });
+  });
+
+  // Excused for every morning, so no rate, and still in the Excused column's mean.
+  it("includes a fellow whose every session was excused", () => {
+    const excusedThroughout = summarize(
+      [day1, day2],
+      [ada, bo],
+      [
+        { enrollmentId: "e1", sessionId: "s1", status: "PRESENT" },
+        { enrollmentId: "e1", sessionId: "s2", status: "PRESENT" },
+        { enrollmentId: "e2", sessionId: "s1", status: "EXCUSED" },
+        { enrollmentId: "e2", sessionId: "s2", status: "EXCUSED" },
+      ],
+    );
+    const averages = termAverages(excusedThroughout, () => null);
+    expect(averages.fellows).toBe(2);
+    expect(averages.excused).toBe(1);
   });
 
   it("is dashes when nobody is counted", () => {
@@ -636,8 +645,7 @@ describe("sortSummaries", () => {
       cells: [],
       ...counts,
     };
-    summary.eligible =
-      summary.present + summary.late + summary.excused + summary.absent + summary.unrecorded;
+    summary.eligible = summary.present + summary.late + summary.absent + summary.unrecorded;
     if (summary.eligible > 0) summary.rate = (summary.present + summary.late) / summary.eligible;
     return summary;
   }

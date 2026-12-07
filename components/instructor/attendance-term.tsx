@@ -79,7 +79,7 @@ export function AttendanceTerm({ programId, data }: { programId: string; data: T
           <div className="flex flex-col gap-0.5">
             <h2 className="text-sm font-medium">No longer on the roster · {data.removed.length}</h2>
             <p className="text-xs text-muted-foreground">
-              Not counted in the figures above. Days after they left show as not enrolled.
+              Not counted in the figures above. Days after they left have no record.
             </p>
           </div>
           <AttendanceGrid
@@ -104,13 +104,14 @@ function Legend() {
         <strong className={LETTER_CLASS.LATE}>L</strong> late
       </span>
       <span>
-        <strong className={LETTER_CLASS.EXCUSED}>E</strong> excused, and still counted as missed
+        <strong className={LETTER_CLASS.EXCUSED}>E</strong> excused, and not counted for or against
+        them
       </span>
       <span>
         <strong className={LETTER_CLASS.ABSENT}>A</strong> absent
       </span>
       <span>
-        <span className="text-muted-foreground">·</span> not enrolled yet
+        <span className="text-muted-foreground">·</span> no record, counted as missed
       </span>
     </span>
   );

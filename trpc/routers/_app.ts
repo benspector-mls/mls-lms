@@ -10,9 +10,11 @@ import { attendanceRouter } from "./attendance";
 import { checksRouter } from "./checks";
 import { gcfRouter } from "./gcf";
 import { coursesRouter } from "./courses";
+import { curriculaRouter } from "./curricula";
 import { programsRouter } from "./programs";
 import { enrollmentsRouter } from "./enrollments";
 import { gradingDraftsRouter } from "./grading-drafts";
+import { lessonsRouter } from "./lessons";
 import { cohortsRouter } from "./cohorts";
 import { coachingRouter } from "./coaching";
 import { coachingSummariesRouter } from "./coaching-summaries";
@@ -22,12 +24,14 @@ import { pullRequestsRouter } from "./pull-requests";
 import { courseUnitsRouter } from "./course-units";
 import { resourcesRouter } from "./resources";
 import { skillsRouter } from "./skills";
+import { rubricsRouter } from "./rubrics";
 import { staffRouter } from "./staff";
 import { submissionsRouter } from "./submissions";
 import { submissionCommentsRouter } from "./submission-comments";
 import { teamSetsRouter } from "./team-sets";
 import { testRunsRouter } from "./test-runs";
 import { testStudentsRouter } from "./test-students";
+import { tutorRouter } from "./tutor";
 
 /** Columns safe to send to the browser. Keeps future additions opt-in. */
 const profileFields = {
@@ -373,6 +377,7 @@ export const appRouter = createTRPCRouter({
   cohorts: cohortsRouter,
   teamSets: teamSetsRouter,
   resources: resourcesRouter,
+  rubrics: rubricsRouter,
   checks: checksRouter,
   assignments: assignmentsRouter,
   submissions: submissionsRouter,
@@ -382,6 +387,9 @@ export const appRouter = createTRPCRouter({
   gradingDrafts: gradingDraftsRouter,
   staff: staffRouter,
   testStudents: testStudentsRouter,
+  lessons: lessonsRouter,
+  curricula: curriculaRouter,
+  tutor: tutorRouter,
 });
 
 // export type definition of API

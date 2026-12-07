@@ -30,7 +30,6 @@ function data(overrides: Partial<AttendanceCsvData> = {}): AttendanceCsvData {
           testStudentNumber: null,
         },
         enrollment: "Active",
-        enrolledFrom: "2026-09-14",
       },
     ],
     records: [
@@ -104,23 +103,13 @@ describe("attendanceCsv", () => {
     expect(lines[1]).not.toContain("ABSENT");
   });
 
-  /*
-    Not a blank cell, and not an absence: a fellow who joined on the 15th has no row for the 14th
-    at all. An empty cell can be misread, but a row asserting they missed a session they were not
-    admitted to is simply wrong — in a number somebody is paid against.
-  */
-  it("omits sessions from before a fellow enrolled", () => {
-    const lines = rows(
-      attendanceCsv(
-        data({
-          fellows: [{ ...data().fellows[0], enrolledFrom: "2026-09-15" }],
-          records: [],
-        }),
-      ),
-    );
+  // Attendance does not read when a fellow enrolled: every fellow has a row for every session.
+  it("writes a row for every session, recorded or not", () => {
+    const lines = rows(attendanceCsv(data({ records: [] })));
 
-    expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain("2026-09-15");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("2026-09-14");
+    expect(lines[2]).toContain("2026-09-15");
   });
 
   it("marks a test student in the name, as the screens do", () => {

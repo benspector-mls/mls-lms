@@ -82,24 +82,22 @@ const LEGEND: CalendarKey[] = [
     term: "Late",
     detail: "here, after the on-time window",
   },
-  { swatch: CELL.EXCUSED.className, term: "Excused", detail: "still a session you missed" },
+  { swatch: CELL.EXCUSED.className, term: "Excused", detail: "not counted for or against you" },
   { swatch: CELL.ABSENT.className, term: "Absent" },
   { swatch: CELL.unrecorded.className, term: "Not recorded", detail: "a session with no mark" },
   { swatch: CELL.upcoming.className, term: "Scheduled", detail: "class meets this day" },
   {
     swatch: "border border-border",
     term: "No session",
-    detail: "the cohort did not meet, or you had not joined",
+    detail: "the cohort did not meet",
   },
 ];
 
 export function AttendanceCalendar({
   days,
-  enrolledFrom,
   today,
 }: {
   days: CalendarDay[];
-  enrolledFrom: SchoolDay;
   /** Passed in rather than read here, so the server and the browser agree on which square is today. */
   today: SchoolDay;
 }) {
@@ -110,7 +108,7 @@ export function AttendanceCalendar({
     <MonthCalendar days={sessionDays} today={today} legend={LEGEND}>
       {(cell) => {
         const entry = byDay.get(cell.day);
-        const kind = kindOf(entry, cell.day, enrolledFrom);
+        const kind = kindOf(entry);
         const meta = CELL[kind];
         const marked = isMarked(kind);
 

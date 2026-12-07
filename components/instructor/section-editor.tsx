@@ -82,7 +82,11 @@ export type SectionDraft =
       heading?: string;
       pointValue: number;
       skillId?: string;
-      type: SectionType;
+      /**
+       * `document` is a section of an assignment with no repository. It has no files to choose,
+       * because the model reads the whole hand-in, so the rubric is its whole description.
+       */
+      type: SectionType | "document";
       rubricId: string;
       reportTemplate?: string;
       evidence?: "tests";
@@ -99,6 +103,11 @@ export type SectionDraft =
     };
 
 export type SkillGroups = { id: string; name: string; skills: { id: string; name: string }[] }[];
+
+/** Whether a section is filled from another section's model call, as a writing section is. */
+function isCompanionSection(section: SectionDraft): boolean {
+  return section.grading === "ai" && section.type !== "document" && isCompanion(section.type);
+}
 
 /** The value the "Skill Assessed" select holds for a section that counts toward nothing. */
 const NO_SKILL = "none";
@@ -119,7 +128,7 @@ export function withCompanions(sections: SectionDraft[]): SectionDraft[] {
   const next: SectionDraft[] = [];
   const companions = new Map<SectionType, SectionDraft[]>();
   for (const section of sections) {
-    if (section.grading === "ai" && isCompanion(section.type)) {
+    if (section.grading === "ai" && section.type !== "document" && isCompanion(section.type)) {
       companions.set(section.type, [...(companions.get(section.type) ?? []), section]);
       continue;
     }
@@ -184,7 +193,7 @@ function questionNumber(label: string): string | null {
 }
 
 /**
- * The proposed sections as the form holds them, each with the rubric its type names.
+ * The proposed sections as the form holds them, each with the rubric already chosen for its type.
  *
  * A proposed section that is the same section as one already in the list takes that section's
  * key and skill. The key, so that rounds already graded under it still find their declaration
@@ -198,11 +207,7 @@ function questionNumber(label: string): string | null {
  * the whole list, then numbers over what is left, and each existing section is matched at most
  * once, which keeps keys unique.
  */
-function adoptAll(
-  proposed: ProposedSection[],
-  existing: SectionDraft[],
-  rubrics: { id: string; name: string }[],
-): SectionDraft[] {
+function adoptAll(proposed: ProposedSection[], existing: SectionDraft[]): SectionDraft[] {
   const unmatched = [...existing];
   const matches = new Map<ProposedSection, SectionDraft>();
   const claim = (same: (old: SectionDraft, section: ProposedSection) => boolean) => {
@@ -224,9 +229,8 @@ function adoptAll(
   });
 
   return proposed.map((section) => {
-    const rubric = rubrics.find(
-      (candidate) => candidate.name === SECTION_TYPE_REGISTRY[section.type].rubricName,
-    );
+    // The rubric already chosen for sections of this type, so proposing again keeps the choice.
+    const sameType = existing.find((old) => old.grading === "ai" && old.type === section.type);
     const match = matches.get(section) ?? null;
     const adopted: SectionDraft = {
       grading: "ai",
@@ -234,7 +238,7 @@ function adoptAll(
       label: section.label,
       pointValue: section.pointValue,
       type: section.type,
-      rubricId: rubric?.id ?? "",
+      rubricId: sameType?.grading === "ai" ? sameType.rubricId : "",
     };
     if (section.heading) adopted.heading = section.heading;
     if (section.tests && section.tests.length > 0) adopted.tests = section.tests;
@@ -306,7 +310,7 @@ export function SectionList({
         ) {
           return;
         }
-        const adopted = adoptAll(proposal.sections, current.current, rubrics);
+        const adopted = adoptAll(proposal.sections, current.current);
         // Keyed as the form will hold them, since an adopted section may keep an older key.
         texts.current = new Map(
           proposal.sections.flatMap((section, index) =>
@@ -353,6 +357,37 @@ export function SectionList({
 
   const update = (index: number, next: SectionDraft) =>
     onChange(withCompanions(sections.map((old, i) => (i === index ? next : old))));
+  /*
+    One model call grades every section of a type against one rubric, so choosing a rubric on one
+    section sets it on every section of that type and on the writing section filled beside them.
+  */
+  const setRubric = (index: number, rubricId: string) => {
+    const chosen = sections[index];
+    if (chosen?.grading !== "ai") return;
+    onChange(
+      sections.map((old) => {
+        if (old.grading !== "ai") return old;
+        const sameCall =
+          old.type === chosen.type ||
+          (old.type !== "document" && companionOf(old.type) === chosen.type);
+        return sameCall ? { ...old, rubricId } : old;
+      }),
+    );
+  };
+  /*
+    A section moved to another type joins that type's model call, so it takes the rubric the
+    call's sections already name. Left with its own, the form would show one rubric and the
+    grader would use another.
+  */
+  const setType = (index: number, type: SectionType) => {
+    const moved = sections[index];
+    if (moved?.grading !== "ai") return;
+    const sameCall = sections.find(
+      (old, at) => at !== index && old.grading === "ai" && old.type === type,
+    );
+    const rubricId = sameCall?.grading === "ai" ? sameCall.rubricId : moved.rubricId;
+    update(index, { ...moved, type, rubricId });
+  };
   const remove = (index: number) => {
     const key = sections[index]?.key;
     if (key !== undefined) {
@@ -408,7 +443,7 @@ export function SectionList({
    * that moved a question past it would see the companion step back over the question.
    */
   const movable = sections.flatMap((section, index) =>
-    section.grading === "ai" && isCompanion(section.type) ? [] : [index],
+    isCompanionSection(section) ? [] : [index],
   );
   const moveSection = (index: number, direction: -1 | 1) => {
     const at = movable.indexOf(index);
@@ -588,6 +623,8 @@ export function SectionList({
                       })
                     }
                     onChange={(next) => update(index, next)}
+                    onRubric={(rubricId) => setRubric(index, rubricId)}
+                    onType={(type) => setType(index, type)}
                     onTakeSuggestion={() => {
                       const suggestion = suggestions.get(section.key);
                       if (!suggestion) return;
@@ -656,6 +693,8 @@ function SectionRow({
   onAddHeading,
   onSelect,
   onChange,
+  onRubric,
+  onType,
   onTakeSuggestion,
   onRemove,
 }: {
@@ -681,11 +720,16 @@ function SectionRow({
   onAddHeading: () => void;
   onSelect: (checked: boolean) => void;
   onChange: (next: SectionDraft) => void;
+  /** Sets the rubric of this section and of every other section graded in the same model call. */
+  onRubric: (rubricId: string) => void;
+  /** Changes which files this section grades, taking the rubric its new model call already uses. */
+  onType: (type: SectionType) => void;
   onTakeSuggestion: () => void;
   onRemove: () => void;
 }) {
   const own = findings.filter((finding) => finding.path.startsWith(`sections.${index}.`));
-  const primary = section.grading === "ai" ? companionOf(section.type) : null;
+  const primary =
+    section.grading === "ai" && section.type !== "document" ? companionOf(section.type) : null;
   const testsApply =
     section.grading === "ai" && hasRunner && section.type !== "short_response" && primary === null;
 
@@ -771,25 +815,16 @@ function SectionRow({
       </div>
 
       <div className="grid gap-2 pl-7 sm:grid-cols-2 xl:grid-cols-3">
-        <Captioned caption="Rubric">
-          {section.grading === "ai" && primary === null ? (
+        {section.grading === "ai" && section.type !== "document" && primary === null && (
+          <Captioned caption="Files graded">
             <Select
               value={section.type}
-              onValueChange={(value) => {
-                const type = value as SectionType;
-                // The rubric follows the type rather than being chosen separately. The
-                // procedures refuse a mismatched pairing, so offering the choice would only
-                // create a way to be refused.
-                const rubric = rubrics.find(
-                  (candidate) => candidate.name === SECTION_TYPE_REGISTRY[type].rubricName,
-                );
-                onChange({ ...section, type, rubricId: rubric?.id ?? section.rubricId });
-              }}
+              onValueChange={(value) => onType(value as SectionType)}
               items={Object.fromEntries(
                 PRIMARY_SECTION_TYPES.map((type) => [type, sectionLabel(type)]),
               )}
             >
-              <SelectTrigger aria-label={`Section ${index + 1} type`} className="w-full">
+              <SelectTrigger aria-label={`Section ${index + 1} files graded`} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -800,9 +835,31 @@ function SectionRow({
                 ))}
               </SelectContent>
             </Select>
+          </Captioned>
+        )}
+        <Captioned caption="Rubric">
+          {section.grading === "ai" && primary === null ? (
+            <Select
+              value={section.rubricId === "" ? null : section.rubricId}
+              onValueChange={(value) => {
+                if (typeof value === "string") onRubric(value);
+              }}
+              items={Object.fromEntries(rubrics.map((rubric) => [rubric.id, rubric.name]))}
+            >
+              <SelectTrigger aria-label={`Section ${index + 1} rubric`} className="w-full">
+                <SelectValue placeholder="Choose a rubric" />
+              </SelectTrigger>
+              <SelectContent>
+                {rubrics.map((rubric) => (
+                  <SelectItem key={rubric.id} value={rubric.id}>
+                    {rubric.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <Badge variant="secondary" className="self-start font-normal">
-              {section.grading === "ai" ? sectionLabel(section.type) : "Graded by hand"}
+              {section.grading === "ai" ? "The questions' rubric" : "Graded by hand"}
             </Badge>
           )}
         </Captioned>
@@ -1273,23 +1330,16 @@ export function Field({
   label,
   hint,
   findings = [],
-  action,
   children,
 }: {
   label: string;
   hint?: string;
   findings?: { message: string; severity: "error" | "warning" }[];
-  // A control that belongs to this one field rather than to the form — a preview toggle, say.
-  // It sits on the label's row so that it reads as part of the field and not as a form button.
-  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <Label>{label}</Label>
-        {action}
-      </div>
+      <Label>{label}</Label>
       {children}
       {hint && findings.length === 0 && <p className="text-xs text-muted-foreground">{hint}</p>}
       {findings.map((finding, index) => (

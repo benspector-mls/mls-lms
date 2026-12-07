@@ -23,7 +23,7 @@ import { DraftStatusBadge, LatenessBadge, SubmissionStatusBadge } from "@/compon
 import { Button } from "@/components/ui/button";
 import type { BatchState } from "@/hooks/use-batch-generate";
 import { useReleaseGrade } from "@/hooks/use-release-grade";
-import { editAssignmentHref, studentHref } from "@/lib/links";
+import { editAssignmentHref, gradingQueueHref, studentHref } from "@/lib/links";
 import type { CohortChoice } from "@/lib/programs/cohorts";
 import { displayNameOf } from "@/lib/people";
 import { draftStatusAddsSomething, formatDueDateShort } from "@/lib/status";
@@ -42,7 +42,7 @@ import type { RouterOutputs } from "@/trpc/types";
  * "All ungraded submissions" is chosen. That list is only ever worked down, so it has no tabs:
  * it is permanently To do, and a released grade leaves it on the next refresh. The controls that
  * act on one assignment — its edit form and its extensions — are left out, and a header row is
- * drawn wherever the assignment changes.
+ * drawn wherever the assignment changes. Each header links to that assignment's own queue.
  */
 
 type Data = RouterOutputs["submissions"]["listForAssignment"];
@@ -463,6 +463,27 @@ export function GradingQueue({
   if (selected && ungraded) detailParts.push(assignmentOf(selected).title);
   const selectedDetail = detailParts.length > 0 ? detailParts.join(" · ") : undefined;
 
+  /*
+    Where an assignment's header on the ungraded list leads: that assignment's own queue, opened on
+    whichever tab that queue would open on anyway.
+
+    The cohort filter follows, as it does through the picker. `?fellow=` does not, because it names
+    a fellow on a list that has none. The open submission follows only when it belongs to the
+    assignment being opened: the same row is on that assignment's queue, so the instructor keeps
+    reading the fellow they were reading. A submission on another assignment would name a row the
+    new queue does not hold.
+  */
+  function assignmentQueueHref(assignmentId: string): string {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("fellow");
+    if (selected === null || assignmentOf(selected).id !== assignmentId) {
+      params.delete("submission");
+    }
+    const query = params.toString();
+    const href = gradingQueueHref(courseId, assignmentId);
+    return query ? `${href}?${query}` : href;
+  }
+
   /** Opens a fellow who has no submission row. The mirror of `select` above. */
   function selectFellow(studentId: string) {
     const params = new URLSearchParams(searchParams.toString());
@@ -667,18 +688,23 @@ export function GradingQueue({
                   return (
                     <React.Fragment key={row.id}>
                       {startsGroup && (
-                        <li className="mt-3 flex items-baseline justify-between gap-2 bg-table-head px-3 py-1.5 first:mt-0">
-                          <span
-                            className="min-w-0 truncate text-sm font-semibold"
-                            title={rowAssignment.title}
+                        <li className="mt-3 first:mt-0">
+                          <Link
+                            href={assignmentQueueHref(rowAssignment.id)}
+                            className="group flex items-baseline justify-between gap-2 bg-table-head px-3 py-1.5"
                           >
-                            {rowAssignment.title}
-                          </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {rowAssignment.dueAt === null
-                              ? "No due date"
-                              : `Due ${formatDueDateShort(rowAssignment.dueAt)}`}
-                          </span>
+                            <span
+                              className="min-w-0 truncate text-sm font-semibold group-hover:underline"
+                              title={rowAssignment.title}
+                            >
+                              {rowAssignment.title}
+                            </span>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {rowAssignment.dueAt === null
+                                ? "No due date"
+                                : `Due ${formatDueDateShort(rowAssignment.dueAt)}`}
+                            </span>
+                          </Link>
                         </li>
                       )}
                       {submissionRow(row)}

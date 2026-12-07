@@ -15,11 +15,14 @@ import { weekRange } from "./calendar";
  * Three rules are built in here rather than left to each caller, because each of them is a way to
  * report a wrong number:
  *
- * - **Excused counts as missed.** The note explains the absence; it does not undo it. One
- *   denominator, one rate, and nothing for a reader to interpret before quoting it.
- * - **A fellow is only measured against sessions they were enrolled for.** Somebody who joined in
- *   March cannot have missed February, and counting it would put a real number in a real report
- *   that is wrong in the fellow's disfavour.
+ * - **An excused day counts neither for nor against a fellow.** It is left out of every
+ *   denominator and counted on its own, so a fellow excused for a hospital appointment keeps the
+ *   rate they had. An instructor's excusal is the decision that the fellow was not expected that
+ *   day.
+ * - **Every fellow on the roster is measured against every session.** Attendance does not read
+ *   when a fellow enrolled. The rare fellow who joined after the program began is excused for the
+ *   days before they joined, from their record, which by the rule above leaves their figures as
+ *   though those days had not happened.
  * - **Test students are excluded from every figure.** They are listed on screen and badged, as
  *   they are everywhere else, and they are in no count.
  */
@@ -50,8 +53,6 @@ export type SummaryFellow = {
   email: string | null;
   githubUsername: string | null;
   testStudentNumber: number | null;
-  /** The first school day this fellow could have attended. */
-  enrolledFrom: SchoolDay;
 };
 
 export type SummaryRecord = {
@@ -63,23 +64,26 @@ export type SummaryRecord = {
 export type FellowSummary = {
   fellow: SummaryFellow;
   /**
-   * Sessions counted against this fellow: on or after they enrolled, and either closed or already
-   * recorded.
+   * Sessions counted for or against this fellow: closed or already recorded, and not excused.
    */
   eligible: number;
   present: number;
   late: number;
+  /** Excused sessions, which are in no denominator; see the rules above. */
   excused: number;
   absent: number;
   /** Eligible sessions with no record. Counted as missed; they are what ending a session writes. */
   unrecorded: number;
   /** `(present + late) / eligible`, or null when there is nothing yet to divide by. */
   rate: number | null;
-  /** In session order, for the wide grid. Null where the fellow was not yet enrolled. */
+  /** In session order, for the wide grid. Null where nothing is recorded. */
   cells: (AttendanceStatus | null)[];
 };
 
-/** Whether a status counts as having turned up. Late is here; excused deliberately is not. */
+/**
+ * Whether a status counts as having turned up. Late is here. Excused is in neither column: every
+ * figure leaves an excused session out before asking this.
+ */
 export function countsAsAttended(status: AttendanceStatus): boolean {
   return status === "PRESENT" || status === "LATE";
 }
@@ -115,13 +119,10 @@ export function summarize(
     };
 
     for (const session of sessions) {
-      const enrolled = session.day >= fellow.enrolledFrom;
       const record = byPair.get(`${fellow.enrollmentId}:${session.id}`) ?? null;
 
       // The grid shows every session; the arithmetic below skips the ones nothing is settled in.
-      summary.cells.push(enrolled ? (record?.status ?? null) : null);
-
-      if (!enrolled) continue;
+      summary.cells.push(record?.status ?? null);
 
       /*
         **An unsettled session counts once there is a record, and not before.** A fellow who
@@ -140,11 +141,16 @@ export function summarize(
       */
       if (session.unsettled && !record) continue;
 
+      // Counted, and kept out of `eligible`, so it moves no figure.
+      if (record?.status === "EXCUSED") {
+        summary.excused += 1;
+        continue;
+      }
+
       summary.eligible += 1;
       if (!record) summary.unrecorded += 1;
       else if (record.status === "PRESENT") summary.present += 1;
       else if (record.status === "LATE") summary.late += 1;
-      else if (record.status === "EXCUSED") summary.excused += 1;
       else summary.absent += 1;
     }
 
@@ -157,41 +163,31 @@ export function summarize(
 }
 
 /**
- * The settled sessions inside the window that this fellow was enrolled for, as positions into
- * `cells`.
- *
- * The window is the cohort's and then narrowed to the fellow: two fellows flagged by the drift rule
- * are being judged against the same days, and one who joined last week is judged against the days
- * since, which are fewer.
+ * The settled sessions inside the window, as positions into `cells`. The window is the cohort's,
+ * so two fellows flagged by the drift rule are being judged against the same days.
  */
-function recentSettled(
-  summary: FellowSummary,
-  sessions: SummarySession[],
-  window: RecentWindow,
-): number[] {
+function recentSettled(sessions: SummarySession[], window: RecentWindow): number[] {
   return sessions
     .map((session, index) => ({ session, index }))
     .filter(({ session }) => !session.unsettled && inRecentWindow(session.day, window))
-    .filter(({ session }) => session.day >= summary.fellow.enrolledFrom)
     .map(({ index }) => index);
 }
 
 /**
  * One fellow's recent mornings, as the drift rule reads them.
  *
- * `missedOf` and `lateOf` are the same number: the settled sessions in the window the fellow was
- * enrolled for. Both are kept so each count is printed beside its own denominator.
+ * `missedOf` and `lateOf` are the same number: the settled sessions in the window that were not
+ * excused. Both are kept so each count is printed beside its own denominator.
  */
 export type RecentAttendance = {
-  /** Of the settled sessions in the window they were enrolled for: */
+  /** Of the settled sessions in the window that were not excused: */
   missed: number;
   missedOf: number;
   late: number;
   lateOf: number;
   /**
-   * How many of `missed` were excused. An excused morning is still a missed one, which is the
-   * rule `summarize` states; this count is printed beside the figure so a reader can see how much
-   * of a fellow's absence had a reason given for it.
+   * The settled sessions in the window that were excused, which are in neither denominator above;
+   * see the rules `summarize` states.
    */
   excused: number;
 };
@@ -208,17 +204,18 @@ export function recentAttendance(
   sessions: SummarySession[],
   window: RecentWindow,
 ): RecentAttendance {
-  const inWindow = recentSettled(summary, sessions, window);
+  const settled = recentSettled(sessions, window);
+  const counted = settled.filter((index) => summary.cells[index] !== "EXCUSED");
 
   return {
-    missed: inWindow.filter((index) => {
+    missed: counted.filter((index) => {
       const status = summary.cells[index];
       return status === null || !countsAsAttended(status);
     }).length,
-    missedOf: inWindow.length,
-    late: inWindow.filter((index) => summary.cells[index] === "LATE").length,
-    lateOf: inWindow.length,
-    excused: inWindow.filter((index) => summary.cells[index] === "EXCUSED").length,
+    missedOf: counted.length,
+    late: counted.filter((index) => summary.cells[index] === "LATE").length,
+    lateOf: counted.length,
+    excused: settled.length - counted.length,
   };
 }
 
@@ -296,9 +293,9 @@ export const ATTENDANCE_DRIFT_REASON_LABEL: Record<AttendanceDriftReason, string
  * beneath it cannot disagree. A second pass over the records would be a second definition of what
  * a missing row means, and that is the one thing the two would come to differ about.
  *
- * The three rules `summarize` applies apply here unchanged: late counts as attendance and excused
- * does not, a fellow counts only from the day they enrolled, and test students are in no figure.
- * A day with nothing settled has no rate, and neither does a day nobody was enrolled for.
+ * The rules `summarize` applies apply here unchanged: late counts as attendance, a fellow excused
+ * for the day is in neither count, and test students are in no figure. A day with nothing settled
+ * has no rate, and neither does a day on which every fellow was excused.
  */
 export function dailyRates(
   sessions: SummarySession[],
@@ -311,20 +308,20 @@ export function dailyRates(
     // these for a fellow with no record, so a figure here would be dividing by a moving number.
     if (session.unsettled) return null;
 
-    let enrolled = 0;
+    let expected = 0;
     let attended = 0;
 
     for (const summary of counted) {
-      if (session.day < summary.fellow.enrolledFrom) continue;
-      enrolled += 1;
+      const status = summary.cells[index];
+      if (status === "EXCUSED") continue;
+      expected += 1;
 
       // A null cell on a settled day is a fellow nobody recorded, which is a fellow who missed it
       // — the same reading `summarize` gives it through `unrecorded`.
-      const status = summary.cells[index];
       if (status !== null && countsAsAttended(status)) attended += 1;
     }
 
-    return enrolled === 0 ? null : attended / enrolled;
+    return expected === 0 ? null : attended / expected;
   });
 }
 
@@ -370,14 +367,13 @@ export type TermRate = {
  * against; this is that one.
  *
  * **Attended over eligible, summed over the roster, rather than a mean of the fellows' rates.** A
- * mean of rates would weigh a fellow who joined last week, with four eligible mornings, the same as
- * one with sixty, so a single absence in their four would move the roster's figure as much as
- * fifteen absences in the sixty. Summing first is the same arithmetic `dailyRates` does for one
- * morning turned on its side, so the figure sits beside the daily ones under one definition.
+ * mean of rates would weigh a fellow with four eligible mornings, because the rest were excused,
+ * the same as one with sixty, so a single absence in their four would move the roster's figure as
+ * much as fifteen absences in the sixty. Summing first is the same arithmetic `dailyRates` does for
+ * one morning turned on its side, so the figure sits beside the daily ones under one definition.
  *
- * The three rules `summarize` applies apply here unchanged: late counts as attendance and excused
- * does not, a fellow counts only for the sessions they were eligible for, and test students are in
- * no figure. Null before anything is settled.
+ * The rules `summarize` applies apply here unchanged: late counts as attendance, an excused session
+ * is in no count, and test students are in no figure. Null before anything is settled.
  */
 export function termRate(summaries: FellowSummary[]): TermRate {
   let eligible = 0;
@@ -413,10 +409,10 @@ export type TermAverages = {
 /**
  * The figure at the head of each of the other five summary columns: what the column averages to.
  *
- * **The counts are a mean per fellow**, over the fellows who have at least one eligible session.
- * A fellow who joined yesterday has zero of everything and no rate, and counting them would pull
- * every mean toward zero for a reason that has nothing to do with attendance. Test students are in
- * no figure, as everywhere.
+ * **The counts are a mean per fellow**, over the fellows with at least one settled session, counted
+ * or excused. A fellow with nothing settled yet has zero of everything and no rate, and counting
+ * them would pull every mean toward zero for a reason that has nothing to do with attendance. Test
+ * students are in no figure, as everywhere.
  *
  * **The arrival is the plain mean of the times the column prints.** A mean weighted by how many
  * check-ins stand behind each fellow's average would be a more exact figure for "when the roster
@@ -439,7 +435,7 @@ export function termAverages(
   for (const summary of summaries) {
     if (summary.fellow.testStudentNumber !== null) continue;
 
-    if (summary.eligible > 0) {
+    if (summary.eligible + summary.excused > 0) {
       fellows += 1;
       present += summary.present;
       late += summary.late;

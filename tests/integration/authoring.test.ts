@@ -39,6 +39,7 @@
  */
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { db } from "@/lib/prisma";
+import { createRubric, createRuleSet } from "@/lib/rubrics/versions";
 import { createCallerFactory } from "@/trpc/init";
 import { appRouter } from "@/trpc/routers/_app";
 
@@ -185,8 +186,11 @@ type Authoring = {
  * Built per group rather than once for the file, because each group holds its own transaction and a
  * row written in one is invisible to the next.
  */
-async function makeAuthoring(tx: Tx, options: { published?: boolean } = {}): Promise<Authoring> {
-  const world = await makeWorld(tx, { students: 1 });
+async function makeAuthoring(
+  tx: Tx,
+  options: { published?: boolean; students?: number } = {},
+): Promise<Authoring> {
+  const world = await makeWorld(tx, { students: options.students ?? 1 });
   const title = `${MARKER} reference`;
 
   const assignment = await tx.assignment.create({
@@ -239,8 +243,6 @@ describe("validating a draft", () => {
   let fixture: Authoring;
   /** A module of a second course of the same program, which no draft in this course may name. */
   let elsewhereModule: { id: string };
-  /** The rubric a short response is graded against, which a coding section may not be given. */
-  let shortResponseRubric: { id: string };
 
   const asInstructor = () => createCaller(tx(), fixture.world.instructorId);
   const validate = (draft: unknown, assignmentId?: string) =>
@@ -258,18 +260,6 @@ describe("validating a draft", () => {
       courseId: otherCourse.id,
       name: `${MARKER} elsewhere`,
     });
-
-    /*
-      Looked up before it is created, because `Rubric.name` is unique across the whole database:
-      the disposable local database holds none, and the development Supabase project holds all
-      four.
-    */
-    shortResponseRubric =
-      (await tx().rubric.findUnique({ where: { name: "SHORT_RESPONSE" }, select: { id: true } })) ??
-      (await tx().rubric.create({
-        data: { name: "SHORT_RESPONSE", scaleType: "SHORT_RESPONSE", maxScore: 4 },
-        select: { id: true },
-      }));
   });
 
   it("the reference assignment validates as a draft", async () => {
@@ -353,10 +343,27 @@ describe("validating a draft", () => {
     expect(pastedUrls.canSave).toBe(true);
   });
 
-  // The rubric pairing, which nothing else would catch: a plausible report against criteria that do
-  // not apply to the work.
-  it("a coding section graded against the short response rubric is refused", async () => {
-    const mismatched = await validate(
+  /*
+    A repository section names whichever rubric the instructor chose, whatever its type. The rubric
+    here is written for short responses and the section is an algorithm exercise, and the only
+    rubric findings are the ones every section gets: it exists, it has text, it has rules.
+  */
+  it("a coding section may be graded against any rubric", async () => {
+    const { ruleSetId } = await createRuleSet(tx(), {
+      name: `${MARKER} rules`,
+      markdown: "Be kind.",
+      createdById: null,
+    });
+    const { rubricId } = await createRubric(tx(), {
+      name: `${MARKER} short response rubric`,
+      rubricMarkdown: "Technical, 3 points.",
+      guidanceMarkdown: "Sum the rows.",
+      sampleReportMarkdown: null,
+      ruleSetId,
+      createdById: null,
+    });
+
+    const anyRubric = await validate(
       {
         ...fixture.draft,
         sections: [
@@ -366,7 +373,31 @@ describe("validating a draft", () => {
             label: "Coding",
             type: "coding_algorithm",
             pointValue: 30,
-            rubricId: shortResponseRubric.id,
+            rubricId,
+          },
+        ],
+      },
+      fixture.assignmentId,
+    );
+
+    expect(anyRubric.findings.filter((finding) => finding.path === "sections.0.rubricId")).toEqual(
+      [],
+    );
+  });
+
+  // A new section starts with no rubric, and the field says what to do rather than "Invalid UUID".
+  it("a section with no rubric chosen asks for one", async () => {
+    const noRubric = await validate(
+      {
+        ...fixture.draft,
+        sections: [
+          {
+            grading: "ai",
+            key: "code",
+            label: "Coding",
+            type: "coding_algorithm",
+            pointValue: 30,
+            rubricId: "",
           },
         ],
       },
@@ -374,10 +405,81 @@ describe("validating a draft", () => {
     );
 
     expect(
-      mismatched.findings.some(
-        (finding) => finding.path.endsWith("rubricId") && finding.severity === "error",
-      ),
-    ).toBe(true);
+      noRubric.findings.filter((finding) => finding.path === "sections.0.rubricId"),
+    ).toMatchObject([{ severity: "error", message: "Choose a rubric." }]);
+  });
+
+  /*
+    The Tutor reads a Drive template with no credential, so a template shared only within the
+    school would leave it with nothing to go on. The check runs only when the link is new to the
+    assignment, so an assignment saved before the check existed can still be edited and copied.
+    Google's answer is stood in for, because the case is what this application does with a
+    sign-in page, not whether Google sends one.
+  */
+  it("a Drive template not shared by link is refused only when its link is new", async () => {
+    const savedUrl = "https://docs.google.com/document/d/1AbC_dEF-123/view";
+    const otherUrl = "https://docs.google.com/document/d/9ZyX_wVU-987/view";
+    const driveDraft = (templateDriveUrl: string) => ({
+      kind: "GOOGLE_DRIVE",
+      title: `${MARKER} worksheet`,
+      courseUnitId: fixture.world.unitId,
+      dueAt: null,
+      templateDriveUrl,
+      submissionInstructions: null,
+      sections: [{ grading: "manual", label: "Worksheet", pointValue: 10 }],
+    });
+    const templateFindings = (result: Awaited<ReturnType<typeof validate>>) =>
+      result.findings.filter((finding) => finding.path === "templateDriveUrl");
+
+    // Written directly, as an assignment saved before the check existed would have been.
+    const saved = await tx().assignment.create({
+      data: {
+        courseId: fixture.world.courseId,
+        courseUnitId: fixture.world.unitId,
+        title: `${MARKER} worksheet`,
+        kind: "GOOGLE_DRIVE",
+        pointValue: 10,
+        templateDriveUrl: savedUrl,
+        sections: [{ grading: "manual", label: "Worksheet", pointValue: 10 }],
+      },
+      select: { id: true },
+    });
+
+    const realFetch = global.fetch;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      url: "https://accounts.google.com/ServiceLogin",
+      headers: new Headers({ "content-type": "text/html" }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    })) as unknown as typeof fetch;
+    try {
+      const created = await validate(driveDraft(savedUrl));
+      const keptLink = await validate(driveDraft(savedUrl), saved.id);
+      const changedLink = await validate(driveDraft(otherUrl), saved.id);
+      const copied = await createCaller(tx(), fixture.world.instructorId).assignments.duplicate({
+        assignmentId: saved.id,
+        targetCourseId: fixture.world.courseId,
+      });
+
+      expect({
+        created: { canSave: created.canSave, findings: templateFindings(created) },
+        keptLink: templateFindings(keptLink),
+        changedLink: templateFindings(changedLink),
+        copiedTemplate: copied.assignment.templateDriveUrl,
+      }).toMatchObject({
+        created: {
+          canSave: false,
+          findings: [
+            { severity: "error", message: expect.stringContaining("Anyone with the link") },
+          ],
+        },
+        keptLink: [],
+        changedLink: [{ severity: "error" }],
+        copiedTemplate: savedUrl,
+      });
+    } finally {
+      global.fetch = realFetch;
+    }
   });
 });
 
@@ -667,6 +769,153 @@ describe("editing one", () => {
     );
 
     expect(code).toBe("PRECONDITION_FAILED");
+  });
+});
+
+/*
+  Changing the completion threshold once work is graded.
+
+  Approval stores Complete or Incomplete on each submission, and everything downstream reads that
+  stored value, so a new threshold has to re-mark the graded work or the gradebook would follow the
+  old one. Three fellows out of 20 points: 14 (70%) starts Incomplete, 15 (75%) sits exactly on the
+  starting threshold and is Complete, and 16 (80%) is Complete.
+
+  The checks run in order against the same rows, so each one states the threshold it starts from.
+*/
+describe("changing the completion threshold", () => {
+  const tx = withRollback();
+
+  let fixture: Authoring;
+
+  const asInstructor = () => createCaller(tx(), fixture.world.instructorId);
+  const saveThreshold = (completionThreshold: number) =>
+    asInstructor().assignments.update({
+      assignmentId: fixture.assignmentId,
+      draft: { ...fixture.draft, completionThreshold },
+    });
+  const verdicts = async () => {
+    const rows = await tx().submission.findMany({
+      where: { assignmentId: fixture.assignmentId },
+      select: { finalScore: true, isComplete: true },
+    });
+    return Object.fromEntries(rows.map((row) => [row.finalScore, row.isComplete]));
+  };
+  /*
+    The re-mark events this group's saves wrote, narrowed to the ones a given save wrote by the
+    threshold in their detail. Not by time: every write here shares one transaction, so
+    `occurredAt` is the same on all of them.
+  */
+  const remarkEvents = async (completionThreshold?: number) => {
+    const events = await tx().auditEvent.findMany({
+      where: { action: "COMPLETION_REMARKED", courseId: fixture.world.courseId },
+      select: { actorId: true, subjectId: true, detail: true },
+    });
+    return events.filter(
+      (event) =>
+        completionThreshold === undefined ||
+        (event.detail as { completionThreshold?: number }).completionThreshold ===
+          completionThreshold,
+    );
+  };
+
+  beforeAll(async () => {
+    fixture = await makeAuthoring(tx(), { students: 3 });
+
+    const scores = [
+      { score: 14, isComplete: false },
+      { score: 15, isComplete: true },
+      { score: 16, isComplete: true },
+    ];
+    for (const [index, { score, isComplete }] of scores.entries()) {
+      await makeSubmission(tx(), {
+        assignmentId: fixture.assignmentId,
+        studentId: fixture.world.students[index].studentId,
+        graded: { score, possible: 20, isComplete },
+      });
+    }
+  });
+
+  it("lowering it from 75 to 70 percent marks 14 of 20 Complete and leaves the others", async () => {
+    const result = await saveThreshold(0.7);
+
+    expect({ remarked: result.remarked, verdicts: await verdicts() }).toEqual({
+      remarked: 1,
+      verdicts: { 14: true, 15: true, 16: true },
+    });
+  });
+
+  it("...and records one event about that fellow, naming both thresholds and who changed it", async () => {
+    expect(await remarkEvents(0.7)).toEqual([
+      {
+        actorId: fixture.world.instructorId,
+        subjectId: fixture.world.students[0].studentId,
+        detail: expect.objectContaining({
+          scoreEarned: 14,
+          scorePossible: 20,
+          isComplete: true,
+          completionThreshold: 0.7,
+          previousCompletionThreshold: 0.75,
+        }),
+      },
+    ]);
+  });
+
+  // 16 of 20 is exactly 80 percent, and the comparison approval uses counts the boundary as met.
+  it("raising it from 70 to 80 percent marks 14 and 15 Incomplete and keeps 16 Complete", async () => {
+    const result = await saveThreshold(0.8);
+
+    expect({ remarked: result.remarked, verdicts: await verdicts() }).toEqual({
+      remarked: 2,
+      verdicts: { 14: false, 15: false, 16: true },
+    });
+  });
+
+  it("...and records one event for each of those two fellows", async () => {
+    const events = await remarkEvents(0.8);
+
+    expect({
+      subjects: events.map((event) => event.subjectId).sort(),
+      verdicts: events.map((event) => (event.detail as { isComplete: boolean }).isComplete),
+    }).toEqual({
+      subjects: [fixture.world.students[0].studentId, fixture.world.students[1].studentId].sort(),
+      verdicts: [false, false],
+    });
+  });
+
+  it("saving it unchanged at 80 percent re-marks nothing and writes no submission or event", async () => {
+    const before = await tx().submission.findMany({
+      where: { assignmentId: fixture.assignmentId },
+      select: { id: true, updatedAt: true },
+      orderBy: { id: "asc" },
+    });
+
+    const result = await saveThreshold(0.8);
+
+    const after = await tx().submission.findMany({
+      where: { assignmentId: fixture.assignmentId },
+      select: { id: true, updatedAt: true },
+      orderBy: { id: "asc" },
+    });
+    expect({ remarked: result.remarked, after, events: (await remarkEvents()).length }).toEqual({
+      remarked: 0,
+      after: before,
+      events: 3,
+    });
+  });
+
+  it("a threshold below 1 or above 100 percent is refused with a finding on the field", async () => {
+    const findingsFor = async (completionThreshold: number) => {
+      const valid = await asInstructor().assignments.validateDraft({
+        courseId: fixture.world.courseId,
+        assignmentId: fixture.assignmentId,
+        draft: { ...fixture.draft, completionThreshold },
+      });
+      return valid.findings.filter(
+        (finding) => finding.path === "completionThreshold" && finding.severity === "error",
+      ).length;
+    };
+
+    expect([await findingsFor(0.005), await findingsFor(1.01)]).toEqual([1, 1]);
   });
 });
 

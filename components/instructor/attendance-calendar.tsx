@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { attendanceCodesHref, attendanceDayHref } from "@/lib/links";
+import { meetsOn, type Schedule } from "@/lib/attendance/schedule";
 import { formatSchoolClock, formatSchoolDay, type SchoolDay } from "@/lib/school-time";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -49,8 +50,14 @@ import { useTRPC } from "@/trpc/client";
  * Every day with a session is a link to that day's screen, which is where a status is corrected
  * and where a single day is removed. **A blank square today or later is an offer to make one**,
  * which is how a day removed by mistake comes back and how a make-up Saturday is added — the two
- * cases that otherwise meant finding the day's own screen by editing a URL. A blank square in the
- * past is inert: `prepare` refuses a day that has been and gone, because a code for it is useless.
+ * cases that otherwise meant finding the day's own screen by editing a URL.
+ *
+ * **A blank square in the past on a day the schedule meets is a link to that day's screen**, where
+ * Start records the day by hand. A program set up in the LMS after it began has no sessions for
+ * its first weeks, and this is how an instructor writes those weeks up one day at a time. The
+ * months reach back to the schedule's first day for the same reason. A past blank square on any
+ * other day stays inert. A holiday removed from a meeting weekday is still a link, because the
+ * schedule keeps no list of removed days; following it and pressing Start is a deliberate act.
  */
 
 type DayKind = "held" | "scheduled";
@@ -102,11 +109,20 @@ function kindOf(session: CalendarSession | undefined): DayKind | undefined {
 export function ProgramDaysCalendar({
   programId,
   today,
+  openOn,
+  schedule,
   blankDay,
 }: {
   programId: string;
   /** Passed in rather than read here, so the server and the browser agree on which square is today. */
   today: SchoolDay;
+  /** The day whose month the calendar opens on. Today when left out. */
+  openOn?: SchoolDay;
+  /**
+   * When the program meets, or null for a program with no schedule. Its first day is the earliest
+   * month shown, and its meeting days are the past blank squares that link to their day's screen.
+   */
+  schedule: Schedule | null;
   /**
    * What a day with no session offers: the act of making one, or null for nothing. Left out, every
    * blank square is a plain square; given, a day it answers null for is a plain square too, so a
@@ -122,10 +138,20 @@ export function ProgramDaysCalendar({
     [days.data],
   );
 
-  const sessionDays = React.useMemo(() => [...byDay.keys()], [byDay]);
+  /*
+    The schedule's first day is added to the session days because `MonthCalendar` opens its months
+    from the earliest day it is given. Without it, the first month reachable would be the first
+    session's, and the weeks before it could not be written up.
+  */
+  const calendarDays = React.useMemo(() => {
+    // Nothing until the sessions arrive. Drawn before then, every held day would be a blank square
+    // offering to record a day that already has a record.
+    if (days.data === undefined) return [];
+    return schedule === null ? [...byDay.keys()] : [...byDay.keys(), schedule.startsOn];
+  }, [days.data, byDay, schedule]);
 
   return (
-    <MonthCalendar days={sessionDays} today={today} legend={LEGEND}>
+    <MonthCalendar days={calendarDays} today={today} openOn={openOn} legend={LEGEND}>
       {(cell) => {
         const kind = kindOf(byDay.get(cell.day));
         const date = Number(cell.day.slice(8));
@@ -148,6 +174,17 @@ export function ProgramDaysCalendar({
             <Link
               href={attendanceDayHref(programId, cell.day)}
               title={`${formatSchoolDay(cell.day)} — ${KIND_LABEL[kind]}`}
+            >
+              {square}
+            </Link>
+          );
+        }
+
+        if (schedule !== null && cell.day < today && meetsOn(schedule, cell.day)) {
+          return (
+            <Link
+              href={attendanceDayHref(programId, cell.day)}
+              title={`${formatSchoolDay(cell.day)} — no session. Open it to record this day by hand.`}
             >
               {square}
             </Link>
@@ -177,11 +214,14 @@ export function AttendanceCalendar({
   programId,
   today,
   hasSchedule,
+  schedule,
   startsAt,
 }: {
   programId: string;
   /** Passed in rather than read here, so the server and the browser agree on which square is today. */
   today: SchoolDay;
+  /** When the program meets, or null; see `ProgramDaysCalendar`. */
+  schedule: Schedule | null;
   /*
     Whether this program's days make themselves. Without a schedule there is no start time to give
     a day ahead, so `prepare` refuses one — and a square that opened a dialog whose only button was
@@ -235,12 +275,14 @@ export function AttendanceCalendar({
       {/*
         A blank day today or later can be made. A day in the past cannot: `prepare` refuses it,
         because a code for a morning that has been and gone is useless, and writing such a day up
-        by hand is the day screen's job. Without a schedule only today can be made, which is the
-        same rule the server applies — a day ahead would have no start time to be given.
+        by hand is the day screen's job, which the calendar links a past meeting day to. Without a
+        schedule only today can be made, which is the same rule the server applies — a day ahead
+        would have no start time to be given.
       */}
       <ProgramDaysCalendar
         programId={programId}
         today={today}
+        schedule={schedule}
         blankDay={(day) =>
           day === today || (day > today && hasSchedule) ? () => setAdding(day) : null
         }

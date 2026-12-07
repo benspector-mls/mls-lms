@@ -9,6 +9,7 @@ const TAB_LABEL: Record<RecordTab, string> = {
   skills: "Skills",
   coaching: "Coaching",
   trends: "Trends",
+  tutor: "Tutor",
 };
 
 /**

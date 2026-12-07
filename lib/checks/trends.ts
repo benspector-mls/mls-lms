@@ -57,14 +57,16 @@ export type RecentChecks = {
 
 /**
  * The reading, from every check in one course with the fellow's attempts at each. The caller passes
- * every check; the window is taken here, so the rule lives in one place.
+ * every check; the window is taken here, so the rule lives in one place. `checksOf` is the rule's
+ * number unless a caller has chosen its checks by date instead, as the Performance tab does.
  */
 export function recentChecks(
   checks: readonly { createdAt: Date; attempts: readonly TrendAttempt[] }[],
+  checksOf: number = CHECK_TREND_RULE.checksOf,
 ): RecentChecks {
   const window = [...checks]
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    .slice(0, CHECK_TREND_RULE.checksOf);
+    .slice(0, checksOf);
 
   const reading: RecentChecks = {
     checks: window.length,

@@ -26,9 +26,9 @@ type Comment = Goal["comments"][number];
  *
  * **One component for both sides, and both sides write.** The fellow sees it inside an opened
  * goal on their Goals page; an instructor sees it inside the same goal on the record's Coaching
- * tab and on the session form. Both call the same two procedures, `postGoalComment` and
- * `withdrawGoalComment`, which decide for themselves which side the caller is on; `side` here
- * changes only the words around the thread, never what it may do.
+ * tab and on the session form. Both call the same three procedures, `postGoalComment`,
+ * `editGoalComment` and `withdrawGoalComment`, which decide for themselves which side the caller
+ * is on; `side` here changes only the words around the thread, never what it may do.
  *
  * **"New" is the fellow's alone.** Each goal carries the fellow's receipt (`commentsReadAt`), and
  * an instructor comment newer than it is marked. Opening the goal is reading it: this component
@@ -116,7 +116,10 @@ export function GoalComments({
   );
 }
 
-/** One message as it reads: who, when, the words — or that they were withdrawn. */
+/**
+ * One message as it reads: who, when, the words — or that they were withdrawn. The author can
+ * edit the words in place, which marks the message "Edited" for both sides.
+ */
 function CommentItem({
   comment,
   programId,
@@ -134,6 +137,24 @@ function CommentItem({
       settled({ onSuccess: () => toast.success("Comment withdrawn.") }),
     ),
   );
+  // The words being edited, or null when the comment is not being edited.
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const edit = useMutation(
+    trpc.coaching.editGoalComment.mutationOptions(
+      settled({
+        onSuccess: () => {
+          toast.success("Comment saved.");
+          setDraft(null);
+        },
+        onError: shownInPlace,
+      }),
+    ),
+  );
+  const saveEdit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (draft === null || draft.trim() === "" || edit.isPending) return;
+    edit.mutate({ programId, commentId: comment.id, body: draft });
+  };
 
   const who = comment.mine
     ? "You"
@@ -152,28 +173,71 @@ function CommentItem({
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium">{who}</span>
-        <span className="text-xs text-muted-foreground">{formatDateTime(comment.createdAt)}</span>
+        <span className="text-xs text-muted-foreground">
+          {formatDateTime(comment.createdAt)}
+          {comment.editedAt && !comment.withdrawn && " · Edited"}
+        </span>
         {isNew && (
           <Badge variant="outline" className="font-normal text-emerald-700 dark:text-emerald-300">
             New
           </Badge>
         )}
-        {comment.mine && !comment.withdrawn && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={withdraw.isPending}
-            onClick={() => withdraw.mutate({ programId, commentId: comment.id })}
-            className="ml-auto text-destructive hover:text-destructive"
-          >
-            Withdraw
-          </Button>
+        {comment.mine && !comment.withdrawn && draft === null && (
+          <div className="ml-auto flex items-center gap-1">
+            <Button type="button" variant="ghost" size="xs" onClick={() => setDraft(comment.body)}>
+              Edit
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={withdraw.isPending}
+              onClick={() => withdraw.mutate({ programId, commentId: comment.id })}
+              className="text-destructive hover:text-destructive"
+            >
+              Withdraw
+            </Button>
+          </div>
         )}
       </div>
 
       {comment.withdrawn ? (
         <p className="text-sm text-muted-foreground">Withdrawn.</p>
+      ) : draft !== null ? (
+        <form onSubmit={saveEdit} className="flex flex-col gap-2">
+          <MarkdownEditor
+            autoFocus
+            value={draft}
+            onChange={setDraft}
+            ariaLabel="Edit your comment"
+            rows={3}
+            maxLength={GOAL_COMMENT_MAX_LENGTH}
+          />
+
+          {edit.error && (
+            <p className="text-sm text-destructive" role="alert">
+              {edit.error.message}
+            </p>
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={edit.isPending}
+              onClick={() => {
+                edit.reset();
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={draft.trim() === "" || edit.isPending}>
+              {edit.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </form>
       ) : (
         <Markdown content={comment.body} />
       )}

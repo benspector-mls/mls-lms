@@ -42,7 +42,7 @@ describe("composeRound", () => {
     });
     expect(text).toBe(
       [
-        "# Coding Fluency Score Report: 4/6 = 67%",
+        "# Coding Exercises Score Report: 4/6 = 67%",
         "",
         "Solid work.",
         "",
@@ -76,7 +76,7 @@ describe("composeRound", () => {
     });
     expect(text).toBe(
       [
-        "# Coding Fluency Score Report: 5/9 = 56%",
+        "# Coding Exercises Score Report: 5/9 = 56%",
         "",
         "## From Scratch: 5/6",
         "",
@@ -116,7 +116,7 @@ describe("composeRound", () => {
     });
     expect(text).toBe(
       [
-        "# Frontend Coding Report: 1.5/2 = 75%",
+        "# Web Pages and App Code Score Report: 1.5/2 = 75%",
         "",
         "## Section 1: Setup: 1.5/2",
         "",
@@ -147,7 +147,7 @@ describe("composeRound", () => {
       summaryMarkdown: "",
       sections: [section({ scoreEarned: null })],
     });
-    expect(text).toMatch(/^# Coding Fluency Score Report: \?\/3\n/);
+    expect(text).toMatch(/^# Coding Exercises Score Report: \?\/3\n/);
     expect(text).toContain("## Question 1: calculate_area: ?/3");
   });
 });

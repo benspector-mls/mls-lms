@@ -38,7 +38,7 @@ import { preprocessRepoRef } from "./repo-ref";
 export { AssignmentKind, HandInMethod };
 
 /**
- * The section types, and the rubric each is graded against, both from `lib/section-types.ts`.
+ * The section types, from `lib/section-types.ts`.
  *
  * Re-exported rather than moved-and-forgotten: this module is where the section *schema* lives,
  * so a reader validating a section here should not have to know that the vocabulary it draws on
@@ -353,7 +353,7 @@ const aiSectionSchema = z
     grading: z.literal("ai"),
     ...sectionCore,
     type: z.enum(SECTION_TYPES),
-    rubricId: z.string().uuid(),
+    rubricId: z.string().uuid("Choose a rubric."),
     reportTemplate: z.string().min(1).optional(),
     /** Absent means no deterministic evidence constrains this section. */
     evidence: z.literal("tests").optional(),
@@ -384,6 +384,23 @@ const manualSectionSchema = z
   .object({
     grading: z.literal("manual"),
     ...sectionCore,
+  })
+  .strict();
+
+/**
+ * A section of an assignment with no repository that the pipeline grades.
+ *
+ * **Any rubric, and no evidence.** A document's type says nothing about the work — a resume, a
+ * reflection and a deck are all "document" — so the rubric is the whole description. There
+ * is no test suite, no changed-file list and no pattern to match, so none of those fields exist
+ * on it. The fellow's work is read whole, from the links and files they handed in.
+ */
+const documentSectionSchema = z
+  .object({
+    grading: z.literal("ai"),
+    ...sectionCore,
+    type: z.literal("document"),
+    rubricId: z.string().uuid("Choose a rubric."),
   })
   .strict();
 
@@ -481,13 +498,21 @@ const sectionsSchema = z
     });
   });
 
-export type AssignmentSectionSpec = z.infer<typeof sectionSchema>;
-export type AiSectionSpec = z.infer<typeof aiSectionSchema>;
+export type AssignmentSectionSpec =
+  z.infer<typeof sectionSchema> | z.infer<typeof documentSectionSchema>;
+export type RepoAiSectionSpec = z.infer<typeof aiSectionSchema>;
+export type DocumentSectionSpec = z.infer<typeof documentSectionSchema>;
+export type AiSectionSpec = RepoAiSectionSpec | DocumentSectionSpec;
 export type ManualSectionSpec = z.infer<typeof manualSectionSchema>;
 
 /** True when the pipeline can produce a report for this section. */
 export function isAiGraded(section: AssignmentSectionSpec): section is AiSectionSpec {
   return section.grading === "ai";
+}
+
+/** True for the one AI section a non-repository assignment may carry. */
+export function isDocumentSection(section: { type?: unknown }): boolean {
+  return section.type === "document";
 }
 
 /**
@@ -579,7 +604,10 @@ export function declaredUnits(sections: unknown): DeclaredUnit[] {
         ? entry.label
         : isSectionType(type)
           ? SECTION_TYPE_REGISTRY[type].label
-          : key;
+          : // The one section of an assignment with no repository, saved before it had a label.
+            type === "document"
+            ? "Total Score"
+            : key;
     return [
       {
         key,
@@ -656,16 +684,16 @@ export function inDeclaredOrder<T extends { sectionType: string; sectionKey?: st
  * Whether a section's score is checked against the test suite.
  *
  * Derived, never asked. The rule has no cases an instructor could usefully disagree with: a
- * short response has nothing to execute, and every other section type is checked against the
- * suite whenever the assignment has one. Asking produced a checkbox whose only two settings
- * were "correct" and "silently graded without the evidence it should have had".
+ * short response and a project document have nothing to execute, and every other section type
+ * is checked against the suite whenever the assignment has one. Asking produced a checkbox whose
+ * only two settings were "correct" and "silently graded without the evidence it should have had".
  *
  * `sections[].evidence` is still stored, because grading reads it and the flag it produces —
  * `TEST_EVIDENCE` against `NO_TESTS_EXPECTED` — is the difference between "checked" and
  * "nothing to check", which an instructor reading a report needs to see.
  */
 export function derivesTestEvidence(sectionType: SectionType, runnerPreset: string): boolean {
-  if (sectionType === "short_response") return false;
+  if (sectionType === "short_response" || sectionType === "project_documents") return false;
   // A companion has no call of its own, so there is nothing for test results to constrain.
   if (isCompanion(sectionType)) return false;
   return runnerPreset !== "none";
@@ -782,7 +810,17 @@ const shared = {
    */
   courseUnitId: z.string().uuid(),
   dueAt: z.date().nullable().default(null),
-  completionThreshold: z.number().gt(0).lte(1).default(0.75),
+  /**
+   * The share of the points that counts as complete, stored as a fraction.
+   *
+   * The messages speak in percent because the form does: an instructor types 75, never 0.75, so
+   * Zod's own "Number must be greater than 0" would describe a value they never saw.
+   */
+  completionThreshold: z
+    .number({ error: "must be between 1 and 100 percent" })
+    .gte(0.01, "must be between 1 and 100 percent")
+    .lte(1, "must be between 1 and 100 percent")
+    .default(0.75),
   sections: sectionsSchema,
   /**
    * How to turn this in, in markdown. Optional on every kind: each kind's own screen states
@@ -833,20 +871,85 @@ const noRepository = {
   runnerPreset: z.literal("none").default("none"),
   runnerConfig: z.null().default(null),
   /**
-   * Every section of a kind with no repository is graded by hand, and the shape refuses any
-   * other. The pipeline's inputs are a pull request's changed files, the tests the template
-   * holds, and the paths `classifySections` matches — a document has none of them, so an AI
-   * section here would validate, save, sit in the queue as a report waiting to be generated,
-   * and fail on the missing pull request at the moment an instructor asked for it. Refusing it
-   * at authoring time is the difference between an assignment that cannot be built wrong and
-   * one that breaks the first time it is used.
-   *
-   * Reading a document's contents and grading it is a real future feature. It needs Drive
-   * access and instructor-authored rubrics, and this line is what changes when it exists.
+   * Sections graded by hand, or sections the model grades, as many of either as the instructor
+   * likes. The model reads the hand-in whole in one call and fills every declared section by
+   * key. The mixing rule and the unique keys are the ones `sectionsSchema` states, for the same
+   * reasons.
    */
   sections: z
-    .array(manualSectionSchema)
-    .min(1, "an assignment needs at least one gradable section"),
+    .array(z.discriminatedUnion("grading", [documentSectionSchema, manualSectionSchema]))
+    .min(1, "an assignment needs at least one gradable section")
+    .superRefine((sections, ctx) => {
+      const ai = sections.filter((section) => section.grading === "ai");
+      if (ai.length > 0 && ai.length < sections.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: [],
+          message:
+            "Every section of an assignment has to be graded the same way. This one mixes " +
+            "a section the model grades with sections graded by hand — split it into two " +
+            "assignments instead.",
+        });
+      }
+      const seen = new Set<string>();
+      sections.forEach((section, index) => {
+        if (seen.has(section.key)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "key"],
+            message: `Two sections share the key "${section.key}".`,
+          });
+        }
+        seen.add(section.key);
+      });
+      /*
+        One call grades every section against one rubric, so the sections have to name the same
+        one.
+      */
+      if (new Set(ai.map((section) => section.rubricId)).size > 1) {
+        ctx.addIssue({
+          code: "custom",
+          path: [],
+          message:
+            "An assignment with no repository is graded against one rubric, so every section " +
+            "has to name the same one.",
+        });
+      }
+    }),
+};
+
+/**
+ * A Google Doc link, for the two reference documents a non-repository assignment may name.
+ *
+ * Only the host and the editor are checked here; whether the document can be read — publicly
+ * for an exemplar, as the service account for an answer key — is checked by reading it, in
+ * `validateAssignmentDraft`, because that is the question and a pattern cannot answer it.
+ */
+const googleDocUrl = z
+  .string()
+  .trim()
+  .regex(
+    /^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+(\/.*)?$/,
+    "must be the link of a Google Doc, e.g. https://docs.google.com/document/d/<id>/edit",
+  );
+
+/**
+ * What a non-repository assignment may hand the model as a reference, both optional.
+ *
+ * An **exemplar** is public and shows the standard expected; an **answer key** is private and
+ * read as the service account. Optional, because most non-technical work asks for the fellow's
+ * own thinking and has no one right answer — and because the prompt already grades against the
+ * rubric alone, at lower confidence, when nothing is given.
+ */
+const referenceDocs = {
+  exemplarDocUrl: googleDocUrl.nullable().default(null),
+  answerKeyDocUrl: googleDocUrl.nullable().default(null),
+};
+
+/** The same two, spelled out as null on the kinds that keep their references elsewhere. */
+const noReferenceDocs = {
+  exemplarDocUrl: z.null().default(null),
+  answerKeyDocUrl: z.null().default(null),
 };
 
 /**
@@ -926,6 +1029,33 @@ export function copyUrlFromTemplate(templateDriveUrl: string): string {
   return templateDriveUrl.replace(/\/(view|edit|preview)(\?[^#]*)?(#.*)?$/, "/copy");
 }
 
+/**
+ * A reference document on an assignment graded entirely by hand is one nothing reads, and an
+ * instructor who pasted one believed otherwise. Refused on the field, so the belief is corrected
+ * where it was typed.
+ */
+function refuseReferencesNobodyReads(
+  spec: {
+    sections: { grading: "ai" | "manual" }[];
+    exemplarDocUrl: string | null;
+    answerKeyDocUrl: string | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (spec.sections.some((section) => section.grading === "ai")) return;
+  for (const field of ["exemplarDocUrl", "answerKeyDocUrl"] as const) {
+    if (spec[field] !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message:
+          "This assignment is graded by hand, so nothing reads this document. Add a section the " +
+          "model grades, or leave it empty.",
+      });
+    }
+  }
+}
+
 export const assignmentSpecSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -989,6 +1119,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       runnerConfig: z.record(z.string(), z.unknown()).nullable().default(null),
       /** A repository assignment is distributed from a template, not from a document. */
       templateDriveUrl: z.null().default(null),
+      ...noReferenceDocs,
       ...noUpload,
       ...noHandInChoice,
       ...noTaskMarking,
@@ -1031,11 +1162,13 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
             "https://docs.google.com/document/d/<id>/view — that is what the copy prompt " +
             "is built from",
         ),
+      ...referenceDocs,
       ...noUpload,
       ...noHandInChoice,
       ...noTaskMarking,
     })
-    .strict(),
+    .strict()
+    .superRefine(refuseReferencesNobodyReads),
 
   /**
    * Work the student made wherever they liked, handed in as a link to it, as a file, or as
@@ -1069,6 +1202,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       ...shared,
       ...noRepository,
       ...noTaskMarking,
+      ...referenceDocs,
       templateDriveUrl: z.null().default(null),
       /**
        * How the student may hand it in, and at least one is required.
@@ -1104,6 +1238,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       instructor who ticks File, chooses PDF, then unticks File would otherwise leave a set of
       types behind that nothing reads and the next reader has to wonder about.
     */
+    .superRefine(refuseReferencesNobodyReads)
     .superRefine((spec, ctx) => {
       const takesFile = spec.handInMethods.includes(HandInMethod.FILE);
 
@@ -1153,6 +1288,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       kind: z.literal(AssignmentKind.TASK),
       ...shared,
       ...noRepository,
+      ...noReferenceDocs,
       templateDriveUrl: z.null().default(null),
       ...noUpload,
       ...noHandInChoice,

@@ -58,15 +58,14 @@ export function AttendanceFigures({
             <span className="font-semibold">
               {summary.present + summary.late} of {summary.eligible}
             </span>{" "}
-            mornings since they joined.{" "}
-            <span className="font-semibold">{formatPercent(summary.rate)}</span>
+            mornings. <span className="font-semibold">{formatPercent(summary.rate)}</span>
           </>
         )}
       </p>
       <p className="text-xs text-muted-foreground">
         Present {summary.present} · Late {summary.late} · Excused {summary.excused} · Absent{" "}
         {summary.absent + summary.unrecorded}
-        {summary.excused > 0 && ". An excused morning still counts as missed."}
+        {summary.excused > 0 && ". Excused mornings are not counted for or against them."}
       </p>
     </>
   );

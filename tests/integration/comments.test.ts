@@ -567,6 +567,111 @@ describe("withdrawing a comment", () => {
 });
 
 /*
+  ---- Editing -----------------------------------------------------------------
+*/
+describe("editing a comment", () => {
+  const tx = withRollback();
+
+  let world: World;
+  let assignmentId: string;
+  let aliceCommentId: string;
+  let instructorCommentId: string;
+
+  const asAlice = () => createCaller(tx(), world.students[0]!.studentId);
+  const asBob = () => createCaller(tx(), world.students[1]!.studentId);
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  beforeAll(async () => {
+    world = await makeWorld(tx(), { students: 2 });
+    assignmentId = await soloAssignment(tx(), world);
+
+    const posted = await asAlice().submissionComments.post({ assignmentId, body: "Is it due Fri?" });
+    aliceCommentId = posted.comments[0]!.id;
+  });
+
+  it("a fellow cannot edit somebody else's comment", async () => {
+    const code = await refusal(() =>
+      asBob().submissionComments.edit({ commentId: aliceCommentId, body: "changed" }),
+    );
+    expect(code).toBe("FORBIDDEN");
+  });
+
+  it("an edit needs words", async () => {
+    const code = await refusal(() =>
+      asAlice().submissionComments.edit({ commentId: aliceCommentId, body: "  " }),
+    );
+    expect(code).toBe("BAD_REQUEST");
+  });
+
+  it("the author's edit replaces the words in place and marks the comment edited", async () => {
+    const before = await tx().submissionComment.findUniqueOrThrow({
+      where: { id: aliceCommentId },
+      select: { createdAt: true },
+    });
+
+    const after = await asAlice().submissionComments.edit({
+      commentId: aliceCommentId,
+      body: "Is it due Friday?",
+    });
+
+    expect(after.comments).toHaveLength(1);
+    expect(after.comments[0]).toMatchObject({ id: aliceCommentId, body: "Is it due Friday?" });
+    expect(after.comments[0]!.editedAt).not.toBeNull();
+    expect(after.comments[0]!.createdAt).toEqual(before.createdAt);
+  });
+
+  it("a comment never edited carries no edit time", async () => {
+    const posted = await asInstructor().submissionComments.post({
+      assignmentId,
+      studentId: world.students[0]!.studentId,
+      body: "Yes, Friday.",
+    });
+    const reply = posted.comments.at(-1)!;
+    instructorCommentId = reply.id;
+    expect(reply.editedAt).toBeNull();
+  });
+
+  it("an edit does not make a read comment unread again", async () => {
+    const read = await asAlice().submissionComments.thread({ assignmentId });
+    await asAlice().submissionComments.markRead({
+      submissionId: read.submissionId!,
+      upTo: read.lastCommentId!,
+    });
+
+    await asInstructor().submissionComments.edit({
+      commentId: instructorCommentId,
+      body: "Yes, Friday at 5pm.",
+    });
+
+    const after = await asAlice().submissionComments.thread({ assignmentId });
+    expect(after.unreadCount).toBe(0);
+    expect(after.comments.at(-1)!.body).toBe("Yes, Friday at 5pm.");
+  });
+
+  it("an instructor taken off the program cannot edit what they wrote", async () => {
+    await tx().$executeRaw`SAVEPOINT instructor_removed`;
+    await tx().programInstructor.deleteMany({
+      where: { programId: world.programId, userId: world.instructorId },
+    });
+
+    const code = await refusal(() =>
+      asInstructor().submissionComments.edit({ commentId: instructorCommentId, body: "Changed." }),
+    );
+    await tx().$executeRaw`ROLLBACK TO SAVEPOINT instructor_removed`;
+
+    expect(code).toBe("NOT_FOUND");
+  });
+
+  it("a withdrawn comment cannot be edited", async () => {
+    await asAlice().submissionComments.remove({ commentId: aliceCommentId });
+    const code = await refusal(() =>
+      asAlice().submissionComments.edit({ commentId: aliceCommentId, body: "back again" }),
+    );
+    expect(code).toBe("BAD_REQUEST");
+  });
+});
+
+/*
   ---- Naming a round of feedback ----------------------------------------------
 */
 describe("naming a round of feedback", () => {

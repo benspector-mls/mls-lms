@@ -70,7 +70,7 @@ import { displayNameOf, personNameSelect, personSelect } from "../selects";
  *
  * **The comments under a goal are the one thing both sides write.** `postGoalComment` admits an
  * instructor of the program to any goal in it and a fellow to their own, and records which side
- * wrote; withdrawing is the author's alone. Nothing either side does there is audited, for the
+ * wrote; editing and withdrawing are the author's alone. Nothing either side does there is audited, for the
  * reason submission comments are not: the other side reads it the moment it exists.
  *
  * What the fellow reads — `myGoals` — is their own topics, goals and completed sessions'
@@ -141,6 +141,7 @@ const commentSelect = {
   authorRole: true,
   body: true,
   deletedAt: true,
+  editedAt: true,
   createdAt: true,
   author: { select: personNameSelect },
 } as const;
@@ -300,6 +301,7 @@ const goalSelect = {
   objectives: true,
   actionPlan: true,
   marker: true,
+  completedAt: true,
   commentsReadAt: true,
   createdAt: true,
   updatedAt: true,
@@ -311,6 +313,16 @@ const goalSelect = {
   updates: { orderBy: { createdAt: "desc" }, select: updateSelect },
   comments: { orderBy: { createdAt: "asc" }, select: commentSelect },
 } as const;
+
+/**
+ * The order one fellow's goals are listed in: the goals still being worked on first, then the
+ * completed ones, each newest first. `nulls: "first"` is what places a goal with no completion
+ * date ahead of every goal that has one.
+ */
+const GOALS_IN_READING_ORDER = [
+  { completedAt: { sort: "desc", nulls: "first" } },
+  { createdAt: "desc" },
+] as const satisfies Prisma.GoalOrderByWithRelationInput[];
 
 type SelectedGoal = Prisma.GoalGetPayload<{ select: typeof goalSelect }>;
 
@@ -343,12 +355,14 @@ function presentGoal(goal: SelectedGoal, viewerId: string) {
 async function assertOwnGoal(ctx: FellowCtx, enrollmentId: string, goalId: string) {
   const goal = await ctx.db.goal.findFirst({
     where: { id: goalId, enrollmentId },
-    select: { id: true },
+    select: { id: true, completedAt: true },
   });
 
   if (!goal) {
     throw new TRPCError({ code: "NOT_FOUND", message: "No such goal of yours." });
   }
+
+  return goal;
 }
 
 /** The same refusal for an update: to anybody but its owner, the id names nothing. */
@@ -496,7 +510,7 @@ export const coachingRouter = createTRPCRouter({
         }),
         ctx.db.goal.findMany({
           where: { enrollmentId: enrollment.id },
-          orderBy: { createdAt: "desc" },
+          orderBy: GOALS_IN_READING_ORDER,
           select: goalSelect,
         }),
         ctx.db.coachingTopic.findMany({
@@ -619,6 +633,7 @@ export const coachingRouter = createTRPCRouter({
             objectives: true,
             actionPlan: true,
             marker: true,
+            completedAt: true,
             createdAt: true,
             updates: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
           },
@@ -716,7 +731,7 @@ export const coachingRouter = createTRPCRouter({
         */
         ctx.db.goal.findMany({
           where: { enrollmentId: session.enrollment.id },
-          orderBy: { createdAt: "desc" },
+          orderBy: GOALS_IN_READING_ORDER,
           select: goalSelect,
         }),
         /*
@@ -768,7 +783,6 @@ export const coachingRouter = createTRPCRouter({
         topics,
         /** For the attendance calendar panel: the same days and start the record draws. */
         days: attendance.days,
-        enrolledFrom: schoolDayOf(session.enrollment.createdAt),
         gcf,
         figures: snapshotOf(courses, attendance, now),
         trends: {
@@ -968,7 +982,8 @@ export const coachingRouter = createTRPCRouter({
     }),
 
   /**
-   * The fellow rewriting their own goal, including where they say they stand on it.
+   * The fellow rewriting their own goal, including where they say they stand on it and whether
+   * they have completed it.
    *
    * Nothing is frozen and nothing is audited. A goal is a thing being worked on rather than a
    * contract, and a fellow keeping their own record is not an act somebody is held to — the log
@@ -988,11 +1003,25 @@ export const coachingRouter = createTRPCRouter({
         objectives: proseInput.optional(),
         actionPlan: proseInput.optional(),
         marker: markerInput.optional(),
+        /** Absent leaves the goal as it is; true marks it completed; false reopens it. */
+        completed: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const enrollmentId = await assertActiveInProgram(ctx, input.programId);
-      await assertOwnGoal(ctx, enrollmentId, input.goalId);
+      const current = await assertOwnGoal(ctx, enrollmentId, input.goalId);
+
+      /*
+        The date is written only when the goal changes state. A goal that is already completed
+        keeps the date it was first completed on, so sending `completed: true` twice does not move
+        the date forward.
+      */
+      let completedAt: Date | null | undefined;
+      if (input.completed === true && current.completedAt === null) {
+        completedAt = new Date();
+      } else if (input.completed === false) {
+        completedAt = null;
+      }
 
       const goal = await ctx.db.goal.update({
         where: { id: input.goalId },
@@ -1009,6 +1038,7 @@ export const coachingRouter = createTRPCRouter({
           ...(input.objectives === undefined ? {} : { objectives: input.objectives }),
           ...(input.actionPlan === undefined ? {} : { actionPlan: input.actionPlan }),
           ...(input.marker === undefined ? {} : { marker: input.marker }),
+          ...(completedAt === undefined ? {} : { completedAt }),
         },
         select: goalSelect,
       });
@@ -1296,7 +1326,7 @@ export const coachingRouter = createTRPCRouter({
     The one place both sides write. `assertProgramMember` says which side the caller is on, and
     the goal lookup differs by exactly that: a fellow may name their own goals, an instructor or
     admin any goal in the program. The side is recorded on the row from that answer, never from
-    input. Withdrawing is the author's alone. Nothing here is audited, for the reason submission
+    input. Editing and withdrawing are the author's alone. Nothing here is audited, for the reason submission
     comments are not: the other side reads a comment the moment it exists.
   */
 
@@ -1341,6 +1371,55 @@ export const coachingRouter = createTRPCRouter({
         },
         select: { id: true },
       });
+    }),
+
+  /**
+   * Change the words of your own message, in place, which sets `editedAt` so both sides see
+   * "Edited". A withdrawn message is refused, since an edit would bring its words back.
+   *
+   * A removed fellow is refused for the reason `postGoalComment` gives: they keep reading the
+   * conversation and write nothing. `createdAt` is left alone, so an edit is never new again on
+   * the fellow's side.
+   */
+  editGoalComment: profileProcedure
+    .input(
+      z.object({
+        programId: z.string().uuid(),
+        commentId: z.string().uuid(),
+        body: commentBody,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const membership = await assertProgramMember(ctx, input.programId);
+
+      if (membership.as === "student" && !membership.active) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You are no longer enrolled in this program.",
+        });
+      }
+
+      const comment = await ctx.db.goalComment.findFirst({
+        where: {
+          id: input.commentId,
+          authorId: ctx.profile.id,
+          deletedAt: null,
+          goal: { programId: input.programId },
+        },
+        select: { id: true },
+      });
+      if (!comment) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No such comment of yours." });
+      }
+
+      // `deletedAt: null` in the write too, so a withdrawal landing after the check above wins.
+      const edited = await ctx.db.goalComment.updateMany({
+        where: { id: comment.id, deletedAt: null },
+        data: { body: input.body, editedAt: new Date() },
+      });
+      if (edited.count === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No such comment of yours." });
+      }
     }),
 
   /**
@@ -1562,7 +1641,7 @@ export const coachingRouter = createTRPCRouter({
         }),
         ctx.db.goal.findMany({
           where: { programId: input.programId, enrollment: { studentId: ctx.profile.id } },
-          orderBy: { createdAt: "desc" },
+          orderBy: GOALS_IN_READING_ORDER,
           select: goalSelect,
         }),
         ctx.db.coachingTopic.findMany({

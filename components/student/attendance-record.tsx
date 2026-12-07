@@ -3,7 +3,7 @@ import { CalendarCheck } from "lucide-react";
 import { ArrivalAveragesPanel } from "@/components/arrival-averages";
 import { EmptyState } from "@/components/list-states";
 import { AttendanceCalendar } from "@/components/student/attendance-calendar";
-import { formatSchoolDay, type SchoolDay } from "@/lib/school-time";
+import type { SchoolDay } from "@/lib/school-time";
 import { attendanceProvenance, formatPercent } from "@/lib/status";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -23,9 +23,10 @@ import type { RouterOutputs } from "@/trpc/types";
  * What it had that they did not was the note and who recorded the mark, so those moved into the
  * square's tooltip rather than being lost — see `AttendanceCalendar`.
  *
- * **It says out loud that an excused absence still counts as missed.** A fellow who sees Excused
- * beside a rate that did not move deserves to be told why by the screen rather than by working it
- * out, and it is the kind of rule people are owed in plain words before it matters to them.
+ * **It says out loud that an excused session is not counted.** A fellow who sees "9 of 10" after
+ * eleven sessions deserves to be told by the screen why one is missing from the count rather than
+ * working it out, and it is the kind of rule people are owed in plain words before it matters to
+ * them.
  *
  * A server component, which is what lets it compose the provenance sentence: turning a source and
  * a timestamp into words needs the school's timezone, and the calendar below is a client component.
@@ -69,15 +70,14 @@ export function StudentAttendanceRecord({ data, today }: { data: Record; today: 
               <span className="font-semibold">
                 {summary.present + summary.late} of {summary.eligible}
               </span>{" "}
-              sessions since you joined on {formatSchoolDay(data.enrolledFrom)}.{" "}
-              <span className="font-semibold">{formatPercent(summary.rate)}</span>
+              sessions. <span className="font-semibold">{formatPercent(summary.rate)}</span>
             </>
           )}
         </p>
         <p className="text-xs text-muted-foreground">
           Present {summary.present} · Late {summary.late} · Excused {summary.excused} · Absent{" "}
           {summary.absent + summary.unrecorded}
-          {summary.excused > 0 && ". An excused session still counts as missed."}
+          {summary.excused > 0 && ". Excused sessions are not counted for or against you."}
         </p>
       </section>
 
@@ -95,7 +95,7 @@ export function StudentAttendanceRecord({ data, today }: { data: Record; today: 
         />
       </section>
 
-      <AttendanceCalendar days={calendarDays} enrolledFrom={data.enrolledFrom} today={today} />
+      <AttendanceCalendar days={calendarDays} today={today} />
     </div>
   );
 }

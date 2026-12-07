@@ -24,7 +24,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, panelSurface } from "@/components/ui/card";
 import { composeRound, rowTotals, statedScoreInText } from "@/lib/grade/report-text";
-import { completionMeta, sectionLabel, shortSha } from "@/lib/status";
+import {
+  completionMeta,
+  formatDateTime,
+  meetsCompletionThreshold,
+  sectionLabel,
+  shortSha,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC, useTRPCClient } from "@/trpc/client";
 import {
@@ -44,7 +50,9 @@ import {
   effectiveSummary,
   listNames,
   sectionKeyOf,
+  PushedAfterHandInNotice,
   useGenerateReport,
+  usePushesAfterHandIn,
 } from "@/components/instructor/review/shared";
 
 /**
@@ -599,7 +607,7 @@ export function DraftEditor({
 
   const totalEarned = rows.reduce((sum, row) => sum + (scores[row.key] ?? 0), 0);
   const totalPossible = rows.reduce((sum, row) => sum + (row.scorePossible ?? 0), 0);
-  const isComplete = totalPossible > 0 && totalEarned / totalPossible >= completionThreshold;
+  const isComplete = meetsCompletionThreshold(totalEarned, totalPossible, completionThreshold);
 
   const dirtyKeys = rows
     .filter(
@@ -1109,7 +1117,20 @@ export function DraftEditor({
         waiting. Their way of starting over is to edit what is in front of them, or to discard it.
       */}
       {!manualOnly && draft && draft.modelMetadata !== null && (
-        <RegenerateRow submissionId={submission.id} unsaved={unsaved || saving} />
+        <>
+          {(draft.outOfDate.rubric || draft.outOfDate.ruleSet) && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+              {draft.outOfDate.rubric && draft.outOfDate.ruleSet
+                ? "The rubric and the grading rules"
+                : draft.outOfDate.rubric
+                  ? "The rubric"
+                  : "The grading rules"}{" "}
+              changed after this draft was generated. Keep editing this draft, or grade again to use
+              the current version.
+            </p>
+          )}
+          <RegenerateRow submissionId={submission.id} unsaved={unsaved || saving} />
+        </>
       )}
 
       {/*
@@ -1146,30 +1167,67 @@ export function DraftEditor({
  */
 function RegenerateRow({ submissionId, unsaved }: { submissionId: string; unsaved: boolean }) {
   const generate = useGenerateReport();
+  const pushes = usePushesAfterHandIn(submissionId);
+  // A run started from the single button sends no choice, which the server reads as LATEST.
+  const pendingAsOf = generate.isPending ? (generate.variables?.asOf ?? "LATEST") : undefined;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3">
-      <div className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">Not happy with this report?</span>
-        <span className="text-xs text-muted-foreground">
-          {unsaved
-            ? "Your latest change is still being saved."
-            : "Grading again runs the tests if needed and writes a fresh report. This one is kept."}
-        </span>
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={unsaved || generate.isPending}
-        onClick={() => generate.mutate({ submissionId })}
-      >
-        {generate.isPending ? (
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+    <div className="flex flex-col gap-3">
+      {pushes.length > 0 && <PushedAfterHandInNotice pushes={pushes} />}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium">Not happy with this report?</span>
+          <span className="text-xs text-muted-foreground">
+            {unsaved
+              ? "Your latest change is still being saved."
+              : "Grading again runs the tests if needed and writes a fresh report. This one is kept."}
+          </span>
+        </div>
+        {pushes.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unsaved || generate.isPending}
+              onClick={() => generate.mutate({ submissionId, asOf: "LATEST" })}
+            >
+              {pendingAsOf === "LATEST" ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
+              {pendingAsOf === "LATEST" ? "Grading again…" : "Grade the latest work"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={unsaved || generate.isPending}
+              onClick={() => generate.mutate({ submissionId, asOf: "HAND_IN" })}
+            >
+              {pendingAsOf === "HAND_IN" ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
+              {pendingAsOf === "HAND_IN" ? "Grading again…" : "Grade as handed in"}
+            </Button>
+          </div>
         ) : (
-          <RotateCcw data-icon="inline-start" />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={unsaved || generate.isPending}
+            onClick={() => generate.mutate({ submissionId })}
+          >
+            {generate.isPending ? (
+              <Loader2 data-icon="inline-start" className="animate-spin" />
+            ) : (
+              <RotateCcw data-icon="inline-start" />
+            )}
+            {generate.isPending ? "Grading again…" : "Grade again"}
+          </Button>
         )}
-        {generate.isPending ? "Grading again…" : "Grade again"}
-      </Button>
+      </div>
     </div>
   );
 }
@@ -1233,16 +1291,60 @@ function ModelMetaBar({ draft }: { draft: Draft }) {
     asNumber(usage.cachedPromptTokens) +
     asNumber(usage.cacheWriteTokens);
 
+  /*
+    The rubric and the rule set by name and version, read off the sections rather than the
+    metadata: each section records the version it was scored against, and a checkpoint's two
+    sections name two rubrics. A draft graded before rubrics had versions carries the commit
+    of the file they were read from instead, and shows that.
+  */
+  const versions = (
+    pick: (
+      section: Draft["sections"][number],
+    ) => { name: string; number: number; note?: string } | null,
+  ) =>
+    [
+      ...new Set(
+        draft.sections.flatMap((section) => {
+          const version = pick(section);
+          return version
+            ? [`${version.name} v${version.number}${version.note ? ` (${version.note})` : ""}`]
+            : [];
+        }),
+      ),
+    ].join(", ");
+  /*
+    A rubric written on the Rubrics screen has an author; the four ported from the toolkit do not,
+    and those four are the ones checked against reports instructors wrote by hand. A score from an
+    unchecked rubric is the model's reading of new text, so the bar says so and the instructor
+    knows to read every row before approving.
+  */
+  const rubricVersions = versions((section) =>
+    section.rubricVersion
+      ? {
+          name: section.rubricVersion.rubric.name,
+          number: section.rubricVersion.number,
+          note: section.rubricVersion.rubric.createdById !== null ? "not calibrated" : undefined,
+        }
+      : null,
+  );
+  const ruleSetVersions = versions((section) =>
+    section.ruleSetVersion
+      ? { name: section.ruleSetVersion.ruleSet.name, number: section.ruleSetVersion.number }
+      : null,
+  );
+
   const items = [
     { label: "Model", value: typeof meta.provider === "string" ? meta.provider : "—" },
     { label: "Prompt", value: typeof meta.promptVersion === "string" ? meta.promptVersion : "—" },
     {
       label: "Rubric",
       value:
-        typeof meta.gradingAssetsCommitSha === "string"
+        rubricVersions ||
+        (typeof meta.gradingAssetsCommitSha === "string"
           ? shortSha(meta.gradingAssetsCommitSha)
-          : "—",
+          : "—"),
     },
+    { label: "Rules", value: ruleSetVersions || "—" },
     /*
       A second commit, because the answer keys come from a different repository. Shown rather
       than folded into the one above: "this report was written against these reference
@@ -1271,6 +1373,27 @@ function ModelMetaBar({ draft }: { draft: Draft }) {
       value: tokens > 0 ? asNumber(usage.cacheWriteTokens).toLocaleString() : "—",
     },
   ];
+
+  /*
+    Which state of a linked repository the report read, because the review screen offers both
+    whenever the fellow pushed after handing in, and an instructor approving later has to know
+    whether the score credits that later work. Only on drafts that read a repository and recorded
+    the time they read it up to.
+  */
+  const repositories = Array.isArray(meta.repositories)
+    ? (meta.repositories as { handedInAt?: unknown; readUpTo?: unknown }[])
+    : [];
+  const latestRead = repositories.find(
+    (read) => typeof read.readUpTo === "string" && read.readUpTo !== read.handedInAt,
+  );
+  if (repositories.some((read) => typeof read.readUpTo === "string")) {
+    items.push({
+      label: "Work graded",
+      value: latestRead
+        ? `Latest, as of ${formatDateTime(new Date(latestRead.readUpTo as string))}`
+        : "As handed in",
+    });
+  }
 
   if (items.every((item) => item.value === "—")) return null;
 

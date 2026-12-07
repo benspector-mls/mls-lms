@@ -3,81 +3,127 @@
 import { CalendarRange } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { isDefaultRecentWindow, WINDOW_PARAMS, type RecentWindow } from "@/lib/recent-window";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  presetWindow,
+  WINDOW_PARAMS,
+  WINDOW_PRESET_LABEL,
+  WINDOW_PRESETS,
+  windowPreset,
+  type RecentWindow,
+  type WindowPreset,
+} from "@/lib/recent-window";
 import type { SchoolDay } from "@/lib/school-time";
 
 /**
- * The days the Performance tab's recent columns are read over.
+ * The dates every figure on the Performance tab is counted over.
  *
- * **It changes what is counted.** Recent Absence, Recent Tardiness, Recent Deadlines Hit and
- * Recently Completed all count the mornings and deadlines that fell inside these days, so an
- * instructor can ask how the roster did over a particular fortnight, or since the last cohort
- * meeting. The term figures and the groups' other cells do not move.
+ * **It changes what is counted, and what the groups read.** Every column counts the sessions and
+ * deadlines that fell inside these days, so an instructor can ask how the roster did over the last
+ * fortnight, over the whole term, or since the last cohort meeting. A cell marks where a fellow's
+ * figure over these days sits well above or below their whole term.
  *
- * **Two plain date fields rather than a menu of presets.** The default is the two weeks ending
- * today, and the one button puts it back; anything else is a range the instructor types. The end
- * cannot be after today, because a deadline that has not passed cannot have been missed, and the
- * server clamps it there whatever the address says — see `parseRecentWindow`.
+ * **Four presets and two date fields.** The presets count back from the last day a range can
+ * reach; the date fields take any other range. A preset shows as chosen whenever the dates are its
+ * dates, typed or pressed. The last day is today while the program runs, and the program's last
+ * session or deadline once it is over, because a range reaching past that day can only add empty
+ * days. The server clamps the end there whatever the address says — see `parseRecentWindow`.
  *
  * **The choice lives in the query string**, as the course filter's does, so a chosen range can be
- * linked and survives a reload. The default is written as no parameter at all, so the plain address
- * keeps meaning "the last two weeks" as the days go by.
+ * linked and survives a reload. The default preset is written as no parameter at all, so the plain
+ * address keeps meaning it as the days go by: the last two weeks, or the whole term for a finished
+ * program, which the server reads that way. Otherwise the whole term is written as a start alone,
+ * which the server reads to the last day, so a linked whole term stays the whole term, and every other
+ * preset is written as both dates, so a linked "last week" shows the week the sender saw.
  */
-export function WindowFilter({ window, today }: { window: RecentWindow; today: SchoolDay }) {
+export function WindowFilter({
+  window,
+  lastDay,
+  termStart,
+  defaultPreset,
+}: {
+  window: RecentWindow;
+  /** The latest day a range can reach: today, or the program's last session or deadline. */
+  lastDay: SchoolDay;
+  termStart: SchoolDay;
+  /** The preset the plain address means; see the server's `performance` procedure. */
+  defaultPreset: WindowPreset;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const isDefault = isDefaultRecentWindow(window, today);
+  const chosen = windowPreset(window, lastDay, termStart);
 
-  function choose(next: Partial<RecentWindow>) {
-    const params = new URLSearchParams(searchParams.toString());
-    const from = next.from ?? window.from;
-    const to = next.to ?? window.to;
-    params.set(WINDOW_PARAMS.from, from);
-    params.set(WINDOW_PARAMS.to, to);
-    router.replace(`?${params.toString()}`, { scroll: false });
-  }
-
-  function reset() {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete(WINDOW_PARAMS.from);
-    params.delete(WINDOW_PARAMS.to);
+  function go(params: URLSearchParams) {
     const query = params.toString();
     router.replace(query ? `?${query}` : "?", { scroll: false });
   }
 
+  function choose(next: Partial<RecentWindow>) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set(WINDOW_PARAMS.from, next.from ?? window.from);
+    params.set(WINDOW_PARAMS.to, next.to ?? window.to);
+    go(params);
+  }
+
+  function choosePreset(preset: WindowPreset) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete(WINDOW_PARAMS.from);
+    params.delete(WINDOW_PARAMS.to);
+    if (preset !== defaultPreset) {
+      const days = presetWindow(preset, lastDay, termStart);
+      params.set(WINDOW_PARAMS.from, days.from);
+      if (preset !== "term") params.set(WINDOW_PARAMS.to, days.to);
+    }
+    go(params);
+  }
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-      <CalendarRange aria-hidden className="size-3.5" />
-      <span>Recent is</span>
-      <label className="flex items-center gap-1.5">
-        <span className="sr-only">Recent window starts on</span>
-        <Input
-          type="date"
-          value={window.from}
-          max={window.to}
-          onChange={(event) => event.target.value && choose({ from: event.target.value })}
-          className="h-8 w-[9.5rem]"
-        />
-      </label>
-      <span>to</span>
-      <label className="flex items-center gap-1.5">
-        <span className="sr-only">Recent window ends on</span>
-        <Input
-          type="date"
-          value={window.to}
-          min={window.from}
-          max={today}
-          onChange={(event) => event.target.value && choose({ to: event.target.value })}
-          className="h-8 w-[9.5rem]"
-        />
-      </label>
-      {!isDefault && (
-        <Button type="button" variant="ghost" size="sm" className="h-8" onClick={reset}>
-          Last two weeks
-        </Button>
-      )}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <ToggleGroup
+        variant="outline"
+        size="sm"
+        spacing={0}
+        value={chosen ? [chosen] : []}
+        onValueChange={(value) => {
+          // Pressing the preset already chosen empties the group; that changes nothing here.
+          if (value.length > 0) choosePreset(value[0] as WindowPreset);
+        }}
+        aria-label="Dates"
+      >
+        {WINDOW_PRESETS.map((preset) => (
+          <ToggleGroupItem key={preset} value={preset}>
+            {WINDOW_PRESET_LABEL[preset]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <CalendarRange aria-hidden className="size-3.5" />
+        <span>Deadlines and sessions from</span>
+        <label className="flex items-center gap-1.5">
+          <span className="sr-only">First day counted</span>
+          <Input
+            type="date"
+            value={window.from}
+            max={window.to}
+            onChange={(event) => event.target.value && choose({ from: event.target.value })}
+            className="h-8 w-[9.5rem]"
+          />
+        </label>
+        <span>to</span>
+        <label className="flex items-center gap-1.5">
+          <span className="sr-only">Last day counted</span>
+          <Input
+            type="date"
+            value={window.to}
+            min={window.from}
+            max={lastDay}
+            onChange={(event) => event.target.value && choose({ to: event.target.value })}
+            className="h-8 w-[9.5rem]"
+          />
+        </label>
+      </div>
     </div>
   );
 }
