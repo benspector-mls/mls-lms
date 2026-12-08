@@ -3,6 +3,7 @@ import {
   declaredUnits,
   hasUnconvertedSections,
   isManualOnly,
+  retiredUnits,
   sectionGradingModes,
 } from "@/lib/assignments/spec";
 
@@ -224,5 +225,22 @@ describe("inDeclaredOrder", () => {
     const given = rows("t2", "t1");
     inDeclaredOrder(tasks, given);
     expect(given).toEqual(rows("t2", "t1"));
+  });
+});
+
+describe("retired sections", () => {
+  const stored = [
+    { grading: "manual", key: "a", label: "Kept", pointValue: 5 },
+    { grading: "ai", key: "b", label: "Retired", pointValue: 3, retired: true },
+  ];
+
+  it("are left out of the graded sections and read on their own", () => {
+    expect(declaredUnits(stored).map((unit) => unit.key)).toEqual(["a"]);
+    expect(retiredUnits(stored).map((unit) => unit.key)).toEqual(["b"]);
+  });
+
+  // The retired section was graded by the model; the assignment is graded by hand now.
+  it("do not decide how the assignment is graded", () => {
+    expect(isManualOnly(stored)).toBe(true);
   });
 });

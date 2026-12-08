@@ -1,7 +1,7 @@
 import "server-only";
 
 import { installationIdForOwner } from "../github/app-client";
-import { readRepoSnapshot } from "../github/files";
+import { fetchRepoFile, readRepoSnapshot } from "../github/files";
 import { promptExclusionReason } from "../grade/classify";
 
 /**
@@ -43,4 +43,50 @@ export async function readTemplateFiles(templateRepo: string): Promise<TemplateF
       .sort((a, b) => a.localeCompare(b)),
     truncated: snapshot.truncated,
   };
+}
+
+/** The most documents read for one suggestion; a template with more is trimmed to the first. */
+const MAX_DOCUMENTS = 12;
+
+const MARKDOWN_FILE = /\.(md|markdown)$/i;
+const TEST_FOLDER = /(^|\/)(tests?|__tests__)\//;
+
+/**
+ * The documents "Suggest sections" reads: the instructions file first, when one is chosen and
+ * the template holds it, then every other Markdown file outside the test folders, each with
+ * its text at the default branch's latest commit. A file GitHub will not return, or one over
+ * the fetch size limit, is named in `unread`.
+ */
+export async function readTemplateDocuments(
+  templateRepo: string,
+  instructionsPath: string | null,
+): Promise<{ documents: { path: string; content: string }[]; unread: string[] }> {
+  const template = await readTemplateFiles(templateRepo);
+  const [owner, repo] = templateRepo.split("/") as [string, string];
+  const installationId = await installationIdForOwner(owner);
+  if (installationId === null) throw new Error(`${templateRepo} cannot be read.`);
+
+  const others = template.paths.filter(
+    (path) => MARKDOWN_FILE.test(path) && !TEST_FOLDER.test(path) && path !== instructionsPath,
+  );
+  const first =
+    instructionsPath !== null && template.paths.includes(instructionsPath)
+      ? [instructionsPath]
+      : [];
+  const wanted = [...first, ...others];
+  const read = wanted.slice(0, MAX_DOCUMENTS);
+
+  const contents = await Promise.all(
+    read.map((path) =>
+      fetchRepoFile(installationId, { owner, repo, ref: template.commitSha, path }),
+    ),
+  );
+  const documents: { path: string; content: string }[] = [];
+  const unread = wanted.slice(MAX_DOCUMENTS);
+  read.forEach((path, index) => {
+    const content = contents[index];
+    if (content === null || content === undefined) unread.push(path);
+    else documents.push({ path, content });
+  });
+  return { documents, unread };
 }

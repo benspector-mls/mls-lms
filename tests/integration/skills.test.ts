@@ -370,6 +370,151 @@ describe("what the Skills tabs read", () => {
       }),
     ).toBe(graded);
   });
+
+  it("retires a removed section that a review scored, restores it, and renames its reviews", async () => {
+    const load = async () =>
+      (await asInstructor().assignments.getDraft({ assignmentId: reflectionId })) as Record<
+        string,
+        unknown
+      > & { scoredSections: Record<string, unknown>[] };
+    const save = async (loaded: Record<string, unknown>, sections: Record<string, unknown>[]) =>
+      asInstructor().assignments.update({
+        assignmentId: reflectionId,
+        draft: {
+          kind: loaded.kind,
+          title: loaded.title,
+          courseUnitId: loaded.courseUnitId,
+          answerKeyRepo: loaded.answerKeyRepo,
+          answerKeyDir: loaded.answerKeyDir,
+          completionThreshold: loaded.completionThreshold,
+          dueAt: loaded.dueAt,
+          templateRepo: loaded.templateRepo,
+          assignmentRepoName: loaded.assignmentRepoName,
+          githubOrg: loaded.githubOrg,
+          templateRef: loaded.templateRef,
+          runnerPreset: loaded.runnerPreset,
+          runnerConfig: loaded.runnerConfig,
+          templateDriveUrl: loaded.templateDriveUrl,
+          studentMayMarkDone: loaded.studentMayMarkDone,
+          handInMethods: loaded.handInMethods,
+          acceptedFileTypes: loaded.acceptedFileTypes,
+          submissionInstructions: loaded.submissionInstructions,
+          rubricId: loaded.rubricId,
+          sections,
+        },
+      });
+    const labelsOf = async (key: string) => [
+      ...new Set(
+        (
+          await tx().gradingDraftSection.findMany({
+            where: {
+              sectionKey: key,
+              gradingDraft: { submission: { assignmentId: reflectionId } },
+            },
+            select: { label: true },
+          })
+        ).map((section) => section.label),
+      ),
+    ];
+
+    const before = await load();
+    expect(before.reviewedSubmissionsBySection).toMatchObject({ effort: 3, writing: 3 });
+
+    // Effort is left out and Writing is renamed. A section nobody graded is added.
+    const kept = before.scoredSections
+      .filter((section) => section.key !== "effort")
+      .map((section) =>
+        section.key === "writing" ? { ...section, label: "Writing Quality" } : section,
+      );
+    await save(before, [
+      ...kept,
+      { grading: "manual", key: "extra", label: "Extra", pointValue: 2 },
+    ]);
+
+    const retired = await load();
+    expect(retired.scoredSections.find((section) => section.key === "effort")).toMatchObject({
+      label: "Effort",
+      retired: true,
+    });
+    // Fifteen from the two kept sections and two from the new one; the retired five are out.
+    expect(retired.pointValue).toBe(17);
+    expect(await labelsOf("writing")).toEqual(["Writing Quality"]);
+    // Not renamed, so its reviews keep what they held, which in this fixture is no copy.
+    expect(await labelsOf("effort")).toEqual([null]);
+
+    // Left out again, the retired section stays retired. The ungraded one is deleted outright.
+    const active = retired.scoredSections.filter((section) => section.retired !== true);
+    await save(
+      retired,
+      active.filter((section) => section.key !== "extra"),
+    );
+    const afterRemoval = await load();
+    expect(afterRemoval.scoredSections.map((section) => section.key)).toEqual([
+      "reflection",
+      "writing",
+      "effort",
+    ]);
+    expect(afterRemoval.scoredSections.at(-1)).toMatchObject({ retired: true });
+
+    // Restored under a new name: it is graded again, and its earlier reviews take the name.
+    await save(afterRemoval, [
+      ...afterRemoval.scoredSections.filter((section) => section.retired !== true),
+      { grading: "manual", key: "effort", label: "Effort and Care", pointValue: 5 },
+    ]);
+    const restored = await load();
+    expect(restored.scoredSections.some((section) => section.retired === true)).toBe(false);
+    expect(restored.pointValue).toBe(20);
+    expect(await labelsOf("effort")).toEqual(["Effort and Care"]);
+
+    // A review waiting for approval retires the section it scored; a superseded one does not.
+    await save(restored, [
+      ...restored.scoredSections,
+      { grading: "manual", key: "waiting", label: "Waiting", pointValue: 1 },
+      { grading: "manual", key: "replaced", label: "Replaced", pointValue: 1 },
+    ]);
+    const submission = await tx().submission.findFirstOrThrow({
+      where: { assignmentId: reflectionId },
+      select: { id: true },
+    });
+    for (const [status, sectionKey] of [
+      ["READY", "waiting"],
+      ["SUPERSEDED", "replaced"],
+    ] as const) {
+      await tx().gradingDraft.create({
+        data: {
+          submissionId: submission.id,
+          status,
+          sections: {
+            create: [
+              {
+                sectionKey,
+                sectionType: sectionKey,
+                rubricItems: [],
+                reportMarkdown: "Graded by hand.",
+                scoreEarned: 1,
+                scorePossible: 1,
+                flags: [],
+              },
+            ],
+          },
+        },
+      });
+    }
+    const withBoth = await load();
+    expect(withBoth.reviewedSubmissionsBySection).toMatchObject({ waiting: 1 });
+    expect(withBoth.reviewedSubmissionsBySection).not.toHaveProperty("replaced");
+    await save(
+      withBoth,
+      withBoth.scoredSections.filter(
+        (section) => section.key !== "waiting" && section.key !== "replaced",
+      ),
+    );
+    const afterWaiting = await load();
+    expect(afterWaiting.scoredSections.find((section) => section.key === "waiting")).toMatchObject({
+      retired: true,
+    });
+    expect(afterWaiting.scoredSections.some((section) => section.key === "replaced")).toBe(false);
+  });
 });
 
 describe("who may write the taxonomies", () => {

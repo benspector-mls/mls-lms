@@ -177,3 +177,48 @@ export function testDisplay(test: DeclaredTest): string {
 export function testKey(test: DeclaredTest): string {
   return `${test.suite ?? ""}\u0000${test.name}`;
 }
+
+/**
+ * The function an exercise heading names, or null.
+ *
+ * Two spellings, which are the two the curriculum's READMEs use: the first backticked identifier
+ * in the heading (`Question 2: \`is_even\``), or, with no backticks, a heading whose whole text
+ * after the colon is one identifier (`Question 2: loop5to10`). A heading such as `Question 3:
+ * return vs print` names no function by the second rule, because the text after its colon is
+ * three words, and that is right: no test is named after a sentence.
+ */
+export function identifierOf(heading: string): string | null {
+  const ticked = /`([A-Za-z_][A-Za-z0-9_]*)`/.exec(heading);
+  if (ticked) return ticked[1]!;
+  const bare = /:\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(heading);
+  return bare ? bare[1]! : null;
+}
+
+/**
+ * Whether a test is named after a function: the identifier appears in the test's suite or name
+ * bounded by whitespace, underscores, hyphens or the ends, so `is_even` is found in
+ * `test_is_even` and `isEven - logs the evens` and not in `is_evenly_spaced`. Without regard to
+ * case, because a README that says `fizzBuzz` over a test that says `fizzbuzz` is naming the
+ * same function.
+ */
+export function namedAfter(identifier: string, test: DeclaredTest): boolean {
+  const text = `${test.suite ?? ""} ${test.name}`;
+  return spellingsOf(identifier).some((spelling) => {
+    const escaped = spelling.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[\\s_-])${escaped}(?=$|[\\s_(:-])`, "i").test(text);
+  });
+}
+
+/** The identifier as written, and in the other case convention: `is_even` and `isEven` name one function. */
+function spellingsOf(identifier: string): string[] {
+  const spellings = new Set([identifier]);
+  if (identifier.includes("_")) {
+    const parts = identifier.split("_").filter((part) => part !== "");
+    spellings.add(
+      parts.map((part, i) => (i === 0 ? part : part[0]!.toUpperCase() + part.slice(1))).join(""),
+    );
+  } else {
+    spellings.add(identifier.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase());
+  }
+  return [...spellings];
+}

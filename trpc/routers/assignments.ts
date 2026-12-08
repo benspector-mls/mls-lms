@@ -17,8 +17,15 @@ import {
   assertKindImplemented,
   declaredUnits,
   hasUnconvertedSections,
+  readSections,
+  retiredUnits,
 } from "@/lib/assignments/spec";
-import { readTemplateFiles } from "@/lib/assignments/template-files";
+import {
+  adoptSuggestion,
+  suggestSections,
+  withinSizeLimit,
+} from "@/lib/assignments/suggest-sections";
+import { readTemplateDocuments, readTemplateFiles } from "@/lib/assignments/template-files";
 import { readTemplateTests } from "@/lib/assignments/template-contents";
 import { auditActor, auditEventData } from "@/lib/audit/record";
 import {
@@ -1104,7 +1111,16 @@ export const assignmentsRouter = createTRPCRouter({
       });
 
       const { _count, ...rest } = assignment;
-      return { ...rest, submissionCount: _count.submissions };
+      const reviewed = await reviewedSubmissionsBySection(ctx.db, input.assignmentId);
+      return {
+        ...rest,
+        submissionCount: _count.submissions,
+        /**
+         * For each section key, how many submissions have a review that scored it, released or waiting. The
+         * form retires a section with any instead of deleting it.
+         */
+        reviewedSubmissionsBySection: Object.fromEntries(reviewed),
+      };
     }),
 
   /**
@@ -1304,6 +1320,101 @@ export const assignmentsRouter = createTRPCRouter({
       } catch (err) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }),
+
+  /**
+   * Suggested sections for the section editor, from the model, for the instructor to adopt and
+   * edit. Nothing is written.
+   *
+   * A repository assignment's sections are read from its template's instructions file and its
+   * other Markdown files. An assignment with no repository has its sections read from the text
+   * of its rubric. The existing sections are sent so that a suggestion with the same label keeps
+   * that section's key and skill.
+   */
+  suggestSections: courseProcedure
+    .input(
+      z.object({
+        title: z.string(),
+        source: z.discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("template"),
+            templateRepo: z.string().min(3),
+            templateRef: z.string().nullable(),
+            instructionsPath: z.string().nullable(),
+            /** True when the model grades the sections and a test runner is chosen. */
+            choosesTests: z.boolean(),
+          }),
+          z.object({ kind: z.literal("rubric"), rubricId: z.string().uuid() }),
+        ]),
+        existing: z
+          .array(
+            z.object({
+              key: z.string().min(1),
+              label: z.string(),
+              skillId: z.string().uuid().optional(),
+            }),
+          )
+          .max(200),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const title = input.title.trim() === "" ? "Untitled assignment" : input.title;
+      const notes: string[] = [];
+      try {
+        if (input.source.kind === "rubric") {
+          const rubric = await ctx.db.rubric.findUnique({
+            where: { id: input.source.rubricId },
+            select: { currentVersion: { select: { rubricMarkdown: true } } },
+          });
+          if (!rubric?.currentVersion) {
+            throw new Error("That rubric has no saved text to read sections from.");
+          }
+          const suggested = await suggestSections({
+            assignmentTitle: title,
+            source: { kind: "rubric", text: rubric.currentVersion.rubricMarkdown },
+          });
+          return adoptSuggestion({ suggested, existing: input.existing, tests: null });
+        }
+
+        const fullName = normalizeRepoRef(input.source.templateRepo);
+        if (!fullName) throw new Error("That is not a GitHub repository, so it cannot be read.");
+        if (!isGithubAppConfigured()) {
+          throw new Error("The GitHub App is not configured here, so the template cannot be read.");
+        }
+        const [template, tests] = await Promise.all([
+          readTemplateDocuments(fullName, input.source.instructionsPath),
+          input.source.choosesTests
+            ? readTemplateTests({ templateRepo: fullName, templateRef: input.source.templateRef })
+            : Promise.resolve(null),
+        ]);
+        if (input.source.choosesTests && input.source.templateRef !== null) {
+          notes.push(
+            `The documents were read from the template's default branch and the tests from ` +
+              `${input.source.templateRef}, so check each section's tests.`,
+          );
+        }
+        const { sent, omitted } = withinSizeLimit(template.documents);
+        if (sent.length === 0) {
+          throw new Error(
+            "The template has no instructions file or other Markdown file that could be read, " +
+              "so there is nothing to suggest sections from.",
+          );
+        }
+        for (const path of [...template.unread, ...omitted]) {
+          notes.push(`${path} was not read, because it is too large or the limit was reached.`);
+        }
+        const suggested = await suggestSections({
+          assignmentTitle: title,
+          source: { kind: "documents", documents: sent },
+        });
+        const adopted = adoptSuggestion({ suggested, existing: input.existing, tests });
+        return { sections: adopted.sections, notes: [...notes, ...adopted.notes] };
+      } catch (err) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
           message: err instanceof Error ? err.message : String(err),
         });
       }
@@ -1536,6 +1647,14 @@ export const assignmentsRouter = createTRPCRouter({
               data: { heading: change.heading.to },
             });
           }
+          // A renamed section the same way as a renamed heading: a fellow reading an earlier
+          // review sees the name the assignment uses now.
+          if (change.renamed !== null) {
+            await tx.gradingDraftSection.updateMany({
+              where: rounds,
+              data: { label: change.renamed.to },
+            });
+          }
           if (change.skill !== null && input.retagRounds === true) {
             await tx.gradingDraftSection.updateMany({
               where: rounds,
@@ -1544,9 +1663,31 @@ export const assignmentsRouter = createTRPCRouter({
           }
         }
 
+        /*
+          A stored section the draft leaves out is deleted only when no review scored
+          it. One that a review scored, released or waiting, is retired: it stays in the column, marked, so
+          that review still has a section to belong to and the instructor can restore it. Decided
+          here from the database, because the count the form holds can be out of date.
+        */
+        const submittedKeys = new Set(spec.sections.map((section) => section.key));
+        const leftOut = readSections(existing.scoredSections).filter(
+          (entry) => typeof entry.key === "string" && !submittedKeys.has(entry.key),
+        );
+        const reviewed =
+          leftOut.length > 0
+            ? await reviewedSubmissionsBySection(tx, input.assignmentId)
+            : new Map<string, number>();
+        const retired = leftOut
+          .filter((entry) => (reviewed.get(entry.key as string) ?? 0) > 0)
+          .map((entry) => ({ ...entry, retired: true }));
+
         const assignment = await tx.assignment.update({
           where: { id: input.assignmentId },
-          data: { ...writableFields(spec, pointValue), instructionsCommitSha },
+          data: {
+            ...writableFields(spec, pointValue),
+            scoredSections: [...spec.sections, ...retired] as never,
+            instructionsCommitSha,
+          },
           select: assignmentFields,
         });
         const warnings = findings.filter((f) => f.severity === "warning");
@@ -2017,7 +2158,9 @@ export async function copyAssignmentInto(
     handInMethods: source.handInMethods,
     acceptedFileTypes: source.acceptedFileTypes,
     submissionInstructions: source.submissionInstructions,
-    sections: source.scoredSections,
+    // A retired section belongs to the reviews of the assignment it was graded in, and the copy
+    // has none.
+    sections: readSections(source.scoredSections).filter((entry) => entry.retired !== true),
     rubricId: source.rubricId,
     ...(source.kind === "REPO"
       ? {
@@ -2086,9 +2229,10 @@ async function freeRepoNameIn(db: Db, courseId: string, base: string): Promise<s
 }
 
 /**
- * The sections whose skill or heading differs between a stored declaration and the one about
- * to replace it, matched by key. A section new to the declaration or gone from it has no rounds
- * to carry anything across, so neither appears here.
+ * The sections whose skill, heading or label differs between a stored declaration and the one
+ * about to replace it, matched by key. A section new to the declaration or gone from it has no
+ * rounds to carry anything across, so neither appears here. A retired section the new
+ * declaration restores is compared too, because its earlier rounds still carry its key.
  */
 function retagsBetween(
   before: unknown,
@@ -2100,16 +2244,28 @@ function retagsBetween(
   previousLabel: string;
   skill: { from: string | null; to: string | null } | null;
   heading: { from: string | null; to: string | null } | null;
+  /** The new label when it changed, for the copies earlier rounds hold. */
+  renamed: { to: string } | null;
 }[] {
-  const was = new Map(declaredUnits(before).map((unit) => [unit.key, unit]));
+  const was = new Map(
+    [...declaredUnits(before), ...retiredUnits(before)].map((unit) => [unit.key, unit]),
+  );
   const changes = [];
   for (const unit of declaredUnits(after)) {
     const old = was.get(unit.key);
     if (!old) continue;
     const skill = old.skillId !== unit.skillId ? { from: old.skillId, to: unit.skillId } : null;
     const heading = old.heading !== unit.heading ? { from: old.heading, to: unit.heading } : null;
-    if (skill === null && heading === null) continue;
-    changes.push({ key: unit.key, label: unit.label, previousLabel: old.label, skill, heading });
+    const renamed = old.label !== unit.label ? { to: unit.label } : null;
+    if (skill === null && heading === null && renamed === null) continue;
+    changes.push({
+      key: unit.key,
+      label: unit.label,
+      previousLabel: old.label,
+      skill,
+      heading,
+      renamed,
+    });
   }
   return changes;
 }
@@ -2123,4 +2279,29 @@ function roundSectionsOf(change: { key: string; previousLabel: string }) {
   return {
     OR: [{ sectionKey: change.key }, { sectionKey: null, sectionType: change.previousLabel }],
   };
+}
+
+/**
+ * For each section key of an assignment, how many submissions have a review that
+ * scored the section. A review waiting for approval counts, because approving it later needs the section; a superseded or failed one does not. A submission reviewed three times counts once.
+ */
+async function reviewedSubmissionsBySection(
+  db: Pick<Db, "gradingDraftSection">,
+  assignmentId: string,
+): Promise<Map<string, number>> {
+  const rows = await db.gradingDraftSection.findMany({
+    where: {
+      sectionKey: { not: null },
+      gradingDraft: { status: { notIn: ["SUPERSEDED", "FAILED"] }, submission: { assignmentId } },
+    },
+    select: { sectionKey: true, gradingDraft: { select: { submissionId: true } } },
+  });
+  const submissions = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const key = row.sectionKey!;
+    const seen = submissions.get(key) ?? new Set<string>();
+    seen.add(row.gradingDraft.submissionId);
+    submissions.set(key, seen);
+  }
+  return new Map([...submissions].map(([key, seen]) => [key, seen.size]));
 }

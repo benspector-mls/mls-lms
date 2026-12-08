@@ -95,6 +95,21 @@ function runsOf(sections: SectionDraft[]): Run[] {
 
 type Suggestion = { skillId: string | null; reason: string };
 
+/** What "Suggest sections" reads: the template's documents, or the chosen rubric's text. */
+export type SuggestSource =
+  | {
+      kind: "template";
+      templateRepo: string;
+      templateRef: string | null;
+      instructionsPath: string | null;
+      /** True when the model grades the sections and a test runner is chosen. */
+      choosesTests: boolean;
+    }
+  | { kind: "rubric"; rubricId: string };
+
+/** Suggested sections waiting for the instructor to use or dismiss them. */
+type Proposal = { sections: SectionDraft[]; notes: string[] };
+
 export function SectionList({
   sections,
   skillGroups,
@@ -103,6 +118,9 @@ export function SectionList({
   courseId,
   title,
   template,
+  suggestSource,
+  retired,
+  reviewedBySection,
   onChange,
 }: {
   sections: SectionDraft[];
@@ -115,9 +133,16 @@ export function SectionList({
   title: string;
   /** The template whose tests a section may choose from, or null for a kind with no repository. */
   template: { templateRepo: string; templateRef: string | null } | null;
+  /** What sections are suggested from, or null when the assignment names nothing to read. */
+  suggestSource: SuggestSource | null;
+  /** The retired sections, which a suggestion with the same label brings back under its key. */
+  retired: SectionDraft[];
+  /** For each section key, how many submissions have a review, released or waiting, that scored it. */
+  reviewedBySection: Readonly<Record<string, number>>;
   onChange: (next: SectionDraft[]) => void;
 }) {
   const trpc = useTRPC();
+  const [proposal, setProposal] = React.useState<Proposal | null>(null);
 
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [bulkSkill, setBulkSkill] = React.useState<string>(NO_SKILL);
@@ -154,6 +179,29 @@ export function SectionList({
           return;
         }
         toast.success(`${kept.length} suggestions.`);
+      },
+      onError: (error) => toast.error(error.message),
+    }),
+  );
+
+  const suggestSectionsCall = useMutation(
+    trpc.assignments.suggestSections.mutationOptions({
+      onSuccess: (result) => {
+        if (result.sections.length === 0) {
+          toast.error("Nothing in what was read is a scored section, so none was suggested.");
+          return;
+        }
+        // Every section of an assignment is graded one way, so a suggestion takes the way the
+        // sections above are graded. A hand-graded section holds no tests.
+        const byHand = current.current.some((section) => section.grading === "manual");
+        setProposal({
+          sections: result.sections.map((section): SectionDraft => {
+            const { tests, ...rest } = section;
+            if (byHand) return { grading: "manual", ...rest };
+            return tests ? { grading: "ai", ...rest, tests } : { grading: "ai", ...rest };
+          }),
+          notes: result.notes,
+        });
       },
       onError: (error) => toast.error(error.message),
     }),
@@ -289,6 +337,31 @@ export function SectionList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        {suggestSource !== null && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={suggestSectionsCall.isPending}
+            onClick={() =>
+              suggestSectionsCall.mutate({
+                courseId,
+                title,
+                source: suggestSource,
+                // The sections in the list first, so a label held by both a listed and a
+                // retired section matches the listed one.
+                existing: [...sections, ...retired].map((section) => ({
+                  key: section.key,
+                  label: section.label,
+                  ...(section.skillId ? { skillId: section.skillId } : {}),
+                })),
+              })
+            }
+          >
+            <Sparkles data-icon="inline-start" />
+            {suggestSectionsCall.isPending ? "Reading…" : "Suggest sections"}
+          </Button>
+        )}
         {skillGroups.length > 0 && sections.length > 0 && (
           <Button
             type="button"
@@ -317,6 +390,21 @@ export function SectionList({
           </Button>
         )}
       </div>
+
+      {proposal !== null && (
+        <SuggestedSections
+          proposal={proposal}
+          sections={sections}
+          reviewedBySection={reviewedBySection}
+          onUse={() => {
+            setSelected(new Set());
+            setSuggestions(new Map());
+            onChange(proposal.sections);
+            setProposal(null);
+          }}
+          onDismiss={() => setProposal(null)}
+        />
+      )}
 
       {sections.length > 0 && (
         <ol className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
@@ -374,6 +462,7 @@ export function SectionList({
                         return copy;
                       });
                     }}
+                    reviewedSubmissions={reviewedBySection[section.key] ?? 0}
                     onRemove={() => remove(index)}
                   />
                 );
@@ -432,6 +521,7 @@ function SectionRow({
   onSelect,
   onChange,
   onTakeSuggestion,
+  reviewedSubmissions,
   onRemove,
 }: {
   section: SectionDraft;
@@ -456,6 +546,8 @@ function SectionRow({
   onSelect: (checked: boolean) => void;
   onChange: (next: SectionDraft) => void;
   onTakeSuggestion: () => void;
+  /** How many submissions have a review, released or waiting, that scored this section. */
+  reviewedSubmissions: number;
   onRemove: () => void;
 }) {
   const own = findings.filter((finding) => finding.path.startsWith(`sections.${index}.`));
@@ -530,8 +622,12 @@ function SectionRow({
             variant="ghost"
             size="icon-sm"
             onClick={onRemove}
-            title="Remove"
-            aria-label={`Remove section ${index + 1}`}
+            title={
+              reviewedSubmissions > 0
+                ? `Retire: ${submissionsText(reviewedSubmissions)} already graded on this section`
+                : "Remove"
+            }
+            aria-label={`${reviewedSubmissions > 0 ? "Retire" : "Remove"} section ${index + 1}`}
           >
             <Trash2 />
           </Button>
@@ -606,6 +702,126 @@ function SectionRow({
 }
 
 /** One choice in a searchable picker: its id and the name it is found by. */
+/** "1 submission" or "4 submissions". */
+function submissionsText(count: number): string {
+  return count === 1 ? "1 submission" : `${count} submissions`;
+}
+
+/**
+ * The suggested sections, shown before they replace the list, with what the instructor should
+ * look at: the notes about tests, and how many of the sections above would be removed or retired.
+ */
+function SuggestedSections({
+  proposal,
+  sections,
+  reviewedBySection,
+  onUse,
+  onDismiss,
+}: {
+  proposal: Proposal;
+  sections: SectionDraft[];
+  reviewedBySection: Readonly<Record<string, number>>;
+  onUse: () => void;
+  onDismiss: () => void;
+}) {
+  const kept = new Set(proposal.sections.map((section) => section.key));
+  const replaced = sections.filter((section) => !kept.has(section.key));
+  const retiring = replaced.filter((section) => (reviewedBySection[section.key] ?? 0) > 0).length;
+  const points = proposal.sections.reduce((total, section) => total + section.pointValue, 0);
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 px-3 py-3">
+      <p className="text-sm font-medium">
+        {proposal.sections.length} suggested{" "}
+        {proposal.sections.length === 1 ? "section" : "sections"}, {points}{" "}
+        {points === 1 ? "point" : "points"}
+      </p>
+      <ol className="flex max-h-72 flex-col gap-0.5 overflow-y-auto text-xs">
+        {proposal.sections.map((section) => (
+          <li key={section.key} className="flex gap-2">
+            <span className="min-w-0 flex-1">
+              {section.heading ? (
+                <span className="text-muted-foreground">{section.heading} › </span>
+              ) : null}
+              {section.label}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              {section.pointValue} {section.pointValue === 1 ? "pt" : "pts"}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {proposal.notes.map((note, index) => (
+        <p key={index} className="text-xs text-amber-700 dark:text-amber-300">
+          {note}
+        </p>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Using these replaces the sections below. A suggestion with the same name as a section below
+        keeps that section&apos;s skill and its earlier reviews.
+        {replaced.length > 0 &&
+          ` ${replaced.length} of the sections below ${replaced.length === 1 ? "has" : "have"} no match and will be removed.`}
+        {retiring > 0 &&
+          ` ${retiring} of those ${retiring === 1 ? "was" : "were"} scored in a review and will be retired instead.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" onClick={onUse}>
+          Use these sections
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The sections removed from the assignment after a review had scored them, behind a
+ * line that opens. Each can be restored to the list above.
+ */
+export function RetiredSections({
+  retired,
+  reviewedBySection,
+  onRestore,
+}: {
+  retired: SectionDraft[];
+  reviewedBySection: Readonly<Record<string, number>>;
+  onRestore: (section: SectionDraft) => void;
+}) {
+  if (retired.length === 0) return null;
+  return (
+    <details className="rounded-lg border border-border bg-card px-3 py-2">
+      <summary className="cursor-pointer text-sm text-muted-foreground">
+        Retired sections ({retired.length})
+      </summary>
+      <p className="mt-2 text-xs text-muted-foreground">
+        A retired section stays on the reviews that scored it. It is no longer graded and it does
+        not count toward the assignment&apos;s points.
+      </p>
+      <ul className="mt-2 flex flex-col divide-y divide-border">
+        {retired.map((section) => (
+          <li key={section.key} className="flex items-center gap-3 py-1.5 text-sm">
+            <span className="min-w-0 flex-1">
+              {section.heading ? (
+                <span className="text-muted-foreground">{section.heading} › </span>
+              ) : null}
+              {section.label}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {section.pointValue} {section.pointValue === 1 ? "pt" : "pts"} ·{" "}
+              {submissionsText(reviewedBySection[section.key] ?? 0)} graded
+            </span>
+            <Button type="button" variant="outline" size="xs" onClick={() => onRestore(section)}>
+              Restore
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 type SkillChoice = { id: string; name: string };
 
 const NOTHING: SkillChoice = { id: NO_SKILL, name: "Nothing" };

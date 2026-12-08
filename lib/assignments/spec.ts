@@ -427,7 +427,8 @@ export type DeclaredUnit = {
 };
 
 /**
- * Every section of a stored `scored_sections` column as one scored unit, in declared order.
+ * Every section of a stored `scored_sections` column that is still graded, as one scored unit,
+ * in declared order. A retired section is left out; `retiredUnits` reads those.
  *
  * The one reading of the column that every round-shaped reader shares: the blank round a hand
  * grade opens, the sections the model fills, the order a round's sections are read in, and the
@@ -439,7 +440,21 @@ export type DeclaredUnit = {
  * defaulted" rule exists to prevent, and skipping it is visible where a zero would not be.
  */
 export function declaredUnits(sections: unknown): DeclaredUnit[] {
-  return readSections(sections).flatMap((entry) => {
+  return unitsOf(readSections(sections).filter((entry) => entry.retired !== true));
+}
+
+/**
+ * The retired sections of a stored `scored_sections` column: sections removed from the
+ * assignment after a review had scored them. Each stays in the column so that the
+ * save procedure can still find it by key, to restore it or to rename it. No grader, hand
+ * grade or point total reads these, which is why `declaredUnits` leaves them out.
+ */
+export function retiredUnits(sections: unknown): DeclaredUnit[] {
+  return unitsOf(readSections(sections).filter((entry) => entry.retired === true));
+}
+
+function unitsOf(entries: Record<string, unknown>[]): DeclaredUnit[] {
+  return entries.flatMap((entry) => {
     if (typeof entry.key !== "string" || entry.key === "") return [];
     if (typeof entry.label !== "string" || entry.label === "") return [];
     if (typeof entry.pointValue !== "number" || !Number.isFinite(entry.pointValue)) return [];
@@ -457,9 +472,11 @@ export function declaredUnits(sections: unknown): DeclaredUnit[] {
   });
 }
 
-/** How each section of a stored `scored_sections` column is graded. */
+/** How each section of a stored `scored_sections` column is graded, leaving out retired ones. */
 export function sectionGradingModes(sections: unknown): ("ai" | "manual")[] {
-  return readSections(sections).map((section) => (section.grading === "manual" ? "manual" : "ai"));
+  return readSections(sections)
+    .filter((section) => section.retired !== true)
+    .map((section) => (section.grading === "manual" ? "manual" : "ai"));
 }
 
 /**
@@ -698,7 +715,8 @@ const noRepository = {
         ctx.addIssue({
           code: "custom",
           path: [index, "tests"],
-          message: "An assignment with no repository runs no tests, so a section cannot choose any.",
+          message:
+            "An assignment with no repository runs no tests, so a section cannot choose any.",
         });
       }
     });

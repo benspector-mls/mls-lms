@@ -1,8 +1,5 @@
-import {
-  namedAfter,
-  proposeSections,
-  type TemplateContents,
-} from "@/lib/assignments/propose-sections";
+import { proposeSections, type TemplateContents } from "@/lib/assignments/propose-sections";
+import { namedAfter } from "@/lib/assignments/test-names";
 
 /**
  * What a template implies about an assignment's sections.

@@ -18,9 +18,11 @@ import { toast } from "sonner";
 import { TemplateFilesEditor } from "@/components/instructor/template-files";
 import {
   Field,
+  RetiredSections,
   SearchablePicker,
   SectionList,
   type SectionDraft,
+  type SuggestSource,
 } from "@/components/instructor/section-editor";
 import { studentRepoName } from "@/lib/courses/course-slug";
 import { MarkdownEditor } from "@/components/markdown-editor";
@@ -206,6 +208,11 @@ type FormState = {
   /** Whether files the fellow created are graded. */
   gradesCreatedFiles: boolean;
   sections: SectionDraft[];
+  /**
+   * Sections removed after a review scored them. Shown under the section list, where
+   * each can be restored, and never sent: the save procedure retires a removed section itself.
+   */
+  retired: SectionDraft[];
 };
 
 /** What the kind is called on screen, and what it means in one line. */
@@ -873,6 +880,49 @@ function Editor({
   // Which mode this assignment is already committed to, so only that one is offered.
   const hasAiSection = (state?.sections ?? []).some((section) => section.grading === "ai");
   const hasManualSection = (state?.sections ?? []).some((section) => section.grading === "manual");
+
+  const reviewedBySection: Readonly<Record<string, number>> =
+    existing?.reviewedSubmissionsBySection ?? {};
+  /**
+   * Replaces the section list. A section the new list leaves out goes to the retired list when a
+   * review scored it, and a retired section the new list holds leaves the retired list.
+   * Every change to the list goes through here, so removing one section, switching how the
+   * assignment is graded and using a suggestion all retire the same way.
+   */
+  const setSections = (next: SectionDraft[]) => {
+    if (!state) return;
+    const kept = new Set(next.map((section) => section.key));
+    const nowRetired = state.sections.filter(
+      (section) => !kept.has(section.key) && (reviewedBySection[section.key] ?? 0) > 0,
+    );
+    setState({
+      ...state,
+      sections: next,
+      retired: [...state.retired.filter((section) => !kept.has(section.key)), ...nowRetired],
+    });
+  };
+
+  /*
+    What "Suggest sections" reads. A repository assignment's template, once the form names one;
+    read from the settled text so a half-typed name is never sent. An assignment with no
+    repository has only its rubric to read, so nothing is offered until the model grades it and
+    a rubric is chosen.
+  */
+  let suggestSource: SuggestSource | null = null;
+  if (state && isRepoKind(state.kind)) {
+    const repo = (settled?.templateRepo ?? "").trim();
+    if (repo !== "") {
+      suggestSource = {
+        kind: "template",
+        templateRepo: repo,
+        templateRef: state.templateRef,
+        instructionsPath: state.instructionsPath === "" ? null : state.instructionsPath,
+        choosesTests: hasAiSection && state.runnerPreset !== NO_RUNNER,
+      };
+    }
+  } else if (state && hasAiSection && state.rubricId !== "") {
+    suggestSource = { kind: "rubric", rubricId: state.rubricId };
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
@@ -1670,6 +1720,9 @@ function Editor({
                 )}
 
                 <SectionList
+                  suggestSource={suggestSource}
+                  retired={state.retired}
+                  reviewedBySection={reviewedBySection}
                   sections={state.sections}
                   skillGroups={context.skillGroups}
                   findings={findings}
@@ -1681,7 +1734,35 @@ function Editor({
                       ? { templateRepo: state.templateRepo, templateRef: state.templateRef }
                       : null
                   }
-                  onChange={(sections) => setState({ ...state, sections })}
+                  onChange={setSections}
+                />
+
+                <RetiredSections
+                  retired={state.retired}
+                  reviewedBySection={reviewedBySection}
+                  onRestore={(section) => {
+                    // Restored in the way the sections above are graded, because an assignment
+                    // grades every section one way. A hand-graded section holds no tests.
+                    // Into an empty list, it keeps the way it was graded before.
+                    const byHand =
+                      state.sections.length === 0 ? section.grading === "manual" : hasManualSection;
+                    if (!byHand) {
+                      setSections([...state.sections, { ...section, grading: "ai" }]);
+                      return;
+                    }
+                    const { key, label, heading, pointValue, skillId } = section;
+                    setSections([
+                      ...state.sections,
+                      {
+                        grading: "manual",
+                        key,
+                        label,
+                        pointValue,
+                        ...(heading ? { heading } : {}),
+                        ...(skillId ? { skillId } : {}),
+                      },
+                    ]);
+                  }}
                 />
 
                 {/*
@@ -1706,12 +1787,7 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setState({
-                          ...state,
-                          sections: [...state.sections, aiSection()],
-                        })
-                      }
+                      onClick={() => setSections([...state.sections, aiSection()])}
                     >
                       <Plus data-icon="inline-start" />
                       Section the model grades
@@ -1721,9 +1797,7 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setState({ ...state, sections: [...state.sections, manualSection()] })
-                      }
+                      onClick={() => setSections([...state.sections, manualSection()])}
                     >
                       <Plus data-icon="inline-start" />
                       Section graded by hand
@@ -1733,7 +1807,7 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setState({ ...state, sections: [manualSection()] })}
+                      onClick={() => setSections([manualSection()])}
                     >
                       <PencilLine data-icon="inline-start" />
                       Grade this by hand instead
@@ -1744,10 +1818,7 @@ function Editor({
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        setState({
-                          ...state,
-                          sections: [isRepoKind(state.kind) ? aiSection() : wholeGradeSection()],
-                        })
+                        setSections([isRepoKind(state.kind) ? aiSection() : wholeGradeSection()])
                       }
                     >
                       <Sparkles data-icon="inline-start" />
@@ -2386,6 +2457,7 @@ function blankDraft({
         : existingState && existingState.sections.length > 0
           ? existingState.sections
           : [manualSection()],
+    retired: existingState?.retired ?? [],
     rubricId: existingState?.rubricId ?? "",
     // A repository assignment reads its README as the instructions until the instructor chooses
     // another file. A kind with no repository has no template to choose any of these from.
@@ -2397,6 +2469,11 @@ function blankDraft({
 }
 
 function fromDraft(draft: Draft): FormState {
+  // Empty for an assignment saved before `scored_sections` existed, which the form shows and
+  // refuses to save until `convert:sections` has written its declaration.
+  const stored = (Array.isArray(draft.scoredSections) ? draft.scoredSections : []) as (
+    SectionDraft | (SectionDraft & { retired: true })
+  )[];
   return {
     kind: draft.kind as Kind,
     title: draft.title,
@@ -2434,10 +2511,16 @@ function fromDraft(draft: Draft): FormState {
     instructionsCommitSha: draft.instructionsCommitSha,
     gradedPaths: draft.gradedPaths,
     gradesCreatedFiles: draft.gradesCreatedFiles,
-    // Empty for an assignment saved before `scored_sections` existed, which the form shows and
-    // refuses to save until `convert:sections` has written its declaration.
-    sections: (Array.isArray(draft.scoredSections) ? draft.scoredSections : []) as SectionDraft[],
+    sections: stored.filter((section) => !("retired" in section)).map(withoutRetiredMark),
+    retired: stored.filter((section) => "retired" in section).map(withoutRetiredMark),
   };
+}
+
+/** A stored section as the form holds it, without the mark that says it is retired. */
+function withoutRetiredMark(section: SectionDraft & { retired?: true }): SectionDraft {
+  const copy = { ...section };
+  delete copy.retired;
+  return copy;
 }
 
 /**
