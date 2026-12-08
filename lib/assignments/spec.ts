@@ -588,6 +588,18 @@ const githubName = z
   .max(100)
   .regex(/^[A-Za-z0-9._-]+$/, "may contain only letters, numbers, dot, underscore, and hyphen");
 
+/** A file's path inside a repository: no leading slash and no `.` or `..` segment. */
+const repositoryPath = z
+  .string()
+  .min(1)
+  .max(1000)
+  .refine(
+    (path) =>
+      !path.startsWith("/") &&
+      !path.split("/").some((segment) => segment === "" || segment === "." || segment === ".."),
+    "must be a path inside the repository",
+  );
+
 const shared = {
   title: z.string().min(1).max(200),
   /**
@@ -649,6 +661,11 @@ const shared = {
  */
 const noRepository = {
   templateRepo: z.null().default(null),
+  // With no template there is no instructions file to read and no file list to choose from.
+  instructionsPath: z.null().default(null),
+  instructionsCommitSha: z.null().default(null),
+  gradedPaths: z.array(z.never()).max(0).default([]),
+  gradesCreatedFiles: z.literal(false).default(false),
   /**
    * No repository means no reference solutions.
    *
@@ -910,6 +927,29 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       /** Checked against `lib/sandbox/presets.ts` below, not just required to be non-empty. */
       runnerPreset: z.string().min(1).default("none"),
       runnerConfig: z.record(z.string(), z.unknown()).nullable().default(null),
+      /**
+       * The template file given to the model as the assignment's instructions, or null for
+       * none. Read from the template, never from the fellow's copy, so every fellow is graded
+       * against the same instructions.
+       */
+      instructionsPath: repositoryPath.nullable().default(null),
+      /**
+       * The template commit the instructions are read at. Null asks the server to record the
+       * template's latest commit, which it does when the template or the path is new.
+       */
+      instructionsCommitSha: z
+        .string()
+        .regex(/^[0-9a-f]{40}$/, "must be a full commit id")
+        .nullable()
+        .default(null),
+      /** The template files whose changes are graded. */
+      gradedPaths: z
+        .array(repositoryPath)
+        .max(5000)
+        .default([])
+        .refine((paths) => new Set(paths).size === paths.length, "no duplicates"),
+      /** Whether files the fellow created are graded. */
+      gradesCreatedFiles: z.boolean().default(false),
       /** A repository assignment is distributed from a template, not from a document. */
       templateDriveUrl: z.null().default(null),
       ...noReferenceDocs,

@@ -248,6 +248,22 @@ export async function validateAssignmentDraft(
     }
   }
 
+  // ---- Files graded: a repository assignment the model grades has to grade some file ----
+  //
+  // A warning, because the assignment can be saved and corrected later, and the instructor
+  // should learn here that no pull request could be graded rather than at the first Generate.
+  if (
+    spec.kind === "REPO" &&
+    spec.rubricId !== null &&
+    spec.gradedPaths.length === 0 &&
+    !spec.gradesCreatedFiles
+  ) {
+    warn(
+      "gradedPaths",
+      "No file is graded. Check the files the fellow changes, or check Files created by the student.",
+    );
+  }
+
   // ---- Skills: every "Skill Assessed" has to be in this program's taxonomy ----
   //
   // The taxonomy is the one for the course's program's discipline. A skill from the other

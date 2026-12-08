@@ -29,6 +29,12 @@
  * the template repository when no round exists. Every new section is untagged: no script writes
  * a skill, because the tag is a judgment an instructor makes.
  *
+ * **Then the files.** A second pass gives every repository assignment the model grades its
+ * instructions file and its "Files graded" checklist, where it holds neither: `README.md` at the
+ * template's latest commit when the template has one, and the template files the earlier rules
+ * would have sent to the model for the assignment's section types. "Files created by the
+ * student" is turned on where `filesFromTemplate` says, and the run prints why.
+ *
  * **What is refused rather than guessed.** A section whose rows sum to a different total than it
  * is worth; a section with no round and a template that proposes nothing for its type; a template
  * that cannot be read, including for a section whose pattern needs resolving; an assignment whose
@@ -47,6 +53,7 @@ import {
   type DeclaredTest,
   type TemplateTest,
 } from "../lib/assignments/test-names";
+import { belongsToSection } from "../lib/grade/classify";
 import { isSectionType, SECTION_TYPE_REGISTRY } from "../lib/section-types";
 
 loadEnv({ path: ".env.local", quiet: true });
@@ -349,6 +356,40 @@ export function toScoredColumns(entries: Entry[]): ScoredColumns {
   return { ok: true, rubricId: [...rubricIds][0] ?? null, scoredSections };
 }
 
+/**
+ * Template files no section is graded on: tests, the package manifest, the README, tool
+ * configuration, and anything in a folder or file whose name starts with a dot.
+ */
+function isNeverGraded(path: string): boolean {
+  return (
+    /(^|\/)(tests?|__tests__|hooks|scores)\//.test(path) ||
+    /(^|\/)package\.json$/.test(path) ||
+    /(^|\/)README\.md$/i.test(path) ||
+    /(^|\/)(jest|vitest|eslint)\.config\./.test(path) ||
+    /(^|\/)\./.test(path)
+  );
+}
+
+/**
+ * The "Files graded" checklist an assignment should start with, from the types its sections had
+ * and the template's files.
+ *
+ * A template file is checked when the earlier rules would have sent it to the model for any of
+ * the assignment's section types. "Files created by the student" is left off for every
+ * assignment, because no repository assignment asks fellows to add a file of their own.
+ */
+export function filesFromTemplate(types: readonly string[], paths: readonly string[]): string[] {
+  const candidates = paths.filter((path) => !isNeverGraded(path));
+  const graded = new Set<string>();
+  for (const type of new Set(types)) {
+    if (!isSectionType(type)) continue;
+    for (const path of candidates) {
+      if (belongsToSection(path, type)) graded.add(path);
+    }
+  }
+  return [...graded].sort((x, y) => x.localeCompare(y));
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
   const { db } = await import("../lib/prisma");
@@ -362,6 +403,10 @@ async function main() {
       title: true,
       legacySections: true,
       scoredSections: true,
+      kind: true,
+      instructionsPath: true,
+      gradedPaths: true,
+      gradesCreatedFiles: true,
       templateRepo: true,
       templateRef: true,
       runnerPreset: true,
@@ -372,6 +417,7 @@ async function main() {
   let changed = 0;
   let untouched = 0;
   const refused: string[] = [];
+  let filesChanged = 0;
 
   for (const assignment of assignments) {
     if (Array.isArray(assignment.scoredSections)) {
@@ -476,13 +522,77 @@ async function main() {
     changed += 1;
   }
 
+  /*
+    The second pass: the instructions file and the "Files graded" checklist of every repository
+    assignment the model grades and that holds neither yet. Read from the section types the
+    earlier declaration holds and from the template's files as they are now.
+  */
+  const { readTemplateFiles } = await import("../lib/assignments/template-files");
+  for (const assignment of assignments) {
+    if (assignment.kind !== "REPO" || !assignment.templateRepo) continue;
+    if (
+      assignment.instructionsPath !== null ||
+      assignment.gradedPaths.length > 0 ||
+      assignment.gradesCreatedFiles
+    ) {
+      continue;
+    }
+    const types = readSections(assignment.legacySections).flatMap((entry) =>
+      entry.grading !== "manual" && typeof entry.type === "string" ? [entry.type] : [],
+    );
+    if (types.length === 0) continue;
+
+    const where = `${assignment.course.name} › ${assignment.title}`;
+    if (!isGithubAppConfigured()) {
+      refused.push(`${where}: the GitHub App is not configured, so its template was not read`);
+      continue;
+    }
+    let template;
+    try {
+      template = await readTemplateFiles(assignment.templateRepo);
+    } catch (err) {
+      refused.push(
+        `${where}: the template's files could not be listed ` +
+          `(${err instanceof Error ? err.message : String(err)})`,
+      );
+      continue;
+    }
+
+    const gradedPaths = filesFromTemplate(types, template.paths);
+    const instructionsPath = template.paths.includes("README.md") ? "README.md" : null;
+    console.log(`${where}: files`);
+    console.log(
+      instructionsPath
+        ? `  - instructions: README.md at ${template.commitSha.slice(0, 7)}`
+        : `  - no instructions file, because the template has no README.md`,
+    );
+    console.log(
+      gradedPaths.length > 0
+        ? `  - ${gradedPaths.length} file(s) checked: ${gradedPaths.join(", ")}`
+        : `  - no file checked, because no template file matches the earlier rules; ` +
+            `check its files on the form`,
+    );
+    if (apply) {
+      await db.assignment.update({
+        where: { id: assignment.id },
+        data: {
+          instructionsPath,
+          instructionsCommitSha: instructionsPath ? template.commitSha : null,
+          gradedPaths,
+        },
+      });
+    }
+    filesChanged += 1;
+  }
+
   console.log("");
   console.log(
     `${apply ? "Converted" : "Would convert"} ${changed} assignment(s); ${untouched} already ` +
-      `hold scored sections; ${refused.length} left alone.`,
+      `hold scored sections; ${apply ? "set" : "would set"} the graded files of ` +
+      `${filesChanged}; ${refused.length} left alone.`,
   );
   for (const line of refused) console.log(`  ! ${line}`);
-  if (!apply && changed > 0) console.log("\nRun again with --apply to write these.");
+  if (!apply && changed + filesChanged > 0) console.log("\nRun again with --apply to write these.");
 
   await db.$disconnect();
 }

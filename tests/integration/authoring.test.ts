@@ -742,6 +742,82 @@ describe("editing one", () => {
   });
 
   /*
+    The commit the instructions are read at moves only when the instructor moves it, so every
+    fellow on an assignment is graded against the same instructions. Recording a commit for a new
+    template or path asks GitHub, which this suite has no access to, so what is held here is the
+    cases that ask nothing: an unchanged save keeps the commit, a commit the draft names for the
+    same file replaces it, and a commit named for another file is not kept.
+  */
+  it("the instructions commit is kept by an unchanged save and moved only by a named commit", async () => {
+    const first = "a".repeat(40);
+    const second = "b".repeat(40);
+    const draft = {
+      ...fixture.draft,
+      assignmentRepoName: "swe-1-4-loops-authored",
+      title: `${MARKER} renamed`,
+      instructionsPath: "README.md",
+      gradedPaths: ["src/from-scratch.js"],
+      gradesCreatedFiles: true,
+    };
+    const stored = () =>
+      tx().assignment.findUniqueOrThrow({
+        where: { id: untouchedId },
+        select: {
+          instructionsPath: true,
+          instructionsCommitSha: true,
+          gradedPaths: true,
+          gradesCreatedFiles: true,
+        },
+      });
+
+    // Written straight to the row, as a save that recorded `first` for this file would leave it.
+    await tx().assignment.update({
+      where: { id: untouchedId },
+      data: { instructionsPath: "README.md", instructionsCommitSha: first },
+    });
+
+    // The form sends no commit when it has none to name, and sends the stored one otherwise.
+    await asInstructor().assignments.update({ assignmentId: untouchedId, draft });
+    expect((await stored()).instructionsCommitSha).toBe(first);
+    await asInstructor().assignments.update({
+      assignmentId: untouchedId,
+      draft: { ...draft, instructionsCommitSha: first },
+    });
+    expect((await stored()).instructionsCommitSha).toBe(first);
+
+    await asInstructor().assignments.update({
+      assignmentId: untouchedId,
+      draft: { ...draft, instructionsCommitSha: second },
+    });
+    expect((await stored()).instructionsCommitSha).toBe(second);
+
+    expect(await stored()).toEqual({
+      instructionsPath: "README.md",
+      instructionsCommitSha: second,
+      gradedPaths: ["src/from-scratch.js"],
+      gradesCreatedFiles: true,
+    });
+
+    // A commit named for the earlier file is not carried onto another file. This suite cannot
+    // reach GitHub to read the latest commit, so none is recorded.
+    await asInstructor().assignments.update({
+      assignmentId: untouchedId,
+      draft: { ...draft, instructionsPath: "docs/GUIDE.md", instructionsCommitSha: second },
+    });
+    expect(await stored()).toMatchObject({
+      instructionsPath: "docs/GUIDE.md",
+      instructionsCommitSha: null,
+    });
+
+    // With no instructions file there is no commit to hold.
+    await asInstructor().assignments.update({
+      assignmentId: untouchedId,
+      draft: { ...draft, instructionsPath: null, instructionsCommitSha: second },
+    });
+    expect((await stored()).instructionsCommitSha).toBeNull();
+  });
+
+  /*
     Renaming the repository is refused once anybody holds a repository under the old name, because
     renaming it here would not rename theirs and every later lookup would miss. The reference
     assignment is the one somebody has accepted.

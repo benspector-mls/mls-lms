@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { TemplateFilesEditor } from "@/components/instructor/template-files";
 import {
   Field,
   SearchablePicker,
@@ -196,6 +197,14 @@ type FormState = {
   teamSetId: string | null;
   /** The one rubric the model grades every section against; empty until one is chosen. */
   rubricId: string;
+  /** The template file read as the instructions; empty for none. */
+  instructionsPath: string;
+  /** The template commit the instructions are read at, or null until a save records it. */
+  instructionsCommitSha: string | null;
+  /** The template files whose changes are graded. */
+  gradedPaths: string[];
+  /** Whether files the fellow created are graded. */
+  gradesCreatedFiles: boolean;
   sections: SectionDraft[];
 };
 
@@ -292,6 +301,16 @@ function toDraft(state: FormState): unknown {
       templateRef: state.templateRef,
       runnerPreset: state.runnerPreset,
       runnerConfig: state.runnerConfig,
+      // Sent only while the model grades the sections, which is when the form shows the choice.
+      // An assignment graded by hand reads no instructions, and sending the default would make
+      // the save ask GitHub for a commit the instructor never sees.
+      instructionsPath:
+        state.instructionsPath !== "" && state.sections.some((section) => section.grading === "ai")
+          ? state.instructionsPath
+          : null,
+      instructionsCommitSha: state.instructionsCommitSha,
+      gradedPaths: state.gradedPaths,
+      gradesCreatedFiles: state.gradesCreatedFiles,
     };
   }
 
@@ -1625,6 +1644,31 @@ function Editor({
                   </Field>
                 )}
 
+                {isRepoKind(state.kind) && hasAiSection && (
+                  <TemplateFilesEditor
+                    courseId={courseId}
+                    // The settled text, so the template is read once typing stops and not once
+                    // for each character.
+                    templateRepo={settled?.templateRepo ?? ""}
+                    value={{
+                      instructionsPath: state.instructionsPath,
+                      instructionsCommitSha: state.instructionsCommitSha,
+                      gradedPaths: state.gradedPaths,
+                      gradesCreatedFiles: state.gradesCreatedFiles,
+                    }}
+                    storedInstructions={
+                      existing
+                        ? {
+                            templateRepo: existing.templateRepo ?? "",
+                            instructionsPath: existing.instructionsPath ?? "",
+                          }
+                        : null
+                    }
+                    findings={findings}
+                    onChange={(files) => setState({ ...state, ...files })}
+                  />
+                )}
+
                 <SectionList
                   sections={state.sections}
                   skillGroups={context.skillGroups}
@@ -2343,6 +2387,12 @@ function blankDraft({
           ? existingState.sections
           : [manualSection()],
     rubricId: existingState?.rubricId ?? "",
+    // A repository assignment reads its README as the instructions until the instructor chooses
+    // another file. A kind with no repository has no template to choose any of these from.
+    instructionsPath: repo ? existingState?.instructionsPath || "README.md" : "",
+    instructionsCommitSha: repo ? (existingState?.instructionsCommitSha ?? null) : null,
+    gradedPaths: repo ? (existingState?.gradedPaths ?? []) : [],
+    gradesCreatedFiles: repo ? (existingState?.gradesCreatedFiles ?? false) : false,
   };
 }
 
@@ -2380,6 +2430,10 @@ function fromDraft(draft: Draft): FormState {
     submissionInstructions: draft.submissionInstructions ?? "",
     teamSetId: draft.teamSetId ?? null,
     rubricId: draft.rubricId ?? "",
+    instructionsPath: draft.instructionsPath ?? "",
+    instructionsCommitSha: draft.instructionsCommitSha,
+    gradedPaths: draft.gradedPaths,
+    gradesCreatedFiles: draft.gradesCreatedFiles,
     // Empty for an assignment saved before `scored_sections` existed, which the form shows and
     // refuses to save until `convert:sections` has written its declaration.
     sections: (Array.isArray(draft.scoredSections) ? draft.scoredSections : []) as SectionDraft[],

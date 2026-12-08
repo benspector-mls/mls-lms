@@ -18,6 +18,7 @@ import {
   declaredUnits,
   hasUnconvertedSections,
 } from "@/lib/assignments/spec";
+import { readTemplateFiles } from "@/lib/assignments/template-files";
 import { readTemplateTests } from "@/lib/assignments/template-contents";
 import { auditActor, auditEventData } from "@/lib/audit/record";
 import {
@@ -296,6 +297,56 @@ function refuseOnErrors(findings: ValidationFinding[]): void {
   });
 }
 
+/**
+ * The template commit an assignment's instructions are read at, decided when it is saved.
+ *
+ * Every fellow on an assignment is graded against the same instructions, so the commit moves
+ * only when the instructor moves it. A commit the draft names that the stored assignment does
+ * not hold is the instructor's choice, made with "Update to the template's latest commit". The
+ * stored commit is kept while the template and the path are unchanged. Otherwise the template or
+ * the path is new, and the template's latest commit is read and recorded.
+ *
+ * Null when there is no instructions file, and where the GitHub App is not configured, because
+ * then nothing can be read to record.
+ */
+async function instructionsCommitFor(
+  spec: NonNullable<Awaited<ReturnType<typeof validateAssignmentDraft>>["spec"]>,
+  existing: {
+    templateRepo: string | null;
+    instructionsPath: string | null;
+    instructionsCommitSha: string | null;
+  } | null,
+): Promise<string | null> {
+  if (spec.kind !== "REPO" || spec.instructionsPath === null) return null;
+
+  if (existing === null) {
+    // A new assignment that names a commit is a copy, which keeps its original's commit.
+    if (spec.instructionsCommitSha !== null) return spec.instructionsCommitSha;
+  } else if (
+    existing.templateRepo === spec.templateRepo &&
+    existing.instructionsPath === spec.instructionsPath
+  ) {
+    // The same file of the same template: the commit the draft names, which differs from the
+    // stored one only when the instructor chose to update it, or else the stored one.
+    const kept = spec.instructionsCommitSha ?? existing.instructionsCommitSha;
+    if (kept !== null) return kept;
+  }
+  // Otherwise the template or the path is new, and a commit the draft still names belongs to
+  // the earlier one, so the latest commit is read.
+
+  if (!isGithubAppConfigured()) return null;
+  try {
+    return (await readTemplateFiles(spec.templateRepo)).commitSha;
+  } catch (err) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message:
+        `The template could not be read to record which commit the instructions are read at. ` +
+        (err instanceof Error ? err.message : String(err)),
+    });
+  }
+}
+
 /** The columns an authored assignment writes. Shared so create and update cannot drift. */
 function writableFields(
   spec: NonNullable<Awaited<ReturnType<typeof validateAssignmentDraft>>["spec"]>,
@@ -330,6 +381,9 @@ function writableFields(
     teamSetId: spec.teamSetId,
     rubricId: spec.rubricId,
     scoredSections: spec.sections as never,
+    instructionsPath: spec.instructionsPath,
+    gradedPaths: spec.gradedPaths,
+    gradesCreatedFiles: spec.gradesCreatedFiles,
   };
 }
 
@@ -1042,6 +1096,10 @@ export const assignmentsRouter = createTRPCRouter({
         teamSetId: true,
         scoredSections: true,
         rubricId: true,
+        instructionsPath: true,
+        instructionsCommitSha: true,
+        gradedPaths: true,
+        gradesCreatedFiles: true,
         _count: { select: { submissions: true } },
       });
 
@@ -1139,6 +1197,36 @@ export const assignmentsRouter = createTRPCRouter({
     .query(async ({ input }) => {
       const fullName = normalizeRepoRef(input.templateRepo);
       return fullName ? detectRunnerPreset(fullName) : NOT_A_REPOSITORY;
+    }),
+
+  /**
+   * The template's files, for the form's "Files graded" list and its instructions file, with the
+   * commit they were listed at. Read at the default branch's latest commit.
+   */
+  templateFiles: courseProcedure
+    .input(z.object({ templateRepo: z.string().min(3) }))
+    .query(async ({ input }) => {
+      const fullName = normalizeRepoRef(input.templateRepo);
+      if (!fullName) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "That is not a GitHub repository, so its files cannot be listed.",
+        });
+      }
+      if (!isGithubAppConfigured()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The GitHub App is not configured here, so the template cannot be read.",
+        });
+      }
+      try {
+        return await readTemplateFiles(fullName);
+      } catch (err) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
     }),
 
   /**
@@ -1243,6 +1331,7 @@ export const assignmentsRouter = createTRPCRouter({
           courseId: input.courseId,
           distributedAt: null,
           ...writableFields(spec, pointValue),
+          instructionsCommitSha: await instructionsCommitFor(spec, null),
         },
         select: assignmentFields,
       });
@@ -1346,6 +1435,9 @@ export const assignmentsRouter = createTRPCRouter({
         distributedAt: true,
         teamSetId: true,
         scoredSections: true,
+        templateRepo: true,
+        instructionsPath: true,
+        instructionsCommitSha: true,
         completionThreshold: true,
         course: { select: { name: true } },
         _count: { select: { submissions: true } },
@@ -1414,6 +1506,9 @@ export const assignmentsRouter = createTRPCRouter({
         });
       }
 
+      // Read before the transaction opens, because recording a new commit asks GitHub.
+      const instructionsCommitSha = await instructionsCommitFor(spec, existing);
+
       return inTransaction(ctx.db, async (tx) => {
         /*
           Written through to the rounds graded under each changed section's key, in the same
@@ -1451,7 +1546,7 @@ export const assignmentsRouter = createTRPCRouter({
 
         const assignment = await tx.assignment.update({
           where: { id: input.assignmentId },
-          data: writableFields(spec, pointValue),
+          data: { ...writableFields(spec, pointValue), instructionsCommitSha },
           select: assignmentFields,
         });
         const warnings = findings.filter((f) => f.severity === "warning");
@@ -1772,6 +1867,10 @@ type CopyableAssignment = {
   submissionInstructions: string | null;
   scoredSections: unknown;
   rubricId: string | null;
+  instructionsPath: string | null;
+  instructionsCommitSha: string | null;
+  gradedPaths: string[];
+  gradesCreatedFiles: boolean;
   courseUnitId: string;
   courseUnit: { name: string; category: CourseUnitCategory };
 };
@@ -1799,6 +1898,10 @@ export const copyableAssignmentSelect = {
   submissionInstructions: true,
   scoredSections: true,
   rubricId: true,
+  instructionsPath: true,
+  instructionsCommitSha: true,
+  gradedPaths: true,
+  gradesCreatedFiles: true,
   courseUnitId: true,
   courseUnit: { select: { name: true, category: true } },
 } as const;
@@ -1916,6 +2019,14 @@ export async function copyAssignmentInto(
     submissionInstructions: source.submissionInstructions,
     sections: source.scoredSections,
     rubricId: source.rubricId,
+    ...(source.kind === "REPO"
+      ? {
+          instructionsPath: source.instructionsPath,
+          instructionsCommitSha: source.instructionsCommitSha,
+          gradedPaths: source.gradedPaths,
+          gradesCreatedFiles: source.gradesCreatedFiles,
+        }
+      : {}),
   };
 
   const { findings, spec, pointValue } = await validateAssignmentDraft(db, {
@@ -1936,6 +2047,8 @@ export async function copyAssignmentInto(
       courseId: targetCourseId,
       distributedAt: null,
       ...writableFields(spec, pointValue),
+      // The source's commit, so a copy is graded against the instructions its original is.
+      instructionsCommitSha: await instructionsCommitFor(spec, null),
     },
     select: assignmentFields,
   });

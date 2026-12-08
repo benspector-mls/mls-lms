@@ -1,4 +1,4 @@
-import { convertDeclaration, toScoredColumns } from "@/scripts/convert-sections";
+import { convertDeclaration, filesFromTemplate, toScoredColumns } from "@/scripts/convert-sections";
 import type { ReportRow } from "@/lib/grade/report-text";
 
 /**
@@ -396,5 +396,49 @@ describe("toScoredColumns", () => {
     expect(toScoredColumns([question, { ...question, label: "Question 2" }])).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe("filesFromTemplate", () => {
+  const template = [
+    ".eslintrc.js",
+    ".github/workflows/ci.yml",
+    "README.md",
+    "docs/DESIGN.md",
+    "jest.config.js",
+    "package.json",
+    "short_response.md",
+    "src/from-scratch.js",
+    "src/modify.js",
+    "tests/from-scratch.test.js",
+  ];
+
+  it("checks the short response file for a short response", () => {
+    expect(filesFromTemplate(["short_response", "short_response_writing"], template)).toEqual([
+      "short_response.md",
+    ]);
+  });
+
+  it("checks source files for a coding section, never tests, configuration or the README", () => {
+    expect(filesFromTemplate(["coding_algorithm"], template)).toEqual([
+      "src/from-scratch.js",
+      "src/modify.js",
+    ]);
+  });
+
+  it("checks the files under docs for Project Documents", () => {
+    expect(filesFromTemplate(["project_documents"], template)).toEqual(["docs/DESIGN.md"]);
+  });
+
+  it("checks nothing when a type's rules match no template file", () => {
+    expect(filesFromTemplate(["short_response"], ["README.md", "src/index.js"])).toEqual([]);
+  });
+
+  it("joins the files of every type an assignment had", () => {
+    expect(filesFromTemplate(["short_response", "coding_algorithm"], template)).toEqual([
+      "short_response.md",
+      "src/from-scratch.js",
+      "src/modify.js",
+    ]);
   });
 });

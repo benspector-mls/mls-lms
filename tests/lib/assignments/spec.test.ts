@@ -491,6 +491,58 @@ describe("filling in what an author does not type", () => {
   });
 });
 
+/*
+  Which template files the model reads. Paths are chosen from the template's list, so what is
+  held here is the shape: a path stays inside the repository, and a kind with no repository holds
+  none of these.
+*/
+describe("the instructions file and the files graded", () => {
+  it("default to no instructions file, no checked file and no created files", () => {
+    const spec = parseAssignmentSpec(repoSpec);
+    expect([
+      spec.instructionsPath,
+      spec.instructionsCommitSha,
+      spec.gradedPaths,
+      spec.gradesCreatedFiles,
+    ]).toEqual([null, null, [], false]);
+  });
+
+  it("are kept when given", () => {
+    const given = {
+      instructionsPath: "docs/INSTRUCTIONS.md",
+      instructionsCommitSha: "a".repeat(40),
+      gradedPaths: ["src/index.js", "short_response.md"],
+      gradesCreatedFiles: true,
+    };
+    expect(parseAssignmentSpec({ ...repoSpec, ...given })).toMatchObject(given);
+  });
+
+  it("a path must stay inside the repository", () => {
+    for (const path of ["/etc/passwd", "../other/README.md", "src//index.js", ""]) {
+      expect(refusedOn({ ...repoSpec, instructionsPath: path }, "instructionsPath")).toBe(true);
+      expect(refusedOn({ ...repoSpec, gradedPaths: [path] }, "gradedPaths.0")).toBe(true);
+    }
+  });
+
+  it("a file may not be checked twice", () => {
+    expect(rejects({ ...repoSpec, gradedPaths: ["src/a.js", "src/a.js"] })).toEqual([
+      "gradedPaths",
+    ]);
+  });
+
+  it("the commit is a full commit id", () => {
+    expect(rejects({ ...repoSpec, instructionsCommitSha: "a5641e1" })).toEqual([
+      "instructionsCommitSha",
+    ]);
+  });
+
+  it("a kind with no repository holds none of them", () => {
+    expect(refusedOn({ ...docSpec, instructionsPath: "README.md" }, "instructionsPath")).toBe(true);
+    expect(refusedOn({ ...docSpec, gradedPaths: ["a.md"] }, "gradedPaths")).toBe(true);
+    expect(refusedOn({ ...docSpec, gradesCreatedFiles: true }, "gradesCreatedFiles")).toBe(true);
+  });
+});
+
 describe("the kind axis", () => {
   it("REPO requires a template repository", () => {
     expect(rejects({ ...repoSpec, templateRepo: undefined })).toEqual(["templateRepo"]);
