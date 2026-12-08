@@ -1,7 +1,6 @@
 import {
   composeRound,
   readReportRows,
-  reportTitle,
   rowTotals,
   type ReportSection,
 } from "@/lib/grade/report-text";
@@ -19,7 +18,6 @@ function section(overrides: Partial<ReportSection> = {}): ReportSection {
   return {
     label: "Question 1: calculate_area",
     heading: null,
-    type: "coding_algorithm",
     scoreEarned: 3,
     scorePossible: 3,
     feedbackMarkdown: "",
@@ -42,7 +40,7 @@ describe("composeRound", () => {
     });
     expect(text).toBe(
       [
-        "# Coding Exercises Score Report: 4/6 = 67%",
+        "# Score Report: 4/6 = 67%",
         "",
         "Solid work.",
         "",
@@ -57,14 +55,6 @@ describe("composeRound", () => {
     );
   });
 
-  it("titles a round by the one type its sections share, and a mixed or hand-graded round plainly", () => {
-    expect(reportTitle([section({ type: "short_response" })])).toBe("Short Response Score Report");
-    expect(reportTitle([section({ type: "short_response" }), section({ type: "coding_algorithm" })])).toBe(
-      "Score Report",
-    );
-    expect(reportTitle([section({ type: "manual" })])).toBe("Score Report");
-  });
-
   it("lists sections under their heading with the heading's subtotal, as sub-headings", () => {
     const text = composeRound({
       summaryMarkdown: "",
@@ -76,7 +66,7 @@ describe("composeRound", () => {
     });
     expect(text).toBe(
       [
-        "# Coding Exercises Score Report: 5/9 = 56%",
+        "# Score Report: 5/9 = 56%",
         "",
         "## From Scratch: 5/6",
         "",
@@ -89,41 +79,6 @@ describe("composeRound", () => {
         "### Question 3: greet: 0/3",
         "",
         "- Note: not attempted",
-      ].join("\n"),
-    );
-  });
-
-  it("lists checklist sections as boxes under their heading, with feedback nested beneath", () => {
-    const text = composeRound({
-      summaryMarkdown: "",
-      sections: [
-        section({
-          label: "The page loads",
-          heading: "Section 1: Setup",
-          type: "coding_frontend",
-          scoreEarned: 1,
-          scorePossible: 1,
-        }),
-        section({
-          label: "fetchData returns the body",
-          heading: "Section 1: Setup",
-          type: "coding_frontend",
-          scoreEarned: 0.5,
-          scorePossible: 1,
-          feedbackMarkdown: "- Half Credit: the body is parsed\n  but never returned.",
-        }),
-      ],
-    });
-    expect(text).toBe(
-      [
-        "# Web Pages and App Code Score Report: 1.5/2 = 75%",
-        "",
-        "## Section 1: Setup: 1.5/2",
-        "",
-        "- [x] The page loads",
-        "- [ ] fetchData returns the body",
-        "  - Half Credit: the body is parsed",
-        "    but never returned.",
       ].join("\n"),
     );
   });
@@ -147,7 +102,7 @@ describe("composeRound", () => {
       summaryMarkdown: "",
       sections: [section({ scoreEarned: null })],
     });
-    expect(text).toMatch(/^# Coding Exercises Score Report: \?\/3\n/);
+    expect(text).toMatch(/^# Score Report: \?\/3\n/);
     expect(text).toContain("## Question 1: calculate_area: ?/3");
   });
 });

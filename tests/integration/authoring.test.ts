@@ -147,7 +147,7 @@ function referenceColumns(courseUnitId: string, title: string) {
     templateDriveUrl: null,
     studentMayMarkDone: null,
     submissionInstructions: null,
-    sections: [
+    scoredSections: [
       { grading: "manual", key: "overall", label: "Overall", pointValue: 30 },
     ] as Prisma.InputJsonValue,
   };
@@ -166,7 +166,8 @@ const comparedColumns = {
   templateRef: true,
   runnerPreset: true,
   runnerConfig: true,
-  sections: true,
+  rubricId: true,
+  scoredSections: true,
   templateDriveUrl: true,
   submissionInstructions: true,
 } as const;
@@ -222,7 +223,7 @@ async function makeAuthoring(
       templateRef: columns.templateRef,
       runnerPreset: columns.runnerPreset,
       runnerConfig: null,
-      sections: columns.sections,
+      sections: columns.scoredSections,
     },
   };
 }
@@ -348,7 +349,7 @@ describe("validating a draft", () => {
     here is written for short responses and the section is an algorithm exercise, and the only
     rubric findings are the ones every section gets: it exists, it has text, it has rules.
   */
-  it("a coding section may be graded against any rubric", async () => {
+  it("an assignment may be graded against any rubric", async () => {
     const { ruleSetId } = await createRuleSet(tx(), {
       name: `${MARKER} rules`,
       markdown: "Be kind.",
@@ -366,47 +367,29 @@ describe("validating a draft", () => {
     const anyRubric = await validate(
       {
         ...fixture.draft,
-        sections: [
-          {
-            grading: "ai",
-            key: "code",
-            label: "Coding",
-            type: "coding_algorithm",
-            pointValue: 30,
-            rubricId,
-          },
-        ],
+        rubricId,
+        sections: [{ grading: "ai", key: "code", label: "Coding", pointValue: 30 }],
       },
       fixture.assignmentId,
     );
 
-    expect(anyRubric.findings.filter((finding) => finding.path === "sections.0.rubricId")).toEqual(
-      [],
-    );
+    expect(anyRubric.findings.filter((finding) => finding.path === "rubricId")).toEqual([]);
   });
 
-  // A new section starts with no rubric, and the field says what to do rather than "Invalid UUID".
-  it("a section with no rubric chosen asks for one", async () => {
+  // The rubric starts unchosen, and the field says what to do rather than "Invalid UUID".
+  it("an assignment the model grades with no rubric chosen asks for one", async () => {
     const noRubric = await validate(
       {
         ...fixture.draft,
-        sections: [
-          {
-            grading: "ai",
-            key: "code",
-            label: "Coding",
-            type: "coding_algorithm",
-            pointValue: 30,
-            rubricId: "",
-          },
-        ],
+        rubricId: null,
+        sections: [{ grading: "ai", key: "code", label: "Coding", pointValue: 30 }],
       },
       fixture.assignmentId,
     );
 
-    expect(
-      noRubric.findings.filter((finding) => finding.path === "sections.0.rubricId"),
-    ).toMatchObject([{ severity: "error", message: "Choose a rubric." }]);
+    expect(noRubric.findings.filter((finding) => finding.path === "rubricId")).toMatchObject([
+      { severity: "error", message: "Choose a rubric." },
+    ]);
   });
 
   /*
@@ -440,7 +423,9 @@ describe("validating a draft", () => {
         kind: "GOOGLE_DRIVE",
         pointValue: 10,
         templateDriveUrl: savedUrl,
-        sections: [{ grading: "manual", label: "Worksheet", pointValue: 10 }],
+        scoredSections: [
+          { grading: "manual", key: "worksheet", label: "Worksheet", pointValue: 10 },
+        ],
       },
       select: { id: true },
     });
@@ -525,7 +510,8 @@ describe("loading a draft and saving it back unchanged", () => {
       runnerConfig: draft.runnerConfig,
       templateDriveUrl: draft.templateDriveUrl,
       submissionInstructions: draft.submissionInstructions,
-      sections: draft.sections,
+      rubricId: draft.rubricId,
+      sections: draft.scoredSections,
     };
   });
 
@@ -961,13 +947,13 @@ describe("copying one beside the original", () => {
     const named = await copy("swe-1-4-loops-named-by-hand");
     const sections = await tx().assignment.findUnique({
       where: { id: named.assignment.id },
-      select: { sections: true },
+      select: { scoredSections: true },
     });
 
     // Structural rather than textual, because the copy goes through the schema and comes back with
     // its keys in the schema's order rather than in the order the reference row was written in.
-    expect(sections?.sections).toEqual(
-      referenceColumns(fixture.world.unitId, fixture.title).sections,
+    expect(sections?.scoredSections).toEqual(
+      referenceColumns(fixture.world.unitId, fixture.title).scoredSections,
     );
   });
 

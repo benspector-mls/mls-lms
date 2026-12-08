@@ -1,4 +1,4 @@
-import { convertDeclaration } from "@/scripts/convert-sections";
+import { convertDeclaration, toScoredColumns } from "@/scripts/convert-sections";
 import type { ReportRow } from "@/lib/grade/report-text";
 
 /**
@@ -30,7 +30,7 @@ describe("convertDeclaration", () => {
     expect(outcome).toEqual({ ok: true, sections, changes: [] });
   });
 
-  it("gives a hand-graded section a key and keeps its label", () => {
+  it("keys a hand-graded section by its label, which is what its rounds stored", () => {
     const outcome = convertDeclaration(
       [{ grading: "manual", label: "Reflection", pointValue: 10 }],
       new Map(),
@@ -44,8 +44,8 @@ describe("convertDeclaration", () => {
       label: "Reflection",
       pointValue: 10,
     });
-    expect(typeof outcome.sections[0]!.key).toBe("string");
-    expect(outcome.changes).toEqual(['"Reflection" gains a key']);
+    expect(outcome.sections[0]!.key).toBe("Reflection");
+    expect(outcome.changes).toEqual(['"Reflection" takes its label as its key']);
   });
 
   it("splits a short response into its questions from the latest round's rows, and keys the writing section", () => {
@@ -312,6 +312,89 @@ describe("a test pattern that is not a valid regular expression", () => {
     expect(outcome).toEqual({
       ok: false,
       reason: expect.stringContaining("not a valid regular expression"),
+    });
+  });
+});
+
+describe("toScoredColumns", () => {
+  const RUBRIC = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+  const question = {
+    grading: "ai",
+    key: "q1",
+    label: "Question 1",
+    type: "short_response",
+    rubricId: RUBRIC,
+    pointValue: 3,
+  };
+
+  it("keeps a section's key, label, heading, points, skill and tests, and nothing else", () => {
+    expect(
+      toScoredColumns([
+        {
+          ...question,
+          heading: "Short Response",
+          skillId: "skill-1",
+          evidence: "tests",
+          reportTemplate: "coding-fluency",
+          tests: [{ suite: null, name: "is_even" }],
+        },
+      ]),
+    ).toEqual({
+      ok: true,
+      rubricId: RUBRIC,
+      scoredSections: [
+        {
+          grading: "ai",
+          key: "q1",
+          label: "Question 1",
+          pointValue: 3,
+          heading: "Short Response",
+          skillId: "skill-1",
+          tests: [{ suite: null, name: "is_even" }],
+        },
+      ],
+    });
+  });
+
+  it("takes the assignment's rubric from its model-graded sections", () => {
+    const writing = { ...question, key: "w", label: "Writing Quality" };
+    const columns = toScoredColumns([question, writing]);
+    expect(columns).toMatchObject({ ok: true, rubricId: RUBRIC });
+  });
+
+  it("gives a hand-graded assignment no rubric", () => {
+    expect(
+      toScoredColumns([
+        { grading: "manual", key: "Reflection", label: "Reflection", pointValue: 5 },
+      ]),
+    ).toEqual({
+      ok: true,
+      rubricId: null,
+      scoredSections: [
+        { grading: "manual", key: "Reflection", label: "Reflection", pointValue: 5 },
+      ],
+    });
+  });
+
+  it("gives a task an empty declaration", () => {
+    expect(toScoredColumns([])).toEqual({ ok: true, rubricId: null, scoredSections: [] });
+  });
+
+  it("refuses sections that name different rubrics, because an assignment has one", () => {
+    const other = { ...question, key: "c1", rubricId: "e7c1a1d0-0000-4000-8000-00000000000b" };
+    expect(toScoredColumns([question, other])).toEqual({
+      ok: false,
+      reason: "its model-graded sections name different rubrics",
+    });
+  });
+
+  it("refuses a model-graded section that names no rubric", () => {
+    expect(toScoredColumns([{ ...question, rubricId: undefined }])).toMatchObject({ ok: false });
+  });
+
+  it("refuses two sections sharing a key", () => {
+    expect(toScoredColumns([question, { ...question, label: "Question 2" }])).toMatchObject({
+      ok: false,
     });
   });
 });

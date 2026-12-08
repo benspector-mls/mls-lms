@@ -1,4 +1,3 @@
-import { companionOf, isSectionType, SECTION_TYPE_REGISTRY } from "../section-types";
 
 /**
  * Building a round's report from its parts, and reading facts back out of a report's prose.
@@ -25,8 +24,6 @@ export type ReportSection = {
    * Helpers". Null for a section that is a heading of its own.
    */
   heading: string | null;
-  /** The instrument that filled it: a type from lib/section-types.ts, or `manual`. */
-  type: string;
   scoreEarned: number | null;
   scorePossible: number;
   /** What the student reads beneath the section. Empty for a section with nothing to say. */
@@ -69,36 +66,8 @@ function scoreText(earned: number | null, possible: number, withPercentage: bool
   return `${fraction} = ${Math.round((earned / possible) * 100)}%`;
 }
 
-/** Two spaces before every line, so a block of bullets nests under the checklist item above it. */
-function indent(markdown: string): string {
-  return markdown
-    .split("\n")
-    .map((line) => (line.trim() === "" ? "" : `  ${line}`))
-    .join("\n");
-}
-
-/** A checklist item earns a ticked box only at full marks; half credit leaves the box empty. */
-function isFullMarks(section: ReportSection): boolean {
-  return section.scoreEarned !== null && section.scorePossible - section.scoreEarned < 0.001;
-}
-
-/**
- * The title of a round's report: the report title of the one type its sections share, or
- * "Score Report" for a hand-graded round or one that mixes types. A companion type counts as its
- * primary, so a short response's questions and its writing section share one title.
- */
-export function reportTitle(sections: Pick<ReportSection, "type">[]): string {
-  const types = new Set(
-    sections.map((section) =>
-      isSectionType(section.type) ? (companionOf(section.type) ?? section.type) : section.type,
-    ),
-  );
-  if (types.size === 1) {
-    const [type] = types;
-    if (type !== undefined && isSectionType(type)) return SECTION_TYPE_REGISTRY[type].reportTitle;
-  }
-  return "Score Report";
-}
+/** The title every report carries, whatever the assignment. */
+const REPORT_TITLE = "Score Report";
 
 /**
  * The document posted to the pull request for one round, built from the summary and the
@@ -108,7 +77,7 @@ export function reportTitle(sections: Pick<ReportSection, "type">[]): string {
  * place in both:
  *
  * ```
- * # Coding Exercises Score Report: 23/39 = 59%
+ * # Score Report: 23/39 = 59%
  *
  * <summary>
  *
@@ -120,8 +89,7 @@ export function reportTitle(sections: Pick<ReportSection, "type">[]): string {
  * ```
  *
  * A section with a heading is listed under it: the heading is written once, as `## heading:
- * subtotal`, and each section beneath it as a `###` heading with its score — or, for a frontend
- * checklist, as a `- [x]` or `- [ ]` line with its feedback nested beneath it. Sections sharing a
+ * subtotal`, and each section beneath it as a `###` heading with its score. Sections sharing a
  * heading are listed under the heading's first appearance.
  */
 export function composeRound(params: {
@@ -133,7 +101,7 @@ export function composeRound(params: {
   );
   const total = rowTotals(sections);
   const blocks: string[] = [
-    `# ${reportTitle(sections)}: ${scoreText(total.earned, total.possible, true)}`,
+    `# ${REPORT_TITLE}: ${scoreText(total.earned, total.possible, true)}`,
   ];
 
   const summary = params.summaryMarkdown.trim();
@@ -161,17 +129,12 @@ export function composeRound(params: {
     const subtotal = rowTotals(members);
     const lines = members.map((member) => {
       const feedback = member.feedbackMarkdown.trim();
-      if (member.type === "coding_frontend") {
-        const line = `- [${isFullMarks(member) ? "x" : " "}] ${member.label}`;
-        return feedback ? `${line}\n${indent(feedback)}` : line;
-      }
       const heading = `### ${member.label}: ${scoreText(member.scoreEarned, member.scorePossible, false)}`;
       return feedback ? `${heading}\n\n${feedback}` : heading;
     });
-    const checklist = members.every((member) => member.type === "coding_frontend");
     blocks.push(
       `## ${section.heading}: ${scoreText(subtotal.earned, subtotal.possible, false)}\n\n` +
-        lines.join(checklist ? "\n" : "\n\n"),
+        lines.join("\n\n"),
     );
   }
 

@@ -1,6 +1,6 @@
 /**
- * Rewrites every assignment's section declaration into the current shape: one section per scored
- * unit, each with a key and a label, and reports every assignment it leaves alone and why.
+ * Writes every assignment's `scored_sections` and `rubric_id` columns from the declaration its
+ * earlier `sections` column holds, and reports every assignment it leaves alone and why.
  *
  *   npm run convert:sections                       # says what it would change, and changes nothing
  *   npm run convert:sections -- --apply            # changes
@@ -8,24 +8,33 @@
  *   npm run convert:sections:deployment -- --apply
  *
  * **One run, once, before `convert:rounds`.** The rounds script matches a round's rows to the
- * declaration this writes, so the declaration goes first.
+ * declaration this writes, so the declaration goes first. It writes only the two new columns and
+ * leaves the `sections` column as it was, so a release that reads `sections` is unaffected. An
+ * assignment whose `scored_sections` is already written is left alone.
  *
- * **What changes.** A section that already carries a key is left as it is, except that a test
- * pattern it still holds is resolved to the template's tests it matches, which become the
- * section's chosen tests, and the pattern is dropped. A hand-graded section gains a key and
- * keeps its label. A `short_response` section worth the questions and the writing together
- * becomes one section per question and, where none is declared, one Writing Quality section
- * worth what the round's writing row or the template's proposal says; a coding section worth the
- * whole exercise set becomes one per exercise, each taking its label and points from the rows of the most recent approved round
- * of any submission of the assignment, or from the template repository when no round exists. A
- * `short_response_writing` section gains a key and the label "Writing Quality". Every new section
- * is untagged: no script writes a skill, because the tag is a judgment an instructor makes.
+ * **Two steps.** `convertDeclaration` turns the earlier declaration into one section per scored
+ * unit, each with a key and a label. `toScoredColumns` then keeps each section's key, label,
+ * heading, points, skill and chosen tests, and takes the assignment's one rubric from the rubric
+ * its model-graded sections name.
+ *
+ * **What the first step does.** A section that already carries a key is left as it is, except
+ * that a test pattern it still holds is resolved to the template's tests it matches, which become
+ * the section's chosen tests, and the pattern is dropped. A hand-graded section takes its label as
+ * its key, and the one section of an assignment with no repository takes `document`, because
+ * those are the values their rounds stored. A `short_response` section worth the questions and
+ * the writing together becomes one section per question and, where none is declared, one Writing
+ * Quality section worth what the round's writing row or the template's proposal says. A coding
+ * section worth the whole exercise set becomes one per exercise, each taking its label and points
+ * from the rows of the most recent approved round of any submission of the assignment, or from
+ * the template repository when no round exists. Every new section is untagged: no script writes
+ * a skill, because the tag is a judgment an instructor makes.
  *
  * **What is refused rather than guessed.** A section whose rows sum to a different total than it
  * is worth; a section with no round and a template that proposes nothing for its type; a template
- * that cannot be read, including for a section whose pattern needs resolving. A pattern that
- * matches none of the template's tests is dropped and said. Such an assignment is printed with the reason and left as it stands, and the
- * form writes keys onto it the next time an instructor saves it.
+ * that cannot be read, including for a section whose pattern needs resolving; an assignment whose
+ * model-graded sections name different rubrics; two sections that would share a key. Such an
+ * assignment is printed with the reason and left with no `scored_sections`, so it cannot be
+ * graded until an instructor is given a corrected declaration.
  */
 import { config as loadEnv } from "dotenv";
 
@@ -139,13 +148,24 @@ export function convertDeclaration(
     if (entry.grading === "manual") {
       const label = typeof entry.label === "string" ? entry.label : "";
       if (label === "") return { ok: false, reason: "a hand-graded section has no label" };
-      next.push({ ...entry, key: newSectionKey() });
-      changes.push(`"${label}" gains a key`);
+      // Its label, which is what a round graded before keys stores as the section's identity,
+      // so every such round still matches its declaration.
+      next.push({ ...entry, key: label });
+      changes.push(`"${label}" takes its label as its key`);
       continue;
     }
 
     const type = typeof entry.type === "string" ? entry.type : "";
     const pointValue = typeof entry.pointValue === "number" ? entry.pointValue : null;
+    /*
+      The one section of an assignment with no repository. Its rounds store `document` as the
+      section's identity, so that is its key, and it is called what the review screen called it.
+    */
+    if (type === "document" && pointValue !== null) {
+      next.push({ ...entry, key: "document", label: "Total Score" });
+      changes.push(`the document section takes "document" as its key`);
+      continue;
+    }
     if (!isSectionType(type) || pointValue === null) {
       return { ok: false, reason: `a section has no known type or no point value (${type})` };
     }
@@ -273,6 +293,62 @@ export function convertDeclaration(
   return { ok: true, sections: next, changes };
 }
 
+type ScoredColumns =
+  { ok: true; rubricId: string | null; scoredSections: Entry[] } | { ok: false; reason: string };
+
+/**
+ * The `rubric_id` and `scored_sections` columns for a declaration whose sections all have keys.
+ *
+ * A section keeps its key, label, heading, points, skill and chosen tests, and nothing else: its
+ * type, its own rubric and its evidence setting belong to the earlier shape. The assignment's one
+ * rubric is the rubric its model-graded sections name, so a declaration naming two is refused.
+ */
+export function toScoredColumns(entries: Entry[]): ScoredColumns {
+  const rubricIds = new Set<string>();
+  const scoredSections: Entry[] = [];
+  const keys = new Set<string>();
+
+  for (const entry of entries) {
+    const manual = entry.grading === "manual";
+    const label = typeof entry.label === "string" ? entry.label : "";
+    if (typeof entry.key !== "string" || entry.key === "" || label === "") {
+      return { ok: false, reason: "a section has no key or no label" };
+    }
+    if (typeof entry.pointValue !== "number") {
+      return { ok: false, reason: `"${label}" has no point value` };
+    }
+    if (keys.has(entry.key)) {
+      return { ok: false, reason: `two sections share the key "${entry.key}"` };
+    }
+    keys.add(entry.key);
+
+    if (!manual) {
+      if (typeof entry.rubricId !== "string" || entry.rubricId === "") {
+        return { ok: false, reason: `"${label}" names no rubric` };
+      }
+      rubricIds.add(entry.rubricId);
+    }
+
+    const section: Entry = {
+      grading: manual ? "manual" : "ai",
+      key: entry.key,
+      label,
+      pointValue: entry.pointValue,
+    };
+    if (typeof entry.heading === "string" && entry.heading !== "") section.heading = entry.heading;
+    if (typeof entry.skillId === "string" && entry.skillId !== "") section.skillId = entry.skillId;
+    if (!manual && Array.isArray(entry.tests) && entry.tests.length > 0) {
+      section.tests = entry.tests;
+    }
+    scoredSections.push(section);
+  }
+
+  if (rubricIds.size > 1) {
+    return { ok: false, reason: "its model-graded sections name different rubrics" };
+  }
+  return { ok: true, rubricId: [...rubricIds][0] ?? null, scoredSections };
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
   const { db } = await import("../lib/prisma");
@@ -284,7 +360,8 @@ async function main() {
     select: {
       id: true,
       title: true,
-      sections: true,
+      legacySections: true,
+      scoredSections: true,
       templateRepo: true,
       templateRef: true,
       runnerPreset: true,
@@ -297,84 +374,112 @@ async function main() {
   const refused: string[] = [];
 
   for (const assignment of assignments) {
-    const entries = readSections(assignment.sections);
-    const hasPattern = (entry: Entry) =>
-      typeof entry.testNamePattern === "string" && entry.testNamePattern !== "";
-    if (
-      entries.every(
-        (entry) => typeof entry.key === "string" && entry.key !== "" && !hasPattern(entry),
-      )
-    ) {
+    if (Array.isArray(assignment.scoredSections)) {
       untouched += 1;
       continue;
     }
 
-    /*
-      The rows of the most recent approved round of any submission of this assignment, by section
-      type: what the model found the work's structure to be, which is the best reading of the
-      assignment's units there is.
-    */
-    const latest = await db.gradingDraft.findFirst({
-      where: { submission: { assignmentId: assignment.id }, status: "APPROVED" },
-      orderBy: { approvedAt: "desc" },
-      select: { sections: { select: { sectionType: true, rubricItems: true } } },
-    });
-    const rowsByType = new Map<string, ReportRow[]>();
-    for (const section of latest?.sections ?? []) {
-      rowsByType.set(section.sectionType, readReportRows(section.rubricItems));
-    }
-
-    // The template, read only when a legacy model-graded section has no rows to read from, or
-    // when a section still holds a test pattern to resolve against the suite.
-    const needsTemplate = entries.some(
-      (entry) =>
-        hasPattern(entry) ||
-        (entry.grading !== "manual" &&
-          !(typeof entry.key === "string" && entry.key !== "") &&
-          entry.type !== "short_response_writing" &&
-          (rowsByType.get(String(entry.type)) ?? []).length === 0),
+    const entries = readSections(assignment.legacySections);
+    const hasPattern = (entry: Entry) =>
+      typeof entry.testNamePattern === "string" && entry.testNamePattern !== "";
+    const alreadyKeyed = entries.every(
+      (entry) => typeof entry.key === "string" && entry.key !== "" && !hasPattern(entry),
     );
-    let proposal: ProposedSection[] | null = null;
-    let templateTests: TemplateTest[] | null = null;
-    if (needsTemplate && assignment.templateRepo && isGithubAppConfigured()) {
-      try {
-        const template = await readTemplateForProposal({
-          templateRepo: assignment.templateRepo,
-          templateRef: assignment.templateRef,
-          hasRunner: assignment.runnerPreset !== "none",
-        });
-        proposal = proposeSections(template, newSectionKey).sections;
-        templateTests = template.tests.flatMap((file) => testsInFile(file.path, file.content));
-      } catch (err) {
-        refused.push(
-          `${assignment.course.name} › ${assignment.title}: the template could not be read ` +
-            `(${err instanceof Error ? err.message : String(err)})`,
-        );
+
+    let keyed: Entry[] = entries;
+    let changes: string[] = [];
+    if (!alreadyKeyed) {
+      /*
+        The rows of the most recent approved round of any submission of this assignment, by section
+        type: what the model found the work's structure to be, which is the best reading of the
+        assignment's units there is.
+      */
+      const latest = await db.gradingDraft.findFirst({
+        where: { submission: { assignmentId: assignment.id }, status: "APPROVED" },
+        orderBy: { approvedAt: "desc" },
+        select: { sections: { select: { sectionType: true, rubricItems: true } } },
+      });
+      const rowsByType = new Map<string, ReportRow[]>();
+      for (const section of latest?.sections ?? []) {
+        rowsByType.set(section.sectionType, readReportRows(section.rubricItems));
+      }
+
+      // The template, read only when a legacy model-graded section has no rows to read from, or
+      // when a section still holds a test pattern to resolve against the suite.
+      const needsTemplate = entries.some(
+        (entry) =>
+          hasPattern(entry) ||
+          (entry.grading !== "manual" &&
+            !(typeof entry.key === "string" && entry.key !== "") &&
+            entry.type !== "short_response_writing" &&
+            (rowsByType.get(String(entry.type)) ?? []).length === 0),
+      );
+      let proposal: ProposedSection[] | null = null;
+      let templateTests: TemplateTest[] | null = null;
+      if (needsTemplate && assignment.templateRepo && isGithubAppConfigured()) {
+        try {
+          const template = await readTemplateForProposal({
+            templateRepo: assignment.templateRepo,
+            templateRef: assignment.templateRef,
+            hasRunner: assignment.runnerPreset !== "none",
+          });
+          proposal = proposeSections(template, newSectionKey).sections;
+          templateTests = template.tests.flatMap((file) => testsInFile(file.path, file.content));
+        } catch (err) {
+          refused.push(
+            `${assignment.course.name} › ${assignment.title}: the template could not be read ` +
+              `(${err instanceof Error ? err.message : String(err)})`,
+          );
+          continue;
+        }
+      }
+
+      const outcome = convertDeclaration(
+        assignment.legacySections,
+        rowsByType,
+        proposal,
+        templateTests,
+      );
+      if (!outcome.ok) {
+        refused.push(`${assignment.course.name} › ${assignment.title}: ${outcome.reason}`);
         continue;
       }
+      keyed = outcome.sections;
+      changes = outcome.changes;
     }
 
-    const outcome = convertDeclaration(assignment.sections, rowsByType, proposal, templateTests);
-    if (!outcome.ok) {
-      refused.push(`${assignment.course.name} › ${assignment.title}: ${outcome.reason}`);
+    const columns = toScoredColumns(keyed);
+    if (!columns.ok) {
+      refused.push(`${assignment.course.name} › ${assignment.title}: ${columns.reason}`);
       continue;
     }
 
     console.log(`${assignment.course.name} › ${assignment.title}`);
-    for (const change of outcome.changes) console.log(`  - ${change}`);
+    for (const change of changes) console.log(`  - ${change}`);
+    console.log(`  - ${columns.scoredSections.length} section(s) written to scored_sections`);
     if (apply) {
-      await db.assignment.update({
-        where: { id: assignment.id },
-        data: { sections: outcome.sections as never },
-      });
+      // A write the database refuses, such as a rubric that has since been deleted, is listed
+      // and the run carries on, so one assignment cannot stop every later one from converting.
+      try {
+        await db.assignment.update({
+          where: { id: assignment.id },
+          data: { scoredSections: columns.scoredSections as never, rubricId: columns.rubricId },
+        });
+      } catch (err) {
+        refused.push(
+          `${assignment.course.name} › ${assignment.title}: the database refused the write ` +
+            `(${err instanceof Error ? err.message.split("\n").at(-1) : String(err)})`,
+        );
+        continue;
+      }
     }
     changed += 1;
   }
 
   console.log("");
   console.log(
-    `${apply ? "Converted" : "Would convert"} ${changed} assignment(s); ${untouched} already in ` +
-      `the current shape; ${refused.length} left alone.`,
+    `${apply ? "Converted" : "Would convert"} ${changed} assignment(s); ${untouched} already ` +
+      `hold scored sections; ${refused.length} left alone.`,
   );
   for (const line of refused) console.log(`  ! ${line}`);
   if (!apply && changed > 0) console.log("\nRun again with --apply to write these.");

@@ -66,7 +66,6 @@ export function roundDocument(draft: Draft, declared: readonly DeclaredSection[]
     heading:
       section.heading ??
       (section.sectionKey === null ? null : (headingOf.get(section.sectionKey) ?? null)),
-    type: section.sectionType,
     scoreEarned: effectiveScore(section),
     scorePossible: section.scorePossible ?? 0,
     feedbackMarkdown: effectiveReport(section) ?? "",

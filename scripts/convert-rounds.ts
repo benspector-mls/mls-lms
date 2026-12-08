@@ -39,7 +39,6 @@ import {
   type DeclaredUnit,
 } from "../lib/assignments/spec";
 import { readReportRows, withoutStatedScoreLines, type ReportRow } from "../lib/grade/report-text";
-import { companionsOf, isSectionType } from "../lib/section-types";
 
 loadEnv({ path: ".env.local", quiet: true });
 loadEnv({ quiet: true });
@@ -108,21 +107,27 @@ export type RoundPlan =
     }
   | { ok: false; reason: string };
 
+/** What a declared section is called when it holds a short response's one writing score. */
+const WRITING_LABEL = "writing quality";
+
 /**
- * Pairs a section's rows with the declared units of its type, by label or by position.
+ * Pairs a section's rows with declared units no earlier section of the round has taken, by label
+ * or by position.
  *
- * The writing row of a short response pairs with the one `short_response_writing` unit; every
- * other row pairs with a unit of the section's own type.
+ * The declaration says nothing about which stored section a unit came from, so labels decide. The
+ * writing row of a short response pairs with the unit called "Writing Quality". Every other row
+ * pairs with the unit of the same label. Position decides only for a round with one row-bearing
+ * section, where the rows and the remaining units are the same list in the same order.
  */
 function pairRows(
   sectionType: string,
   rows: ReportRow[],
   units: DeclaredUnit[],
+  taken: Set<string>,
+  onlyRowSection: boolean,
 ): { row: ReportRow; unit: DeclaredUnit }[] | string {
-  const companions = isSectionType(sectionType) ? companionsOf(sectionType) : [];
-  const own = units.filter((unit) => unit.type === sectionType);
-  const writingUnits = units.filter((unit) => (companions as string[]).includes(unit.type));
-
+  const free = units.filter((unit) => !taken.has(unit.key));
+  const writingUnits = free.filter((unit) => normalizedLabel(unit.label) === WRITING_LABEL);
   const technicalRows = rows.filter((row) => !row.criterion.toLowerCase().includes("writing"));
   const writingRows = rows.filter((row) => row.criterion.toLowerCase().includes("writing"));
 
@@ -135,17 +140,21 @@ function pairRows(
     pairs.push({ row: writingRows[0]!, unit: writingUnits[0]! });
   }
 
+  const own = free.filter((unit) => !pairs.some((pair) => pair.unit === unit));
   const byLabel = new Map(own.map((unit) => [normalizedLabel(unit.label), unit]));
   const labelled = technicalRows.map((row) => byLabel.get(normalizedLabel(row.label)));
   if (labelled.every((unit) => unit !== undefined) && new Set(labelled).size === labelled.length) {
     technicalRows.forEach((row, index) => pairs.push({ row, unit: labelled[index]! }));
-    return pairs;
-  }
-  if (technicalRows.length === own.length) {
+  } else if (onlyRowSection && technicalRows.length === own.length) {
     technicalRows.forEach((row, index) => pairs.push({ row, unit: own[index]! }));
-    return pairs;
+  } else {
+    return (
+      `${technicalRows.length} row(s) of the ${sectionType} section against ${own.length} ` +
+      `declared section(s), and the labels do not match`
+    );
   }
-  return `${technicalRows.length} row(s) against ${own.length} ${sectionType} section(s), and the labels do not match`;
+  for (const pair of pairs) taken.add(pair.unit.key);
+  return pairs;
 }
 
 /** The plan for one round, or the reason it is left alone. Pure, so it can be checked without a database. */
@@ -171,6 +180,10 @@ export function planRound(
   let processNote: string | null = null;
   const replace: { sectionId: string; sections: NewSection[] }[] = [];
   const keep: KeptSection[] = [];
+  const taken = new Set<string>();
+  const rowSections = draft.sections.filter(
+    (section) => readReportRows(section.rubricItems).length > 0,
+  ).length;
 
   for (const section of draft.sections) {
     for (const flag of section.flags) flags.add(flag);
@@ -185,8 +198,9 @@ export function planRound(
       // Hand-written: one row, keyed by the unit whose legacy key is what the section stored.
       const matches = units.filter(
         (unit) =>
-          unit.key === section.sectionType ||
-          normalizedLabel(unit.label) === normalizedLabel(section.sectionType),
+          !taken.has(unit.key) &&
+          (unit.key === section.sectionType ||
+            normalizedLabel(unit.label) === normalizedLabel(section.sectionType)),
       );
       if (matches.length !== 1) {
         return {
@@ -197,6 +211,7 @@ export function planRound(
         };
       }
       const unit = matches[0]!;
+      taken.add(unit.key);
       /*
         Its text is the whole report the instructor wrote, which may open with a title stating
         the score. Keyed, the text is composed under a heading the application writes with the
@@ -209,7 +224,7 @@ export function planRound(
         label: unit.label,
         heading: unit.heading,
         skillId: unit.skillId,
-        sectionType: unit.type,
+        sectionType: "manual",
         reportMarkdown:
           section.reportMarkdown === null ? null : withoutStatedScoreLines(section.reportMarkdown),
         editedReportMarkdown:
@@ -220,7 +235,7 @@ export function planRound(
       continue;
     }
 
-    const paired = pairRows(section.sectionType, rows, units);
+    const paired = pairRows(section.sectionType, rows, units, taken, rowSections === 1);
     if (typeof paired === "string")
       return { ok: false, reason: `${section.sectionType}: ${paired}` };
 
@@ -243,7 +258,11 @@ export function planRound(
           label: unit.label,
           heading: unit.heading,
           skillId: unit.skillId,
-          sectionType: unit.type,
+          // The stored section's own type, which the report's title is read from. The writing
+          // row keeps the type the writing score had.
+          sectionType: row.criterion.toLowerCase().includes("writing")
+            ? "short_response_writing"
+            : section.sectionType,
           reportMarkdown: row.feedbackMarkdown,
           scoreEarned: row.scoreEarned,
           scorePossible: row.scorePossible,
@@ -301,7 +320,7 @@ async function main() {
         select: {
           student: { select: { displayName: true, email: true } },
           assignment: {
-            select: { title: true, sections: true, course: { select: { name: true } } },
+            select: { title: true, scoredSections: true, course: { select: { name: true } } },
           },
         },
       },
@@ -336,7 +355,7 @@ async function main() {
   for (const draft of drafts) {
     const who = draft.submission.student.displayName ?? draft.submission.student.email ?? "?";
     const where = `${draft.submission.assignment.course.name} › ${draft.submission.assignment.title} › ${who}`;
-    const plan = planRound(draft, draft.submission.assignment.sections);
+    const plan = planRound(draft, draft.submission.assignment.scoredSections);
     if (!plan.ok) {
       refused.push(`${where} (${draft.status}): ${plan.reason}`);
       continue;

@@ -83,7 +83,8 @@ async function main() {
       templateRef: true,
       runnerPreset: true,
       runnerConfig: true,
-      sections: true,
+      scoredSections: true,
+      rubricId: true,
     },
   });
 
@@ -131,7 +132,8 @@ async function main() {
     templateRef: seeded.templateRef,
     runnerPreset: seeded.runnerPreset,
     runnerConfig: seeded.runnerConfig,
-    sections: seeded.sections,
+    sections: seeded.scoredSections,
+    rubricId: seeded.rubricId,
   };
 
   // `assignmentId` on every call below excludes the seeded assignment from its own repository

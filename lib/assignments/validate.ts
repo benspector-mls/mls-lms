@@ -20,12 +20,10 @@ import { NO_RULE_SET_MESSAGE } from "../rubrics/versions";
 import type { db as Db } from "../prisma";
 import {
   assignmentSpecSchema,
-  isAiGraded,
   assignmentPointValue,
   repositorySource,
   requiresRepository,
   withDerivedFields,
-  type AiSectionSpec,
   type AssignmentSpec,
 } from "./spec";
 
@@ -226,33 +224,18 @@ export async function validateAssignmentDraft(
     }
   }
 
-  // ---- Rubrics: the row has to exist, have text, and have a rule set to follow ----
-  // Built with a loop rather than filter+map so `isAiGraded` narrows the type on its own,
-  // without a cast asserting what the guard already proves.
-  const aiSections: { section: AiSectionSpec; index: number }[] = [];
-  spec.sections.forEach((section, index) => {
-    if (isAiGraded(section)) aiSections.push({ section, index });
-  });
-
-  if (aiSections.length > 0) {
-    const rubrics = await db.rubric.findMany({
-      where: { id: { in: aiSections.map((entry) => entry.section.rubricId) } },
-      select: { id: true, name: true, currentVersionId: true, ruleSetId: true },
+  // ---- The rubric: the row has to exist, have text, and have a rule set to follow ----
+  if (spec.rubricId !== null) {
+    const rubric = await db.rubric.findUnique({
+      where: { id: spec.rubricId },
+      select: { name: true, currentVersionId: true, ruleSetId: true },
     });
-    const rubricById = new Map(rubrics.map((rubric) => [rubric.id, rubric]));
 
-    for (const { section, index } of aiSections) {
-      const rubric = rubricById.get(section.rubricId);
-
-      if (!rubric) {
-        error(`sections.${index}.rubricId`, "That rubric does not exist.");
-        continue;
-      }
+    if (!rubric) {
+      error("rubricId", "That rubric does not exist.");
+    } else {
       if (rubric.currentVersionId === null) {
-        error(
-          `sections.${index}.rubricId`,
-          `${rubric.name} has no text yet, so nothing can be graded against it.`,
-        );
+        error("rubricId", `${rubric.name} has no text yet, so nothing can be graded against it.`);
       }
       /*
         The rule set the report would follow: the rubric's own, else the program's. Refused here
@@ -260,7 +243,7 @@ export async function validateAssignmentDraft(
         rather than at the first Generate, and knows whose decision it is.
       */
       if (rubric.ruleSetId === null && course.program.ruleSetId === null) {
-        error(`sections.${index}.rubricId`, NO_RULE_SET_MESSAGE);
+        error("rubricId", NO_RULE_SET_MESSAGE);
       }
     }
   }
@@ -338,7 +321,7 @@ export async function validateAssignmentDraft(
     Skipped when the repository itself could not be read — a second message about the same
     unreachable repository is noise.
   */
-  if (aiSections.length > 0 && spec.answerKeyRepo && spec.answerKeyDir !== null) {
+  if (spec.rubricId !== null && spec.answerKeyRepo && spec.answerKeyDir !== null) {
     try {
       const checked = await checkAnswerKeyDir(spec.answerKeyRepo, spec.answerKeyDir);
       if (!checked.ok) warn("answerKeyDir", checked.reason ?? "Could not be read.");

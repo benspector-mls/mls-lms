@@ -3,12 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { db, type Tx } from "../prisma";
-import {
-  declaredUnits,
-  hasUnconvertedSections,
-  readSections,
-  type DeclaredUnit,
-} from "../assignments/spec";
+import { declaredUnits, hasUnconvertedSections, type DeclaredUnit } from "../assignments/spec";
 import { getConfiguredInstallationId } from "../github/app-client";
 import { splitRepoFullName } from "../github/archives";
 import { compareCommits, getPullRequestFiles } from "../github/prs";
@@ -19,16 +14,13 @@ import { NO_RUNNER, resolveRunner } from "../sandbox/presets";
 import { runTestsForSubmission } from "../sandbox/run-tests";
 import { GradingAssetsError, loadGradingAssets } from "./assets";
 import {
-  belongsToSection,
-  classifySections,
   partitionForPrompt,
   promptExclusionReason,
-  resolveSectionTests,
+  resolveTestEvidence,
   summarizeExclusions,
   TEST_EVIDENCE_FLAG,
-  type AssignmentSection,
+  TEST_MATCH_MISSING_FLAG,
 } from "./classify";
-import { companionsOf, isCompanion, type SectionType } from "../section-types";
 import { crossCheck, type Facts } from "./cross-check";
 import { effectiveSection } from "./delivery";
 import {
@@ -181,7 +173,8 @@ export async function generateReportForSubmission(submissionId: string): Promise
       assignment: {
         select: {
           title: true,
-          sections: true,
+          scoredSections: true,
+          rubricId: true,
           kind: true,
           // The program, for the rule set every rubric follows unless it names its own.
           course: { select: { programId: true } },
@@ -223,45 +216,41 @@ export async function generateReportForSubmission(submissionId: string): Promise
   }
 
   /*
-    Narrowed through `readSections` rather than asserted. The assertion this replaces —
-    `as unknown as AssignmentSection[]` — is satisfied by a column holding anything at all, so a
-    malformed row reached the loop below and failed there, several steps from the cause.
+    An assignment saved before `scored_sections` existed declares nothing a review could be keyed
+    by, so nothing is written until `convert:sections` has given it a declaration.
   */
-  const allSections = readSections(submission.assignment.sections) as AssignmentSection[];
-
-  /*
-    A declaration from before sections were scored units has no keys, and `declaredUnits` would
-    key its sections by type. A round written under such keys is one no later declaration can
-    match and one `convert:rounds` would not touch, so nothing is written until the declaration
-    has been converted.
-  */
-  if (hasUnconvertedSections(submission.assignment.sections)) {
+  if (hasUnconvertedSections(submission.assignment.scoredSections)) {
     throw new ReportGenerationError(
       `This assignment's sections have not been converted to scored units yet. Run ` +
         `convert:sections, then generate again.`,
     );
   }
 
-  if (allSections.length === 0) {
+  const declared = declaredUnits(submission.assignment.scoredSections);
+  if (declared.length === 0) {
     throw new ReportGenerationError(
-      `Assignment "${submission.assignment.title}" has no sections mapping, so there is ` +
-        `no way to know what to grade or which rubric applies. Fix assignments.sections.`,
+      `Assignment "${submission.assignment.title}" declares no sections, so there is nothing ` +
+        `to score. Open the assignment and add its sections.`,
     );
   }
 
   /*
-    Manually graded sections are removed before anything else looks at them. They carry no
-    rubric, no answer keys, and no section type, so classification has nothing to match and
-    the model has nothing to be told — an instructor scores them by hand in the review
-    screen. Filtering here rather than at each use keeps the rest of this function unable to
-    reach one by accident.
+    Every section of an assignment is graded the same way, so an assignment graded by hand has no
+    section for the model, and an instructor scores it in the review screen.
   */
-  const declaredSections = allSections.filter((section) => section.grading !== "manual");
-
-  if (declaredSections.length === 0) {
+  const units = declared.filter((unit) => unit.grading === "ai");
+  if (units.length === 0) {
     throw new ReportGenerationError(
       `Every section of "${submission.assignment.title}" is graded by hand, so there is ` +
         `no report to generate. Score it in the review screen instead.`,
+    );
+  }
+
+  const rubricId = submission.assignment.rubricId;
+  if (rubricId === null) {
+    throw new ReportGenerationError(
+      `"${submission.assignment.title}" names no rubric, so there is nothing to grade it ` +
+        `against. Open the assignment and choose one.`,
     );
   }
 
@@ -422,21 +411,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
     }
   }
 
-  const classification = classifySections({
-    changedPaths,
-    declaredSections,
-    // From the assignment record, never the student's copy: a student must not be able
-    // to change which rubric they are graded against by editing their own package.json.
-    // The preset covers Jest, Vitest, and pytest alike, where reading the template's
-    // package.json for Jest left every Python assignment matching no section.
-    hasTestRunner: submission.assignment.runnerPreset !== NO_RUNNER,
-  });
-
-  if (classification.present.length === 0) {
-    // The withheld count is named because without it this message can read as an empty
-    // pull request when the student committed only files the filter refuses to send —
-    // a dependency tree and nothing else, which is a different problem with a different
-    // answer.
+  if (changedPaths.length === 0) {
     const withheld =
       excludedPaths.length > 0
         ? ` ${excludedPaths.length} committed path(s) were withheld from the prompt: ` +
@@ -447,63 +422,18 @@ export async function generateReportForSubmission(submissionId: string): Promise
         : "";
 
     throw new ReportGenerationError(
-      `The pull request contains none of the sections this assignment declares ` +
-        `(${declaredSections.map((s) => s.type).join(", ")}). Changed paths: ` +
-        `${changedPaths.slice(0, 20).join(", ")}.${withheld}`,
+      `The pull request changes no file that can be read, so there is nothing to grade.${withheld}`,
     );
   }
 
-  // ---- One draft, one row per section -------------------------------------
-  //
-  // GENERATING is written first, so a run that dies partway through leaves a row
-  // explaining that it was attempted rather than no trace at all.
   const draft = await claimRun(db, submission.id, submission.headSha);
-
-  // An unexpected section means either the student submitted something the
-  // assignment does not describe, or the sections mapping is wrong. Both need a
-  // person, and neither is the model's to resolve.
-  if (classification.unexpected.length > 0) {
-    reviewReasons.push(
-      `The pull request contains ${classification.unexpected.join(", ")}, which this ` +
-        `assignment does not declare.`,
-    );
-  }
-  if (classification.notSubmitted.length > 0) {
-    // Named together, because a section can be missing for two very different reasons
-    // and only one of them is the student's doing. An assignment shipping
-    // SHORT_RESPONSE.MD instead of short-response.md reported the work as not
-    // submitted while it sat in the pull request; listing what went unrecognized is
-    // what makes a naming mistake look like a naming mistake.
-    const unrecognized =
-      classification.unclassified.length > 0
-        ? ` No section matched these changed files, which may be a filename the ` +
-          `matcher does not recognize rather than work the student skipped: ` +
-          `${classification.unclassified.join(", ")}.`
-        : "";
-
-    reviewReasons.push(`Not submitted: ${classification.notSubmitted.join(", ")}.${unrecognized}`);
-  }
 
   try {
     const generator = await getReportGenerator();
-    // All four counts, because the first three alone cannot answer "is prompt caching
-    // working". Claude reports cached and newly-written tokens *separately* from
-    // `promptTokens` rather than as a subset of it, so a run that writes the cache
-    // shows zero reads and an unchanged prompt count — indistinguishable from caching
-    // being broken until the write count is visible.
-    const usageTotals = {
-      promptTokens: 0,
-      completionTokens: 0,
-      cachedPromptTokens: 0,
-      cacheWriteTokens: 0,
-    };
     let answerKeyCommitSha: string | null = null;
 
-    /*
-      Every declared section as one scored unit, and the skill each is tagged with by name, so
-      the prompt can say what a section is evidence of. One read for the whole round.
-    */
-    const units = declaredUnits(allSections).filter((unit) => unit.type !== "manual");
+    // The skill each section is tagged with, by name, so the prompt can say what a section is
+    // evidence of. One read for the whole round.
     const skillIds = [...new Set(units.flatMap((unit) => (unit.skillId ? [unit.skillId] : [])))];
     const skillName = new Map(
       skillIds.length === 0
@@ -516,279 +446,192 @@ export async function generateReportForSubmission(submissionId: string): Promise
           ).map((skill) => [skill.id, skill.name]),
     );
 
-    /*
-      What the round as a whole receives from its calls. A checkpoint is two calls — a short
-      response and a coding section, each against its own rubric — and the round has one summary,
-      one set of flags and one confidence, so the calls' answers are joined: summaries in order,
-      flags and notes together, the lower confidence, and the first process note.
-    */
-    const summaries: string[] = [];
     const roundFlags = new Set<string>();
-    /** How each call's tests resolved, read together after the loop for the round's flag. */
-    const testKinds: (keyof typeof TEST_EVIDENCE_FLAG)[] = [];
-    const roundNotes: string[] = [];
-    let roundConfidence: "HIGH" | "LOW" = "HIGH";
-    let processNote: string | null = null;
 
-    for (const sectionType of classification.present) {
-      // Filled by its primary's call below, never graded on its own.
-      if (isCompanion(sectionType)) continue;
+    const assets = await loadGradingAssets({
+      rubricId,
+      programId: submission.assignment.course.programId,
+      answerKeyRepo: submission.assignment.answerKeyRepo,
+      answerKeyDir: submission.assignment.answerKeyDir,
+    });
+    answerKeyCommitSha = assets.answerKeyCommitSha ?? answerKeyCommitSha;
 
-      /*
-        The sections this call fills: every declared unit of this type, and of each companion
-        type the pull request also presents. For a short response that is the questions and the
-        one writing section; for a coding assignment, every exercise.
-      */
-      const family: SectionType[] = [
-        sectionType,
-        ...companionsOf(sectionType).filter((companion) =>
-          classification.present.includes(companion),
-        ),
-      ];
-      const callUnits = units.filter((unit) => (family as string[]).includes(unit.type));
-      if (callUnits.length === 0) {
-        throw new Error(
-          `The "${sectionType}" section of ${submission.assignment.title} declares no scored ` +
-            `units, so there is nothing to ask the model to fill. Edit the assignment's sections.`,
-        );
-      }
+    /*
+      The test run the review is read against, or why there is none. An assignment with a test
+      runner expects a run: the whole run is given to the model and to the cross-check, and each
+      section that chose tests is also told which of the run's tests are its own. An assignment
+      with no runner has nothing to run, which is ordinary for written and frontend work.
+    */
+    const testEvidence = resolveTestEvidence(
+      submission.assignment.runnerPreset !== NO_RUNNER,
+      allTests,
+    );
+    const testResults = testEvidence.kind === "results" ? testEvidence.results : null;
+    roundFlags.add(TEST_EVIDENCE_FLAG[testEvidence.kind]);
 
-      // The rubric the call is graded against is the one its primary type's first section names.
-      const section = declaredSections.find((candidate) => candidate.type === sectionType);
-      // Refused for the same reason as a missing point value: every AI section saved through
-      // the form names its rubric, so one without is a row the form never saw.
-      if (!section?.rubricId) {
-        throw new Error(
-          `The "${sectionType}" section of ${submission.assignment.title} names no rubric, ` +
-            `so there is nothing to grade it against. Open the assignment and save it again.`,
-        );
-      }
-
-      const assets = await loadGradingAssets({
-        rubricId: section.rubricId,
-        programId: submission.assignment.course.programId,
-        // The assignment's own repository, not one named by the environment.
-        answerKeyRepo: submission.assignment.answerKeyRepo,
-        answerKeyDir: submission.assignment.answerKeyDir,
-      });
-      answerKeyCommitSha = assets.answerKeyCommitSha ?? answerKeyCommitSha;
-
-      /*
-        Which tests count toward this call, or why there are none. When every section of the
-        call chose its tests, the call's evidence is those tests together, and a choice none of
-        which ran is the fault `TEST_MATCH_MISSING` names; when any section chose none, the
-        suite as a whole is the evidence, since that section is read against all of it. Each
-        section is then told which of the run's tests are its own below.
-      */
-      const evidenced = callUnits.find((unit) => unit.hasTestEvidence);
-      const chosen = callUnits.every((unit) => unit.tests.length > 0)
-        ? callUnits.flatMap((unit) => unit.tests)
-        : [];
-      const sectionTests = resolveSectionTests(
-        evidenced ? { type: evidenced.type, evidence: "tests", tests: chosen } : undefined,
-        allTests,
+    if (testEvidence.kind === "run-missing") {
+      reviewReasons.push(
+        `Graded without test results. This assignment has a test runner and the submission ` +
+          `has no completed run at ${submission.headSha.slice(0, 7)}. Run the tests and ` +
+          `regenerate.`,
       );
-      const sectionResults = sectionTests.kind === "results" ? sectionTests.results : null;
-
-      // A section that was supposed to be checked against a suite and was not. The
-      // report still gets written — a model reading the code is better than nothing —
-      // but it rests on judgment alone where it was meant to rest on facts, and that
-      // is an instructor's call rather than something to pass over quietly.
-      if (sectionTests.kind === "run-missing") {
-        reviewReasons.push(
-          `${sectionType}: graded without test results. This section expects them and ` +
-            `the submission has no completed run at ${submission.headSha.slice(0, 7)}. ` +
-            `Run the tests and regenerate.`,
-        );
-      }
-
-      const promptSections: PromptSection[] = callUnits.map((unit) => {
-        const own = testsOf(unit, sectionResults?.tests ?? []);
-        // Named when a run exists and the choice missed it; with no run at all, the one reason
-        // above says so and nothing is repeated per section.
-        if (
-          own !== null &&
-          own.length === 0 &&
-          (sectionResults !== null || sectionTests.kind === "pattern-matched-nothing")
-        ) {
-          reviewReasons.push(
-            `${unit.label}: none of its chosen tests (${unit.tests.map(testDisplay).join(", ")}) ` +
-              `were among the ${allTests.length} tests in the run, so it was graded without ` +
-              `tests of its own. Either the suite changed or the choice is wrong.`,
-          );
-        }
-        return {
-          key: unit.key,
-          label: unit.label,
-          heading: unit.heading,
-          pointValue: unit.pointValue,
-          skill: unit.skillId ? (skillName.get(unit.skillId) ?? null) : null,
-          tests: own,
-        };
-      });
-
-      const fetchedFiles = await fetchChangedFiles(installationId, {
-        ...studentRepo,
-        ref: submission.headSha,
-        paths: changedPaths.filter((path) => family.some((type) => belongsToSection(path, type))),
-      });
-
-      // An image or other binary file decodes to text full of null characters, which the model
-      // would score as noise. A Project Documents section reads every file under docs/, so a
-      // diagram there is skipped and named in the notice, which tells the instructor that the
-      // model never saw it.
-      const studentFiles = fetchedFiles.filter((file) => !file.content.includes("\u0000"));
-      const binaryPaths = fetchedFiles
-        .filter((file) => file.content.includes("\u0000"))
-        .map((file) => file.path);
-      if (binaryPaths.length > 0) {
-        reviewReasons.push(
-          `${sectionType}: not read, because they are not text files: ${binaryPaths.join(", ")}.`,
-        );
-      }
-
-      /*
-        The round the student last received, as they read it, restricted to this call's
-        sections. Matched by key, which is what a round written before keys lacks — such a
-        round's sections are matched by type, the one identity they hold.
-      */
-      const previous = previousRound ? previousReviewFor(previousRound, callUnits, family) : null;
-      const previousReview: PreviousReview | null = previous
-        ? {
-            ...previous,
-            /*
-              Through the same two filters as the student's files. The exclusion list first,
-              because the comparison's file list is independent of the pull request's, and a
-              committed `.env` withheld there would otherwise reach the model here as a patch.
-              Then `belongsToSection`, which for a short response admits only the short response
-              file — so an edit to LICENSE or README.md made by accident is not presented as a
-              change to the answers.
-            */
-            changes:
-              changesSincePrevious === null
-                ? null
-                : changesSincePrevious
-                    .filter(
-                      (file) =>
-                        promptExclusionReason(file.path) === null &&
-                        family.some((type) => belongsToSection(file.path, type)),
-                    )
-                    .map((file) => ({ path: file.path, kind: file.kind, patch: file.patch })),
-          }
-        : null;
-
-      const readme = await fetchFile(installationId, {
-        ...studentRepo,
-        ref: submission.headSha,
-        path: "README.md",
-      });
-
-      const response = await generator.generate({
-        system: buildSystemPrompt({ assets }),
-        user: buildUserPrompt({
-          assets,
-          context: {
-            /*
-              Everybody the report is written to: this row's own student, and every teammate who
-              holds a mirror of it. One entry for work a student did alone, which reads exactly as
-              it did before, so existing reports stay comparable.
-            */
-            addressees: [
-              { githubUsername: submission.student.githubUsername },
-              ...submission.mirrors.map((mirror) => ({
-                githubUsername: mirror.student.githubUsername,
-              })),
-            ],
-            teamName: submission.team?.name ?? null,
-            assignmentTitle: submission.assignment.title,
-            sections: promptSections,
-            readme,
-            studentFiles,
-            testResults: sectionResults,
-            tamperedPaths,
-            headBranch: submission.headBranch,
-            previousReview,
-          },
-        }),
-      });
-
-      usageTotals.promptTokens += response.usage.promptTokens;
-      usageTotals.completionTokens += response.usage.completionTokens;
-      usageTotals.cachedPromptTokens += response.usage.cachedPromptTokens ?? 0;
-      usageTotals.cacheWriteTokens += response.usage.cacheWriteTokens ?? 0;
-
-      const facts: Facts = {
-        tests: sectionResults?.tests ?? null,
-        tamperedPaths,
-        sections: callUnits.map((unit) => ({
-          key: unit.key,
-          label: unit.label,
-          type: unit.type,
-          pointValue: unit.pointValue,
-          tests: unit.tests,
-        })),
-      };
-      const check = crossCheck(response.output, facts);
-
-      /*
-        One row per declared section, in declared order, whatever the model returned. A section
-        the model scored takes its score, feedback and reasoning; one it left out is written with
-        no score, which the cross-check has already named and approval refuses until an
-        instructor fills it in. A key the model invented is named by the cross-check and written
-        nowhere.
-      */
-      const scored = new Map(response.output.sections.map((entry) => [entry.key, entry]));
-      // One create per unit, in declared order, rather than one statement for all: the rows'
-      // creation order is the order a reader without the declaration lists them in, and a
-      // single statement gives every row the same instant.
-      for (const unit of callUnits) {
-        const entry = scored.get(unit.key);
-        await db.gradingDraftSection.create({
-          data: {
-            gradingDraftId: draft.id,
-            sectionKey: unit.key,
-            label: unit.label,
-            heading: unit.heading,
-            skillId: unit.skillId,
-            sectionType: unit.type,
-            reportMarkdown: entry?.feedbackMarkdown ?? null,
-            scoreEarned: entry?.scoreEarned ?? null,
-            scorePossible: unit.pointValue,
-            modelReasoning: entry?.modelReasoning ?? null,
-            // The exact text this section was scored against, so the review screen can say when
-            // the rubric or the rules have moved on since.
-            rubricVersionId: assets.rubricVersionId,
-            ruleSetVersionId: assets.ruleSetVersionId,
-          },
-        });
-      }
-
-      summaries.push(response.output.summaryMarkdown.trim());
-      for (const flag of response.output.flags) roundFlags.add(flag);
-      testKinds.push(sectionTests.kind);
-      for (const finding of check.findings) roundFlags.add(finding.code);
-      roundNotes.push(...response.output.instructorNotes);
-      if (response.output.confidence === "low") roundConfidence = "LOW";
-      processNote ??= response.output.submissionProcessNote?.trim() || null;
-
-      // Recorded twice on purpose, for two readers: as a flag on the round above, which is
-      // what an instructor scans, and as a finding here, which names what could not be
-      // reconciled and directs attention at it.
-      for (const finding of check.findings) {
-        reviewReasons.push(`${sectionType}: ${finding.detail}`);
-      }
     }
 
+    const promptSections: PromptSection[] = units.map((unit) => {
+      const own = testResults === null ? null : testsOf(unit, testResults.tests);
+      if (own !== null && own.length === 0) {
+        roundFlags.add(TEST_MATCH_MISSING_FLAG);
+        reviewReasons.push(
+          `${unit.label}: none of its chosen tests (${unit.tests.map(testDisplay).join(", ")}) ` +
+            `were among the ${allTests.length} tests in the run, so it was graded without ` +
+            `tests of its own. Either the suite changed or the choice is wrong.`,
+        );
+      }
+      return {
+        key: unit.key,
+        label: unit.label,
+        heading: unit.heading,
+        pointValue: unit.pointValue,
+        skill: unit.skillId ? (skillName.get(unit.skillId) ?? null) : null,
+        tests: own,
+      };
+    });
+
+    const fetchedFiles = await fetchChangedFiles(installationId, {
+      ...studentRepo,
+      ref: submission.headSha,
+      paths: changedPaths,
+    });
+
+    // A changed file GitHub did not return, or one over the size limit, is named to the
+    // instructor, because the model would otherwise report its work as missing with no reason
+    // given.
+    const fetchedPaths = new Set(fetchedFiles.map((file) => file.path));
+    const unreadPaths = changedPaths.filter((path) => !fetchedPaths.has(path));
+    if (unreadPaths.length > 0) {
+      reviewReasons.push(
+        `Not read, because GitHub did not return them or they are larger than ` +
+          `${MAX_FETCHED_FILE_BYTES / 1000} KB: ${unreadPaths.join(", ")}.`,
+      );
+    }
+
+    // A file holding a null character is not text, so it is named to the instructor and left
+    // out of the prompt, the check the non-repository grader uses.
+    const studentFiles = fetchedFiles.filter((file) => !file.content.includes("\u0000"));
+    const binaryPaths = fetchedFiles
+      .filter((file) => file.content.includes("\u0000"))
+      .map((file) => file.path);
+    if (binaryPaths.length > 0) {
+      reviewReasons.push(`Not read, because they are not text files: ${binaryPaths.join(", ")}.`);
+    }
+
+    // The round the student last received, as they read it, matched section by section by key.
+    const previous = previousRound ? previousReviewFor(previousRound, units) : null;
+    const previousReview: PreviousReview | null = previous
+      ? {
+          ...previous,
+          /*
+            Through the exclusion list, because the comparison's file list is independent of the
+            pull request's, and a committed `.env` withheld there would otherwise reach the model
+            here as a patch.
+          */
+          changes:
+            changesSincePrevious === null
+              ? null
+              : changesSincePrevious
+                  .filter((file) => promptExclusionReason(file.path) === null)
+                  .map((file) => ({ path: file.path, kind: file.kind, patch: file.patch })),
+        }
+      : null;
+
+    const readme = await fetchFile(installationId, {
+      ...studentRepo,
+      ref: submission.headSha,
+      path: "README.md",
+    });
+
+    const response = await generator.generate({
+      system: buildSystemPrompt({ assets }),
+      user: buildUserPrompt({
+        assets,
+        context: {
+          /*
+            Everybody the report is written to: this row's own student, and every teammate who
+            holds a mirror of it. One entry for work a student did alone, which reads exactly as
+            it did before, so existing reports stay comparable.
+          */
+          addressees: [
+            { githubUsername: submission.student.githubUsername },
+            ...submission.mirrors.map((mirror) => ({
+              githubUsername: mirror.student.githubUsername,
+            })),
+          ],
+          teamName: submission.team?.name ?? null,
+          assignmentTitle: submission.assignment.title,
+          sections: promptSections,
+          readme,
+          studentFiles,
+          testResults,
+          tamperedPaths,
+          headBranch: submission.headBranch,
+          previousReview,
+        },
+      }),
+    });
+
+    const usageTotals = {
+      promptTokens: response.usage.promptTokens,
+      completionTokens: response.usage.completionTokens,
+      cachedPromptTokens: response.usage.cachedPromptTokens ?? 0,
+      cacheWriteTokens: response.usage.cacheWriteTokens ?? 0,
+    };
+
+    const facts: Facts = {
+      tests: testResults?.tests ?? null,
+      tamperedPaths,
+      sections: units.map((unit) => ({
+        key: unit.key,
+        label: unit.label,
+        pointValue: unit.pointValue,
+        tests: unit.tests,
+      })),
+    };
+    const check = crossCheck(response.output, facts);
+
     /*
-      One reading of the test evidence for the round, so the review screen says at a glance
-      whether the claims were checked against a run. A round whose calls all expected no tests
-      says so once; otherwise the flags of the calls that expected tests are recorded, and a
-      call that expected none adds nothing, since "no tests by design" beside "checked against
-      tests" would read as a contradiction about one round.
+      One row per declared section, in declared order, whatever the model returned. A section
+      the model scored takes its score, feedback and reasoning; one it left out is written with
+      no score, which the cross-check has already named and approval refuses until an
+      instructor fills it in. A key the model invented is named by the cross-check and written
+      nowhere.
     */
-    const expectedTests = testKinds.filter((kind) => kind !== "not-expected");
-    if (expectedTests.length === 0) roundFlags.add(TEST_EVIDENCE_FLAG["not-expected"]);
-    for (const kind of expectedTests) roundFlags.add(TEST_EVIDENCE_FLAG[kind]);
+    const scored = new Map(response.output.sections.map((entry) => [entry.key, entry]));
+    for (const unit of units) {
+      const entry = scored.get(unit.key);
+      await db.gradingDraftSection.create({
+        data: {
+          gradingDraftId: draft.id,
+          sectionKey: unit.key,
+          label: unit.label,
+          heading: unit.heading,
+          skillId: unit.skillId,
+          sectionType: unit.grading,
+          reportMarkdown: entry?.feedbackMarkdown ?? null,
+          scoreEarned: entry?.scoreEarned ?? null,
+          scorePossible: unit.pointValue,
+          modelReasoning: entry?.modelReasoning ?? null,
+          rubricVersionId: assets.rubricVersionId,
+          ruleSetVersionId: assets.ruleSetVersionId,
+        },
+      });
+    }
+
+    for (const flag of response.output.flags) roundFlags.add(flag);
+    for (const finding of check.findings) {
+      roundFlags.add(finding.code);
+      reviewReasons.push(finding.detail);
+    }
+    const processNote = response.output.submissionProcessNote?.trim() || null;
 
     /*
       The process note is written onto the end of the stored summary, so the student reads it at
@@ -796,7 +639,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
       reassembly — an instructor's edit, the review screen's preview — carries it without being
       handed it, and an instructor can edit or delete it in the summary like any other sentence.
     */
-    let summaryMarkdown = summaries.filter((summary) => summary !== "").join("\n\n");
+    let summaryMarkdown = response.output.summaryMarkdown.trim();
     if (processNote) summaryMarkdown = `${summaryMarkdown}\n\n${processNote}`.trim();
 
     /*
@@ -818,8 +661,8 @@ export async function generateReportForSubmission(submissionId: string): Promise
         status: "READY",
         summaryMarkdown,
         flags: [...roundFlags],
-        instructorNotes: roundNotes,
-        confidence: roundConfidence,
+        instructorNotes: response.output.instructorNotes,
+        confidence: response.output.confidence === "low" ? "LOW" : "HIGH",
         submissionProcessNote: processNote,
         errorDetail: reviewReasons.length > 0 ? reviewReasons.join("\n") : null,
         modelMetadata: {
@@ -831,8 +674,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
           answerKeyRepo: submission.assignment.answerKeyRepo,
           answerKeyCommitSha,
           usage: usageTotals,
-          sectionsGraded: classification.present,
-          sectionsNotSubmitted: classification.notSubmitted,
+          sectionsGraded: units.map((unit) => unit.key),
           testRunId: testRun?.id ?? null,
           // The round this report was written with in view, so a report on a resubmission traces
           // to the review it was told about. Null on a first submission and on a regeneration.
@@ -881,9 +723,10 @@ export async function generateReportForSubmission(submissionId: string): Promise
   `2026-10-29.1` describes the summary as three beats ending in one focus, and stops the report
   from mentioning commented-out code. `2026-11-02.1` hands the model the assignment's declared
   sections by key and asks for a score, feedback and reasoning per key, in place of rows the model
-  discovered for itself.
+  discovered for itself. `2026-12-07.1` grades the whole assignment in one call against the
+  assignment's one rubric, with every changed file and the whole test run in view.
 */
-const PROMPT_VERSION = "2026-11-02.1";
+const PROMPT_VERSION = "2026-12-07.1";
 
 /**
  * The names of the run's tests that one section chose, or null for a section that chose none
@@ -922,16 +765,13 @@ export function previousReviewFor(
     }[];
   },
   callUnits: DeclaredUnit[],
-  family: readonly string[],
 ): PreviousReview | null {
+  // A section from before reviews carried keys has no key to match, and the whole of such a
+  // review is the previous review, because one call now grades the whole assignment.
   const keys = new Set(callUnits.map((unit) => unit.key));
   const own = round.sections
     .map(effectiveSection)
-    .filter((section) =>
-      section.sectionKey !== null
-        ? keys.has(section.sectionKey)
-        : family.includes(section.sectionType),
-    );
+    .filter((section) => section.sectionKey === null || keys.has(section.sectionKey));
   if (own.length === 0) return null;
 
   const keyed = own.every((section) => section.sectionKey !== null);
@@ -945,7 +785,6 @@ export function previousReviewFor(
           return {
             label: section.label ?? unit?.label ?? section.sectionType,
             heading: unit?.heading ?? null,
-            type: section.sectionType,
             scoreEarned: section.scoreEarned,
             scorePossible: section.scorePossible ?? 0,
             feedbackMarkdown: section.reportMarkdown ?? "",

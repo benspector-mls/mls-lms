@@ -92,9 +92,6 @@ async function refusal(work: () => Promise<unknown>): Promise<string> {
 /** A commit, long enough to be sliced for a message the way a real one is. */
 const HEAD_SHA = "1111111111111111111111111111111111111111";
 
-/** A rubric id for a section declaration; nothing here reads the rubric itself. */
-const RUBRIC = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
-
 describe("a draft that has already been released", () => {
   const tx = withRollback();
   let world: World;
@@ -268,17 +265,13 @@ describe("a round edited section by section", () => {
           grading: "ai",
           key: "q1",
           label: "Question 1: Scope",
-          type: "short_response",
           pointValue: 3,
-          rubricId: RUBRIC,
         },
         {
           grading: "ai",
           key: "writing",
           label: "Writing Quality",
-          type: "short_response_writing",
           pointValue: 3,
-          rubricId: RUBRIC,
         },
       ],
     });
@@ -413,7 +406,7 @@ describe("a round edited section by section", () => {
     });
     expect(submission.feedbackMarkdown).toBe(
       [
-        "# Short Response Score Report: 5/6 = 83%",
+        "# Score Report: 5/6 = 83%",
         "",
         "Nice work on this.",
         "",
@@ -1144,7 +1137,7 @@ describe("a round whose sections are stored in one order and declared in another
     beforeAll(async () => {
       await tx().assignment.update({
         where: { id: assignmentId },
-        data: { sections: declare(REORDERED) },
+        data: { scoredSections: declare(REORDERED) },
       });
     });
 
@@ -1197,17 +1190,13 @@ describe("a report written by hand on an assignment the pipeline grades", () => 
           grading: "ai",
           key: "code",
           label: "Coding",
-          type: "coding_algorithm",
           pointValue: 20,
-          rubricId: crypto.randomUUID(),
         },
         {
           grading: "ai",
           key: "sr",
           label: "Short Response",
-          type: "short_response",
           pointValue: 10,
-          rubricId: crypto.randomUUID(),
         },
       ],
     });
@@ -1255,13 +1244,13 @@ describe("a report written by hand on an assignment the pipeline grades", () => 
     expect([
       listed.manualOnly,
       listed.canGradeByHand,
-      listed.handSections.map((unit) => [unit.key, unit.label, unit.type, unit.pointValue]),
+      listed.handSections.map((unit) => [unit.key, unit.label, unit.grading, unit.pointValue]),
     ]).toEqual([
       false,
       true,
       [
-        ["code", "Coding", "coding_algorithm", 20],
-        ["sr", "Short Response", "short_response", 10],
+        ["code", "Coding", "ai", 20],
+        ["sr", "Short Response", "ai", 10],
       ],
     ]);
   });
@@ -1273,14 +1262,14 @@ describe("a report written by hand on an assignment the pipeline grades", () => 
   it("once the report is discarded, the blank round has one section per AI section", () => {
     expect(
       blank.sections.map((section) => [
-        section.sectionType,
+        section.sectionKey,
         section.scoreEarned,
         section.scorePossible,
         section.reportMarkdown,
       ]),
     ).toEqual([
-      ["coding_algorithm", null, 20, null],
-      ["short_response", null, 10, null],
+      ["code", null, 20, null],
+      ["sr", null, 10, null],
     ]);
   });
 
@@ -1370,9 +1359,7 @@ describe("a hand-written round started again on a newer commit", () => {
           grading: "ai",
           key: "code",
           label: "Coding",
-          type: "coding_algorithm",
           pointValue: 20,
-          rubricId: crypto.randomUUID(),
         },
       ],
     });
@@ -1418,16 +1405,12 @@ describe("a hand-written round started again on a newer commit", () => {
       restarted.headSha,
       restarted.modelMetadata,
       restarted.sections.map((section) => [
-        section.sectionType,
+        section.sectionKey,
         section.reportMarkdown,
         section.scoreEarned,
         section.scorePossible,
       ]),
-    ]).toEqual([
-      NEWER_SHA,
-      null,
-      [["coding_algorithm", "Handles the empty input and the long one.", 16, 20]],
-    ]);
+    ]).toEqual([NEWER_SHA, null, [["code", "Handles the empty input and the long one.", 16, 20]]]);
   });
 
   it("the old round is kept, superseded", async () => {

@@ -2,15 +2,6 @@ import { z } from "zod";
 
 import type { DeclaredTest } from "./test-names";
 
-import {
-  companionOf,
-  companionsOf,
-  isCompanion,
-  isSectionType,
-  SECTION_TYPES,
-  SECTION_TYPE_REGISTRY,
-  type SectionType,
-} from "../section-types";
 import { AssignmentKind, HandInMethod } from "../generated/prisma/enums";
 import { resolveRunner, UnknownRunnerPresetError } from "../sandbox/presets";
 import { UPLOAD_FILE_TYPE_KEYS, type UploadFileTypeKey } from "../uploads/file-types";
@@ -36,16 +27,6 @@ import { preprocessRepoRef } from "./repo-ref";
  */
 
 export { AssignmentKind, HandInMethod };
-
-/**
- * The section types, from `lib/section-types.ts`.
- *
- * Re-exported rather than moved-and-forgotten: this module is where the section *schema* lives,
- * so a reader validating a section here should not have to know that the vocabulary it draws on
- * sits one directory up. `SectionTypeName` is the old spelling, kept because it reads better in
- * this file's Zod schemas than `SectionType` does beside `AssignmentKind`.
- */
-export { SECTION_TYPES, type SectionType as SectionTypeName } from "../section-types";
 
 /**
  * Kinds the application can actually distribute, collect, and grade today.
@@ -295,17 +276,17 @@ const pointValue = z.number().int().positive();
  * assignment, a criterion of a rubric — and the same shape whether the model or an instructor
  * scores it. `key` is what a grading round's section remembers, so renaming a label or
  * re-tagging a section never orphans a round already graded; the form writes one when the
- * section is created and nothing shows it. `heading` is the rubric or README heading the section
- * sits under, for the report and the editor to group by. `skillId` names the skill the score
- * counts toward on the Skills tabs, which is a reading of the grade rather than a way of
- * producing it; absent means the score counts toward nothing there.
+ * section is created and nothing shows it. `heading` is the heading the section sits under, for
+ * the report and the editor to group by. `skillId` names the skill the score counts toward on
+ * the Skills tabs, which is a reading of the grade rather than a way of producing it; absent
+ * means the score counts toward nothing there.
+ *
+ * **A key is any text.** `newSectionKey` writes eight hexadecimal characters for a new section,
+ * and a section converted from an earlier shape keeps the value its reviews already store, such
+ * as `coding_algorithm` or `Total Score`, so the schema checks only that a key is there.
  */
 const sectionCore = {
-  key: z
-    .string()
-    .min(1)
-    .max(40)
-    .regex(/^[a-z0-9][a-z0-9-]*$/, "a key is lowercase letters, digits and hyphens"),
+  key: z.string().min(1).max(160),
   label: z.string().min(1).max(160),
   heading: z.string().min(1).max(160).optional(),
   pointValue,
@@ -341,45 +322,19 @@ const declaredTestSchema = z
   .strict();
 
 /**
- * A section the pipeline grades: a rubric, answer keys, and optionally test evidence.
- *
- * `type` is the instrument — which rubric and which model call fill it — and several sections
- * share one: a four-question short response is four `short_response` sections and one
- * `short_response_writing` section, and one call fills all five. `tests` names the tests that
- * count toward this section alone, chosen from the template's suite.
+ * A section the model grades, against the assignment's one rubric. `tests` names the tests that
+ * count toward this section alone, chosen from the template's suite; a section with none is read
+ * against the run as a whole.
  */
 const aiSectionSchema = z
   .object({
     grading: z.literal("ai"),
     ...sectionCore,
-    type: z.enum(SECTION_TYPES),
-    rubricId: z.string().uuid("Choose a rubric."),
-    reportTemplate: z.string().min(1).optional(),
-    /** Absent means no deterministic evidence constrains this section. */
-    evidence: z.literal("tests").optional(),
-    /** Absent or empty with `evidence: "tests"` means the whole suite counts toward it. */
     tests: z.array(declaredTestSchema).optional(),
   })
-  .strict()
-  .refine(
-    (section) => !(section.tests && section.tests.length > 0 && section.evidence !== "tests"),
-    {
-      message:
-        'tests only have an effect with evidence: "tests". Without it the list is silently ' +
-        "ignored and the section is graded with no test evidence at all, which is the opposite " +
-        "of what choosing tests means.",
-      path: ["tests"],
-    },
-  );
+  .strict();
 
-/**
- * A section an instructor grades by hand.
- *
- * No rubric, no answer keys, no section type, and deliberately no way to name any: a
- * reflection submitted as a Google Doc or a resume uploaded as a PDF has nothing the
- * pipeline can read and no `rubric.md` heading that describes it. Rather than let one be
- * created with a rubric that would never be applied, the shape refuses to hold one.
- */
+/** A section an instructor grades by hand. It has no tests, because nothing runs for it. */
 const manualSectionSchema = z
   .object({
     grading: z.literal("manual"),
@@ -387,27 +342,10 @@ const manualSectionSchema = z
   })
   .strict();
 
-/**
- * A section of an assignment with no repository that the pipeline grades.
- *
- * **Any rubric, and no evidence.** A document's type says nothing about the work — a resume, a
- * reflection and a deck are all "document" — so the rubric is the whole description. There
- * is no test suite, no changed-file list and no pattern to match, so none of those fields exist
- * on it. The fellow's work is read whole, from the links and files they handed in.
- */
-const documentSectionSchema = z
-  .object({
-    grading: z.literal("ai"),
-    ...sectionCore,
-    type: z.literal("document"),
-    rubricId: z.string().uuid("Choose a rubric."),
-  })
-  .strict();
-
 const sectionSchema = z.discriminatedUnion("grading", [aiSectionSchema, manualSectionSchema]);
 
 /**
- * Every section of an assignment is graded the same way: all by the pipeline, or all by hand.
+ * Every section of an assignment is graded the same way: all by the model, or all by hand.
  *
  * Refused rather than supported, and the reason is worth keeping. A mix is expressible in the
  * shape above and nothing in the curriculum has ever been one. Supporting it means a report
@@ -416,11 +354,6 @@ const sectionSchema = z.discriminatedUnion("grading", [aiSectionSchema, manualSe
  * and — the way it actually failed — a generated draft carrying only the AI sections, so the
  * assignment's own point value exceeded what approval could record and a 30-point assignment
  * released as 20 out of 20.
- *
- * The direction of travel is one section per assignment, so a coding exercise with a
- * hand-marked reflection is two assignments rather than one. Multi-section assignments stay
- * supported — the checkpoint really has two, both graded by the pipeline — because those are
- * what exists and separating them is a curriculum change made assignment by assignment.
  */
 const sectionsSchema = z
   .array(sectionSchema)
@@ -433,7 +366,7 @@ const sectionsSchema = z
         path: [],
         message:
           "Every section of an assignment has to be graded the same way. This one mixes " +
-          "sections the pipeline grades with sections graded by hand, which no assignment " +
+          "sections the model grades with sections graded by hand, which no assignment " +
           "does — split it into two assignments instead.",
       });
       return;
@@ -454,65 +387,15 @@ const sectionsSchema = z
       }
       seen.add(section.key);
     });
-
-    /*
-      A companion type is filled from its primary's model call. A short response's questions are
-      `short_response` sections and the one writing score for the whole submission is a
-      `short_response_writing` section: declared without its questions it has no call to be
-      filled from, and questions declared without it would be graded with the writing score
-      folded back into them. One writing section, because the rubric scores writing once for the
-      whole submission. The form keeps the pair itself, so this is reached only by a hand-written
-      spec.
-    */
-    const types = sections.flatMap((section) => (section.grading === "ai" ? [section.type] : []));
-    sections.forEach((section, index) => {
-      if (section.grading !== "ai") return;
-      const primary = companionOf(section.type);
-      if (primary !== null && !types.includes(primary)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [index, "type"],
-          message:
-            `A ${SECTION_TYPE_REGISTRY[section.type].label} section is filled from the ` +
-            `${SECTION_TYPE_REGISTRY[primary].label} sections' report, so it cannot stand alone.`,
-        });
-      }
-      if (primary !== null && types.indexOf(section.type) !== types.lastIndexOf(section.type)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [index, "type"],
-          message: `An assignment has one ${SECTION_TYPE_REGISTRY[section.type].label} section.`,
-        });
-      }
-      for (const companion of companionsOf(section.type)) {
-        if (!types.includes(companion)) {
-          ctx.addIssue({
-            code: "custom",
-            path: [index, "type"],
-            message:
-              `${SECTION_TYPE_REGISTRY[section.type].label} sections need one ` +
-              `${SECTION_TYPE_REGISTRY[companion].label} section beside them.`,
-          });
-        }
-      }
-    });
   });
 
-export type AssignmentSectionSpec =
-  z.infer<typeof sectionSchema> | z.infer<typeof documentSectionSchema>;
-export type RepoAiSectionSpec = z.infer<typeof aiSectionSchema>;
-export type DocumentSectionSpec = z.infer<typeof documentSectionSchema>;
-export type AiSectionSpec = RepoAiSectionSpec | DocumentSectionSpec;
+export type AssignmentSectionSpec = z.infer<typeof sectionSchema>;
+export type AiSectionSpec = z.infer<typeof aiSectionSchema>;
 export type ManualSectionSpec = z.infer<typeof manualSectionSchema>;
 
 /** True when the pipeline can produce a report for this section. */
 export function isAiGraded(section: AssignmentSectionSpec): section is AiSectionSpec {
   return section.grading === "ai";
-}
-
-/** True for the one AI section a non-repository assignment may carry. */
-export function isDocumentSection(section: { type?: unknown }): boolean {
-  return section.type === "document";
 }
 
 /**
@@ -531,98 +414,50 @@ export function isManualOnly(sections: unknown): boolean {
   return modes.length > 0 && modes.every((mode) => mode === "manual");
 }
 
-/**
- * How each section of a stored `sections` column is graded.
- *
- * Takes `unknown` because the column is JSON and every caller holds it in that shape. This
- * is the one place that narrows it, so the three screens that ask whether an assignment can
- * be graded by the pipeline cannot each narrow it slightly differently — which is how
- * `isShortResponseFile` came to be written twice and drift.
- *
- * An entry with no `grading` at all counts as `ai`. Migration `20260804143312_section_grading`
- * backfilled the column so none should exist, and `ai` is the safe direction if one does: it
- * leaves the generate button in place on an assignment that has always had it, where the
- * reverse would quietly hide the only way to grade real work.
- */
-/**
- * The sections of a stored `sections` column, as a blank draft for an instructor to write into
- * needs them.
- *
- * Every section, whichever way the assignment is graded. A hand-graded assignment has no other
- * way to be graded, and an instructor may also set aside the pipeline on an assignment it grades
- * and write the report themselves — the draft is the same blank form either way.
- *
- * `label` is the value the draft section's `sectionType` takes: a manual section's own label, and
- * an AI section's `type`, which `sectionLabel` turns into words. That is the key `inDeclaredOrder`
- * matches on, so a hand-written round on an AI assignment sorts and reads exactly as a generated
- * one does. The field keeps the name `label` because the review screen already reads it under
- * that name.
- *
- * Reads the key and the point value and nothing else, because a blank section needs nothing
- * else: no rubric, no answer keys. A row missing either is skipped rather than defaulted — a
- * section scored out of an invented total is the failure the whole "`pointValue` is required and
- * never defaulted" rule exists to prevent, and skipping it is visible where a zero would not be.
- */
 export type DeclaredUnit = {
-  /** The declared `key`, or for a section saved before keys its label or type. */
   key: string;
   label: string;
   heading: string | null;
-  /** The instrument for a section the model grades, or `manual`. */
-  type: string;
+  /** Whether the model or an instructor scores it. */
+  grading: "ai" | "manual";
   pointValue: number;
   skillId: string | null;
-  /** The tests that count toward this section alone; empty means the whole suite does. */
+  /** The tests that count toward this section alone; empty means it chose none. */
   tests: DeclaredTest[];
-  hasTestEvidence: boolean;
 };
 
 /**
- * Every section of a stored `sections` column as one scored unit, in declared order.
+ * Every section of a stored `scored_sections` column as one scored unit, in declared order.
  *
  * The one reading of the column that every round-shaped reader shares: the blank round a hand
- * grade opens, the sections the pipeline fills, the order a round's sections are read in, and
- * the skill each counts toward. A section saved before sections had keys is keyed by its label
- * (hand-graded) or its type (model-graded), which is what a round written then stored as its
- * `sectionType`, so such a round still matches its declaration.
+ * grade opens, the sections the model fills, the order a round's sections are read in, and the
+ * skill each counts toward. Takes `unknown` because the column is JSON and every caller holds it
+ * in that shape.
  *
- * Reads the key, the label and the point value and nothing else a blank section needs. A row
- * missing a point value is skipped rather than defaulted — a section scored out of an invented
- * total is the failure the whole "`pointValue` is required and never defaulted" rule exists to
- * prevent, and skipping it is visible where a zero would not be.
+ * A row missing a key, a label or a point value is skipped rather than defaulted — a section
+ * scored out of an invented total is the failure the whole "`pointValue` is required and never
+ * defaulted" rule exists to prevent, and skipping it is visible where a zero would not be.
  */
 export function declaredUnits(sections: unknown): DeclaredUnit[] {
   return readSections(sections).flatMap((entry) => {
-    const manual = entry.grading === "manual";
-    const legacyKey = manual ? entry.label : entry.type;
-    const key = typeof entry.key === "string" && entry.key !== "" ? entry.key : legacyKey;
-    if (typeof key !== "string" || key.length === 0) return [];
+    if (typeof entry.key !== "string" || entry.key === "") return [];
+    if (typeof entry.label !== "string" || entry.label === "") return [];
     if (typeof entry.pointValue !== "number" || !Number.isFinite(entry.pointValue)) return [];
-    const type = manual ? "manual" : typeof entry.type === "string" ? entry.type : "manual";
-    const label =
-      typeof entry.label === "string" && entry.label !== ""
-        ? entry.label
-        : isSectionType(type)
-          ? SECTION_TYPE_REGISTRY[type].label
-          : // The one section of an assignment with no repository, saved before it had a label.
-            type === "document"
-            ? "Total Score"
-            : key;
     return [
       {
-        key,
-        label,
+        key: entry.key,
+        label: entry.label,
         heading: typeof entry.heading === "string" && entry.heading !== "" ? entry.heading : null,
-        type,
+        grading: entry.grading === "manual" ? ("manual" as const) : ("ai" as const),
         pointValue: entry.pointValue,
         skillId: typeof entry.skillId === "string" && entry.skillId !== "" ? entry.skillId : null,
         tests: readDeclaredTests(entry.tests),
-        hasTestEvidence: entry.evidence === "tests",
       },
     ];
   });
 }
 
+/** How each section of a stored `scored_sections` column is graded. */
 export function sectionGradingModes(sections: unknown): ("ai" | "manual")[] {
   return readSections(sections).map((section) => (section.grading === "manual" ? "manual" : "ai"));
 }
@@ -681,30 +516,16 @@ export function inDeclaredOrder<T extends { sectionType: string; sectionKey?: st
 }
 
 /**
- * Whether a section's score is checked against the test suite.
- *
- * Derived, never asked. The rule has no cases an instructor could usefully disagree with: a
- * short response and a project document have nothing to execute, and every other section type
- * is checked against the suite whenever the assignment has one. Asking produced a checkbox whose
- * only two settings were "correct" and "silently graded without the evidence it should have had".
- *
- * `sections[].evidence` is still stored, because grading reads it and the flag it produces —
- * `TEST_EVIDENCE` against `NO_TESTS_EXPECTED` — is the difference between "checked" and
- * "nothing to check", which an instructor reading a report needs to see.
- */
-export function derivesTestEvidence(sectionType: SectionType, runnerPreset: string): boolean {
-  if (sectionType === "short_response" || sectionType === "project_documents") return false;
-  // A companion has no call of its own, so there is nothing for test results to constrain.
-  if (isCompanion(sectionType)) return false;
-  return runnerPreset !== "none";
-}
-
-/**
  * Fills in every field that is derived rather than entered, before validation sees the draft.
  *
  * Applied on the server rather than in the form, so the derivation is not something a request
  * could disagree with. Takes an unknown draft because it runs *before* parsing: a draft that
  * turns out to be invalid should still be reported against the fields the author sees.
+ *
+ * Two derivations. A section with no key is given one, which is the same thing the form does
+ * when it creates a section. A section's chosen tests are dropped when the assignment has no
+ * test runner or the section is graded by hand, because no run will ever report those tests and
+ * a stored choice would read as though they were consulted.
  */
 export function withDerivedFields(draft: unknown): unknown {
   if (!draft || typeof draft !== "object") return draft;
@@ -718,37 +539,9 @@ export function withDerivedFields(draft: unknown): unknown {
     sections: record.sections.map((section) => {
       if (!section || typeof section !== "object") return section;
       const entry = { ...(section as Record<string, unknown>) };
-
-      /*
-        A key and a label for a section saved before sections had them: an assignment copied
-        from one authored then, or one saved from a tab on the previous release. The key is
-        generated once here and stored with the save, which is the same thing the form does
-        when it creates a section.
-      */
       if (typeof entry.key !== "string" || entry.key === "") entry.key = newSectionKey();
-      if (typeof entry.label !== "string" || entry.label === "") {
-        entry.label =
-          typeof entry.type === "string" && isSectionType(entry.type)
-            ? SECTION_TYPE_REGISTRY[entry.type].label
-            : "Section";
-      }
-
-      if (entry.grading !== "ai") return entry;
-
-      const type = entry.type;
-      if (typeof type !== "string" || !isSectionType(type)) return entry;
-
-      const evidence = derivesTestEvidence(type, runnerPreset) ? "tests" : undefined;
-      const next: Record<string, unknown> = { ...entry, evidence };
-      // Chosen tests with no evidence declaration are refused by the schema, and rightly —
-      // they read as though the tests were consulted when they were not. Cleared with it
-      // rather than left to produce a validation error the author cannot act on.
-      if (!evidence) delete next.tests;
-      // The regular expression sections carried before they chose tests by name. Nothing reads
-      // it; `convert:sections` resolves it to names, and a save before that drops it.
-      delete next.testNamePattern;
-      if (next.evidence === undefined) delete next.evidence;
-      return next;
+      if (entry.grading !== "ai" || runnerPreset === "none") delete entry.tests;
+      return entry;
     }),
   };
 }
@@ -823,6 +616,11 @@ const shared = {
     .default(0.75),
   sections: sectionsSchema,
   /**
+   * The one rubric the model grades every section against. Required when the model grades the
+   * sections and refused when an instructor does, by `rubricMatchesGrading` below.
+   */
+  rubricId: z.string().uuid("Choose a rubric.").nullable().default(null),
+  /**
    * How to turn this in, in markdown. Optional on every kind: each kind's own screen states
    * the mechanical steps already, so this is the assignment's own instructions rather than
    * the only thing standing between a student and knowing what to do.
@@ -876,46 +674,18 @@ const noRepository = {
    * key. The mixing rule and the unique keys are the ones `sectionsSchema` states, for the same
    * reasons.
    */
-  sections: z
-    .array(z.discriminatedUnion("grading", [documentSectionSchema, manualSectionSchema]))
-    .min(1, "an assignment needs at least one gradable section")
-    .superRefine((sections, ctx) => {
-      const ai = sections.filter((section) => section.grading === "ai");
-      if (ai.length > 0 && ai.length < sections.length) {
+  /** The shared rule, and one more: with no repository there is no suite to choose tests from. */
+  sections: sectionsSchema.superRefine((sections, ctx) => {
+    sections.forEach((section, index) => {
+      if (section.grading === "ai" && section.tests && section.tests.length > 0) {
         ctx.addIssue({
           code: "custom",
-          path: [],
-          message:
-            "Every section of an assignment has to be graded the same way. This one mixes " +
-            "a section the model grades with sections graded by hand — split it into two " +
-            "assignments instead.",
+          path: [index, "tests"],
+          message: "An assignment with no repository runs no tests, so a section cannot choose any.",
         });
       }
-      const seen = new Set<string>();
-      sections.forEach((section, index) => {
-        if (seen.has(section.key)) {
-          ctx.addIssue({
-            code: "custom",
-            path: [index, "key"],
-            message: `Two sections share the key "${section.key}".`,
-          });
-        }
-        seen.add(section.key);
-      });
-      /*
-        One call grades every section against one rubric, so the sections have to name the same
-        one.
-      */
-      if (new Set(ai.map((section) => section.rubricId)).size > 1) {
-        ctx.addIssue({
-          code: "custom",
-          path: [],
-          message:
-            "An assignment with no repository is graded against one rubric, so every section " +
-            "has to name the same one.",
-        });
-      }
-    }),
+    });
+  }),
 };
 
 /**
@@ -1030,6 +800,29 @@ export function copyUrlFromTemplate(templateDriveUrl: string): string {
 }
 
 /**
+ * The rubric follows the way the sections are graded: one is required when the model grades
+ * them, because the model has nothing else to score against, and none is held when an instructor
+ * grades them, because a rubric nothing applies would read as though it were applied.
+ */
+function rubricMatchesGrading(
+  spec: { sections: { grading: "ai" | "manual" }[]; rubricId: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  const modelGraded = spec.sections.some((section) => section.grading === "ai");
+  if (modelGraded && spec.rubricId === null) {
+    ctx.addIssue({ code: "custom", path: ["rubricId"], message: "Choose a rubric." });
+  }
+  // An assignment with no sections is refused for that alone, and has no mode to disagree with.
+  if (spec.sections.length > 0 && !modelGraded && spec.rubricId !== null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["rubricId"],
+      message: "This assignment is graded by hand, so no rubric applies to it.",
+    });
+  }
+}
+
+/**
  * A reference document on an assignment graded entirely by hand is one nothing reads, and an
  * instructor who pasted one believed otherwise. Refused on the field, so the belief is corrected
  * where it was typed.
@@ -1130,6 +923,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       by which point a student is waiting on it. `resolveRunner` is pure — no database,
       no network — so there is nothing stopping the same check from running here.
     */
+    .superRefine(rubricMatchesGrading)
     .superRefine((spec, ctx) => {
       try {
         resolveRunner(spec);
@@ -1168,6 +962,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       ...noTaskMarking,
     })
     .strict()
+    .superRefine(rubricMatchesGrading)
     .superRefine(refuseReferencesNobodyReads),
 
   /**
@@ -1238,6 +1033,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
       instructor who ticks File, chooses PDF, then unticks File would otherwise leave a set of
       types behind that nothing reads and the next reader has to wonder about.
     */
+    .superRefine(rubricMatchesGrading)
     .superRefine(refuseReferencesNobodyReads)
     .superRefine((spec, ctx) => {
       const takesFile = spec.handInMethods.includes(HandInMethod.FILE);
@@ -1300,6 +1096,7 @@ export const assignmentSpecSchema = z.discriminatedUnion("kind", [
        * here rather than loosening `shared` keeps the requirement in force everywhere it belongs.
        */
       sections: z.array(z.never()).max(0).default([]),
+      rubricId: z.null().default(null),
       /**
        * Whether a fellow may mark this one done themselves.
        *
@@ -1341,11 +1138,11 @@ export function readDeclaredTests(value: unknown): DeclaredTest[] {
 }
 
 /**
- * Whether a stored declaration is from before sections were scored units: any section without a
- * key. Nothing writes against such a declaration — no report is generated, no hand grade opened,
- * no edit saved — because every round written under it would carry a key no later declaration
- * holds. `convert:sections` is the one path from here to the current shape.
+ * Whether an assignment has no declaration in `scored_sections` yet: one saved before that
+ * column existed and not converted since. Nothing is written against such an assignment — no
+ * report is generated and no hand grade opened — because a review needs a declared key for each
+ * of its sections. `convert:sections` writes the column.
  */
-export function hasUnconvertedSections(sections: unknown): boolean {
-  return readSections(sections).some((entry) => typeof entry.key !== "string" || entry.key === "");
+export function hasUnconvertedSections(scoredSections: unknown): boolean {
+  return !Array.isArray(scoredSections);
 }

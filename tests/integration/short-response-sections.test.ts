@@ -103,7 +103,7 @@ describe("approving a short response graded as keyed sections", () => {
     expect(submission.isComplete).toBe(true);
     expect(submission.feedbackMarkdown).toBe(
       [
-        "# Short Response Score Report: 7/9 = 78%",
+        "# Score Report: 7/9 = 78%",
         "",
         "Clear answers, one concept short.",
         "",

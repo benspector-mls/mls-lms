@@ -137,16 +137,10 @@ type SeedAssignment = {
    * everywhere the tests run.
    */
   runnerConfig?: Record<string, unknown>;
-  /**
-   * Every section carries its own `pointValue`, and the assignment total is their
-   * sum. A checkpoint scores its short response and its coding work against
-   * different rubrics with different maximums, and each gets its own model call and
-   * its own report, so one number per assignment cannot serve both.
-   *
-   * A function of `rubricId` rather than a literal, because a section names the `Rubric` row it
-   * is graded against and those rows are created by this same script a few lines earlier.
-   */
-  sections: (rubricId: (name: string) => string | undefined) => SeedSection[];
+  /** The name of the one rubric the assignment is graded against, as seeded below. */
+  rubric: string;
+  /** Every section carries its own `pointValue`, and the assignment total is their sum. */
+  sections: SeedSection[];
 };
 
 /**
@@ -156,11 +150,9 @@ type SeedAssignment = {
  * for the assignment kinds a seed script cannot usefully create.
  */
 type SeedSection = {
-  type: string;
+  key: string;
+  label: string;
   pointValue: number;
-  rubricId?: string;
-  reportTemplate?: string;
-  evidence?: string;
   tests?: { suite: string | null; name: string }[];
 };
 
@@ -175,19 +167,11 @@ const SEED_ASSIGNMENTS: Record<string, SeedAssignment> = {
   "swe-1-4-loops": {
     answerKeyDir: "answer-keys/mod-1-js-fundamentals",
     runnerPreset: "node-jest",
-    sections: (rubricId) => [
-      {
-        type: "coding_algorithm",
-        // Ten questions at 3 points each. The unit is a question, not a file — the
-        // six functions in from-scratch, two in modify, and two in debug are ten
-        // separately scored questions.
-        pointValue: 30,
-        rubricId: rubricId("CODING_ALGORITHM_FLUENCY"),
-        reportTemplate: "coding-fluency",
-        // The whole suite counts toward this section, so no tests are chosen.
-        evidence: "tests",
-      },
-    ],
+    rubric: "CODING_ALGORITHM_FLUENCY",
+    // Ten questions at 3 points each, scored here as one section. The unit is a question, not a
+    // file — the six functions in from-scratch, two in modify, and two in debug are ten
+    // separately scored questions. No tests are chosen, so the whole run is read.
+    sections: [{ key: "coding", label: "Coding Exercises", pointValue: 30 }],
   },
 };
 
@@ -719,10 +703,8 @@ async function main() {
       githubOrg: GITHUB_ORG,
       runnerPreset: SPEC.runnerPreset,
       runnerConfig: SPEC.runnerConfig ?? null,
-      sections: SPEC.sections((name) => rubricsByName.get(name)).map((section) => ({
-        grading: "ai" as const,
-        ...section,
-      })),
+      rubricId: rubricsByName.get(SPEC.rubric) ?? null,
+      sections: SPEC.sections.map((section) => ({ grading: "ai" as const, ...section })),
     }),
   );
 
@@ -751,7 +733,8 @@ async function main() {
       // Prisma.DbNull writes SQL NULL. Passing plain `null` to a Json? column
       // writes the JSON value `null` instead, which an `IS NULL` filter misses.
       runnerConfig: (spec.runnerConfig ?? Prisma.DbNull) as Prisma.InputJsonValue,
-      sections: spec.sections as unknown as Prisma.InputJsonValue,
+      rubricId: spec.rubricId,
+      scoredSections: spec.sections as unknown as Prisma.InputJsonValue,
     },
     /*
       Deliberately empty. **This seed creates; it does not correct.**
@@ -819,7 +802,7 @@ async function main() {
         schoolDayOf(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
         END_OF_DAY,
       ),
-      sections: [{ grading: "manual", label: "Overall", pointValue: 10 }],
+      sections: [{ grading: "manual", key: "overall", label: "Overall", pointValue: 10 }],
     }),
   );
 
@@ -848,7 +831,7 @@ async function main() {
         dueAt: driveSpec.dueAt,
         templateDriveUrl: driveSpec.templateDriveUrl,
         distributedAt: new Date(),
-        sections: driveSpec.sections as unknown as Prisma.InputJsonValue,
+        scoredSections: driveSpec.sections as unknown as Prisma.InputJsonValue,
       },
     });
     console.log(`Assignment: ${drive.title} — students copy ${drive.templateDriveUrl}`);
@@ -901,7 +884,7 @@ async function main() {
         submissionInstructions: taskSpec.submissionInstructions,
         studentMayMarkDone: taskSpec.studentMayMarkDone,
         distributedAt: new Date(),
-        sections: taskSpec.sections as unknown as Prisma.InputJsonValue,
+        scoredSections: taskSpec.sections as unknown as Prisma.InputJsonValue,
       },
     });
     console.log(`Assignment: ${task.title} — marked done by fellows, worth ${task.pointValue} pt`);
@@ -951,7 +934,7 @@ async function main() {
         submissionInstructions: checkedTaskSpec.submissionInstructions,
         studentMayMarkDone: checkedTaskSpec.studentMayMarkDone,
         distributedAt: new Date(),
-        sections: checkedTaskSpec.sections as unknown as Prisma.InputJsonValue,
+        scoredSections: checkedTaskSpec.sections as unknown as Prisma.InputJsonValue,
       },
     });
     console.log(`Assignment: ${checked.title} — only an instructor marks this one`);
@@ -1086,7 +1069,9 @@ async function main() {
           ),
           // Unpublished: this is what keeps the sample out of every student's course page.
           distributedAt: null,
-          sections: [{ grading: "manual", label: "Overall", pointValue: 10 }],
+          scoredSections: [
+            { grading: "manual", key: "overall", label: "Overall", pointValue: 10 },
+          ],
         },
       });
     }

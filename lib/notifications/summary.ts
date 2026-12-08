@@ -161,7 +161,7 @@ async function outstandingForCourse(
           },
         },
       },
-      assignment: { select: { sections: true } },
+      assignment: { select: { scoredSections: true } },
       gradingDrafts: {
         where: { status: { not: "SUPERSEDED" } },
         orderBy: { createdAt: "desc" },
@@ -195,7 +195,7 @@ async function outstandingForCourse(
         triageBucket(submission.status, draft, {
           draftIsStale,
           hasUndeliveredApproval: undeliveredIds.has(submission.id),
-          isManualOnly: isManualOnly(submission.assignment.sections),
+          isManualOnly: isManualOnly(submission.assignment.scoredSections),
           mirrorsAnotherSubmission: submission.teamSubmissionId !== null,
         }),
       );

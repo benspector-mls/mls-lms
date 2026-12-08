@@ -93,11 +93,7 @@ const codingSection = {
   grading: "ai",
   key: "code",
   label: "Coding",
-  type: "coding_algorithm",
   pointValue: 30,
-  rubricId: RUBRIC,
-  reportTemplate: "coding-fluency",
-  evidence: "tests",
 } as const;
 
 const manualSection = {
@@ -117,6 +113,7 @@ const repoSpec = {
   assignmentRepoName: "swe-1-4-loops",
   githubOrg: "marcy-lms",
   runnerPreset: "node-jest",
+  rubricId: RUBRIC,
   sections: [codingSection],
 };
 
@@ -256,8 +253,6 @@ describe("the total is derived, never entered", () => {
             grading: "ai",
             key: "code",
             label: "Coding",
-            type: "coding_algorithm",
-            rubricId: RUBRIC,
           },
         ],
       }),
@@ -275,36 +270,35 @@ describe("the total is derived, never entered", () => {
   });
 });
 
-describe("sections describe something a rubric covers", () => {
-  it("an unknown section type is refused", () => {
+describe("one rubric for the assignment", () => {
+  it("an assignment the model grades needs a rubric", () => {
+    expect(rejects({ ...repoSpec, rubricId: null })).toEqual(["rubricId"]);
+    expect(rejects({ ...repoSpec, rubricId: undefined })).toEqual(["rubricId"]);
+  });
+
+  it("a rubric that is not an id is refused", () => {
+    expect(rejects({ ...repoSpec, rubricId: "coding" })).toEqual(["rubricId"]);
+  });
+
+  // A rubric nothing applies would read as though it were applied.
+  it("an assignment graded by hand holds no rubric", () => {
+    expect(rejects({ ...repoSpec, sections: [manualSection] })).toEqual(["rubricId"]);
+    expect(rejects({ ...repoSpec, rubricId: null, sections: [manualSection] })).toBe("accepted");
+  });
+
+  it("a section names no rubric of its own", () => {
+    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, rubricId: RUBRIC }] })).toEqual([
+      "sections.0:rubricId",
+    ]);
+  });
+
+  it("a section names no type", () => {
     expect(
-      rejects({ ...repoSpec, sections: [{ ...codingSection, type: "coding_python" }] }),
-    ).toEqual(["sections.0.type"]);
+      rejects({ ...repoSpec, sections: [{ ...codingSection, type: "coding_algorithm" }] }),
+    ).toEqual(["sections.0:type"]);
   });
 
-  it("a section with no rubric is refused", () => {
-    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, rubricId: undefined }] })).toEqual(
-      ["sections.0.rubricId"],
-    );
-  });
-
-  /*
-    A choice of tests with no `evidence: "tests"` is silently ignored, so the section is graded with
-    no test evidence at all — the opposite of what choosing tests means. This is the class of mistake the
-    whole module exists for: nothing throws, and the report reads as though the tests were consulted.
-  */
-  it("chosen tests without evidence:tests are refused", () => {
-    expect(
-      rejects({
-        ...repoSpec,
-        sections: [
-          { ...codingSection, evidence: undefined, tests: [{ suite: null, name: "from-scratch" }] },
-        ],
-      }),
-    ).toEqual(["sections.0.tests"]);
-  });
-
-  it("chosen tests with evidence:tests are accepted", () => {
+  it("a section may choose tests from the template's suite", () => {
     expect(
       rejects({
         ...repoSpec,
@@ -315,66 +309,68 @@ describe("sections describe something a rubric covers", () => {
 });
 
 /*
-  The two section shapes are deliberately not one shape with optional fields. A manual section that
-  could carry a rubricId would eventually carry one that nothing applies, and an AI section that
-  could omit its rubric would reach the model with nothing to score against. Each case below is one
-  of those two mistakes being refused.
+  The two section shapes are deliberately not one shape with optional fields. A manual section
+  that could choose tests would read as though a run were consulted for it. Each case below is a
+  field one of the shapes refuses, or a field both require.
 */
 describe("how a section is graded", () => {
+  const byHand = { ...repoSpec, rubricId: null };
+
   it("a section must say how it is graded", () => {
     expect(rejects({ ...repoSpec, sections: [{ ...codingSection, grading: undefined }] })).toEqual([
       "sections.0.grading",
     ]);
   });
 
-  it("a manual section is accepted with just a label and points", () => {
-    expect(rejects({ ...repoSpec, sections: [manualSection] })).toBe("accepted");
-  });
-
-  it("a manual section may not carry a rubric", () => {
-    expect(rejects({ ...repoSpec, sections: [{ ...manualSection, rubricId: RUBRIC }] })).toEqual([
-      "sections.0:rubricId",
-    ]);
+  it("a manual section is accepted with a key, a label and points", () => {
+    expect(rejects({ ...byHand, sections: [manualSection] })).toBe("accepted");
   });
 
   it("a manual section may not carry answer keys", () => {
     expect(
-      rejects({ ...repoSpec, sections: [{ ...manualSection, answerKeyPaths: ["a/b.js"] }] }),
+      rejects({ ...byHand, sections: [{ ...manualSection, answerKeyPaths: ["a/b.js"] }] }),
     ).toEqual(["sections.0:answerKeyPaths"]);
   });
 
-  it("a manual section may not claim test evidence", () => {
-    expect(rejects({ ...repoSpec, sections: [{ ...manualSection, evidence: "tests" }] })).toEqual([
-      "sections.0:evidence",
+  it("a manual section may not choose tests", () => {
+    expect(
+      rejects({
+        ...byHand,
+        sections: [{ ...manualSection, tests: [{ suite: null, name: "from-scratch" }] }],
+      }),
+    ).toEqual(["sections.0:tests"]);
+  });
+
+  it("a section needs a label", () => {
+    expect(
+      rejects({ ...byHand, sections: [{ grading: "manual", key: "r", pointValue: 10 }] }),
+    ).toEqual(["sections.0.label"]);
+    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, label: undefined }] })).toEqual([
+      "sections.0.label",
     ]);
   });
 
-  it("a manual section needs a label", () => {
+  it("a section needs a point value", () => {
     expect(
-      rejects({ ...repoSpec, sections: [{ grading: "manual", key: "r", pointValue: 10 }] }),
-    ).toEqual(["sections.0.label"]);
-  });
-
-  it("a manual section still needs a point value", () => {
-    expect(
-      rejects({ ...repoSpec, sections: [{ grading: "manual", key: "r", label: "Reflection" }] }),
+      rejects({ ...byHand, sections: [{ grading: "manual", key: "r", label: "Reflection" }] }),
     ).toEqual(["sections.0.pointValue"]);
   });
 
-  it("an AI section needs a type as well as a label", () => {
-    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, type: undefined }] })).toEqual([
-      "sections.0.type",
-    ]);
-  });
-
   // The key is what a graded round's sections are matched to, so it is required and unique.
-  it("every section needs a key, in the key's own alphabet", () => {
+  it("every section needs a key", () => {
     expect(rejects({ ...repoSpec, sections: [{ ...codingSection, key: undefined }] })).toEqual([
       "sections.0.key",
     ]);
-    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, key: "Question 1" }] })).toEqual([
+    expect(rejects({ ...repoSpec, sections: [{ ...codingSection, key: "" }] })).toEqual([
       "sections.0.key",
     ]);
+  });
+
+  // A section converted from an earlier shape keeps the value its reviews already store.
+  it("a key may be any text", () => {
+    for (const key of ["a1b2c3d4", "coding_algorithm", "Total Score"]) {
+      expect(rejects({ ...repoSpec, sections: [{ ...codingSection, key }] })).toBe("accepted");
+    }
   });
 
   it("two sections may not share a key", () => {
@@ -405,12 +401,10 @@ describe("how a section is graded", () => {
 /*
   One grading mode per assignment. A mix would mean a generated report covering some sections and
   not others: the draft carries only what the model wrote, so the assignment's point total would
-  exceed what approving could record, and a 30-point assignment would release as 20 out of 20. Two
-  assignments is the answer, and one section per assignment is the direction the curriculum is going
-  anyway.
+  exceed what approving could record, and a 30-point assignment would release as 20 out of 20.
 
-  Several sections graded the same way stay legitimate — the checkpoint has two, both graded by the
-  pipeline — so the cases below are about modes, not about counting.
+  Several sections graded the same way are the ordinary case, so the cases below are about modes,
+  not about counting.
 */
 describe("one grading mode per assignment", () => {
   it("an assignment may not mix graded-by-model and graded-by-hand sections", () => {
@@ -425,51 +419,11 @@ describe("one grading mode per assignment", () => {
         ...repoSpec,
         sections: [
           codingSection,
-          { ...codingSection, key: "q1", type: "short_response", pointValue: 12 },
-          { ...codingSection, key: "writing", type: "short_response_writing", pointValue: 3 },
+          { ...codingSection, key: "q1", label: "Question 1", pointValue: 12 },
+          { ...codingSection, key: "writing", label: "Writing Quality", pointValue: 3 },
         ],
       }).pointValue,
     ).toBe(45);
-  });
-
-  /*
-    A short response's questions and its one writing section come together: questions declared
-    without the writing section would be graded with the writing score folded back into them,
-    and a writing section alone has no call to be filled from. The form keeps the pair itself,
-    so these are the hand-written cases.
-  */
-  it("short response questions without a writing section are refused", () => {
-    expect(
-      rejects({
-        ...repoSpec,
-        sections: [
-          { ...codingSection, key: "q1", type: "short_response", pointValue: 3 },
-          { ...codingSection, key: "q2", type: "short_response", pointValue: 3 },
-        ],
-      }),
-    ).toEqual(["sections.0.type", "sections.1.type"]);
-  });
-
-  it("a writing section without its questions is refused", () => {
-    expect(
-      rejects({
-        ...repoSpec,
-        sections: [{ ...codingSection, type: "short_response_writing", pointValue: 3 }],
-      }),
-    ).toEqual(["sections.0.type"]);
-  });
-
-  it("a short response has one writing section", () => {
-    expect(
-      rejects({
-        ...repoSpec,
-        sections: [
-          { ...codingSection, key: "q1", type: "short_response", pointValue: 3 },
-          { ...codingSection, key: "w1", type: "short_response_writing", pointValue: 3 },
-          { ...codingSection, key: "w2", type: "short_response_writing", pointValue: 3 },
-        ],
-      }),
-    ).toEqual(["sections.1.type", "sections.2.type"]);
   });
 
   it("isAiGraded reads the mode off each section", () => {
@@ -480,36 +434,33 @@ describe("one grading mode per assignment", () => {
 });
 
 /*
-  Test evidence is derived, never asked. The rule has no cases an instructor could usefully disagree
-  with, which is why the checkbox that used to ask went away. What `derivesTestEvidence` answers for
-  each section type is `tests/lib/assignments/sections.test.ts`; what follows is the derivation
-  applied to a whole draft.
+  What the server fills in or removes before validating, so that neither is something a request
+  could disagree with.
 */
 describe("filling in what an author does not type", () => {
-  it("a draft that omits evidence has it filled in", () => {
+  it("a section with no key is given one", () => {
     const derived = withDerivedFields({
       runnerPreset: "node-jest",
-      sections: [{ ...codingSection, evidence: undefined }],
-    }) as { sections: { evidence?: string }[] };
+      sections: [{ ...codingSection, key: undefined }],
+    }) as { sections: { key?: string }[] };
 
-    expect(derived.sections[0].evidence).toBe("tests");
+    expect(derived.sections[0].key).toMatch(/^[0-9a-f]{8}$/);
   });
 
-  it("a draft that wrongly claims it has it removed", () => {
+  it("a section's key is left as it is", () => {
     const derived = withDerivedFields({
-      runnerPreset: "none",
-      sections: [{ ...codingSection }],
-    }) as { sections: { evidence?: string }[] };
+      runnerPreset: "node-jest",
+      sections: [codingSection],
+    }) as { sections: { key?: string }[] };
 
-    expect(derived.sections[0].evidence).toBeUndefined();
+    expect(derived.sections[0].key).toBe("code");
   });
 
   /*
-    Chosen tests with no evidence declaration are refused by the schema. Clearing them alongside the flag
-    means an author who turns the runner off does not then face a validation error about a field the
-    form no longer shows.
+    An author who turns the runner off should not keep a choice of tests no run will ever report,
+    because the stored choice would read as though those tests were consulted.
   */
-  it("stranded chosen tests are cleared rather than left to fail validation", () => {
+  it("chosen tests are cleared when the assignment runs no tests", () => {
     const derived = withDerivedFields({
       runnerPreset: "none",
       sections: [{ ...codingSection, tests: [{ suite: null, name: "from-scratch" }] }],
@@ -518,20 +469,16 @@ describe("filling in what an author does not type", () => {
     expect(derived.sections[0].tests).toBeUndefined();
   });
 
-  // The raw draft would be refused for exactly those stranded tests; the derived one passes.
-  it("...so the raw draft is refused", () => {
-    expect(
-      rejects({
-        ...repoSpec,
-        runnerPreset: "none",
-        sections: [
-          { ...codingSection, evidence: undefined, tests: [{ suite: null, name: "from-scratch" }] },
-        ],
-      }),
-    ).toEqual(["sections.0.tests"]);
+  it("chosen tests are kept when it does", () => {
+    const derived = withDerivedFields({
+      runnerPreset: "node-jest",
+      sections: [{ ...codingSection, tests: [{ suite: null, name: "from-scratch" }] }],
+    }) as { sections: { tests?: unknown[] }[] };
+
+    expect(derived.sections[0].tests).toEqual([{ suite: null, name: "from-scratch" }]);
   });
 
-  it("...and the derived draft is accepted", () => {
+  it("the derived draft is accepted", () => {
     expect(
       rejects(
         withDerivedFields({
@@ -736,88 +683,77 @@ describe("the three editors one Drive kind covers", () => {
   and one that breaks the first time it is used.
 */
 /*
-  A kind with no repository is graded by hand, or as one document section against any rubric.
-  A repository section — a type the classifier matches against changed file paths — has nothing
-  to match on a Google Doc, so it is refused on its type; a second document section is refused
-  because a document is read whole.
+  An assignment with no repository is graded by hand or by the model, like any other. The model
+  reads what was handed in whole, against the assignment's one rubric, and fills the declared
+  sections.
 */
-describe("kinds the pipeline grades as a document", () => {
-  const documentSection = {
-    grading: "ai",
-    key: "total",
-    label: "Total Score",
-    type: "document",
-    pointValue: 10,
-    rubricId: "e7c1a1d0-0000-4000-8000-00000000000a",
-  } as const;
-  const uploadSpec = {
-    kind: AssignmentKind.SELF_DIRECTED,
-    title: "Resume, first draft",
-    courseUnitId: "e7c1a1d0-0000-4000-8000-000000000001",
-    handInMethods: ["FILE"],
-    acceptedFileTypes: ["pdf"],
-  };
+describe("kinds with no repository that the model grades", () => {
+  const modelSection = { grading: "ai", key: "total", label: "Total Score", pointValue: 10 };
+  const graded = { ...docSpec, rubricId: RUBRIC, sections: [modelSection] };
 
-  it("a Google Drive assignment may not have a repository section", () => {
-    expect(refusedOn({ ...docSpec, sections: [codingSection] }, "sections.0.type")).toBe(true);
+  it("a Google Drive assignment may have a section the model grades", () => {
+    expect(rejects(graded)).toBe("accepted");
   });
 
-  it("a self-directed assignment may not either", () => {
-    expect(refusedOn({ ...uploadSpec, sections: [codingSection] }, "sections.0.type")).toBe(true);
-  });
-
-  it("both may have one document section", () => {
-    expect(rejects({ ...docSpec, sections: [documentSection] })).toBe("accepted");
-    expect(rejects({ ...uploadSpec, sections: [documentSection] })).toBe("accepted");
-  });
-
-  it("may have several, each with its own key and all naming one rubric", () => {
-    const second = { ...documentSection, key: "voice", label: "Voice" };
-    expect(rejects({ ...docSpec, sections: [documentSection, second] })).toBe("accepted");
-    expect(rejects({ ...docSpec, sections: [documentSection, documentSection] })).toEqual([
-      "sections.1.key",
-    ]);
+  it("a self-directed assignment may too", () => {
     expect(
       rejects({
-        ...docSpec,
-        sections: [
-          documentSection,
-          { ...second, rubricId: "e7c1a1d0-0000-4000-8000-00000000000b" },
-        ],
+        kind: AssignmentKind.SELF_DIRECTED,
+        title: "Resume, first draft",
+        courseUnitId: repoSpec.courseUnitId,
+        handInMethods: ["LINK"],
+        rubricId: RUBRIC,
+        sections: [modelSection],
       }),
-    ).toEqual(["sections"]);
+    ).toBe("accepted");
   });
 
-  it("but not one beside a hand-graded section", () => {
-    expect(rejects({ ...docSpec, sections: [documentSection, manualSection] })).toEqual([
-      "sections",
+  it("may have several, each with its own key", () => {
+    const second = { ...modelSection, key: "voice", label: "Voice" };
+    expect(rejects({ ...graded, sections: [modelSection, second] })).toBe("accepted");
+    expect(rejects({ ...graded, sections: [modelSection, { ...second, key: "total" }] })).toEqual([
+      "sections.1.key",
     ]);
   });
 
-  it("a repository assignment and a task may not have a document section", () => {
-    expect(refusedOn({ ...repoSpec, sections: [documentSection] }, "sections.0.type")).toBe(true);
-    expect(
-      refusedOn(
-        {
-          kind: AssignmentKind.TASK,
-          title: "Join Slack",
-          courseUnitId: repoSpec.courseUnitId,
-          sections: [documentSection],
-        },
-        "sections",
-      ),
-    ).toBe(true);
+  it("needs a rubric, like every assignment the model grades", () => {
+    expect(rejects({ ...graded, rubricId: null })).toEqual(["rubricId"]);
   });
 
-  // The two documents are read only by a document section. On an assignment graded by hand they
+  it("but not a section the model grades beside a hand-graded one", () => {
+    expect(rejects({ ...graded, sections: [modelSection, manualSection] })).toEqual(["sections"]);
+  });
+
+  // With no repository there is no suite, so there is nothing to choose tests from.
+  it("a section may not choose tests", () => {
+    expect(
+      rejects({
+        ...graded,
+        sections: [{ ...modelSection, tests: [{ suite: null, name: "from-scratch" }] }],
+      }),
+    ).toEqual(["sections.0.tests"]);
+  });
+
+  it("a task has no sections and no rubric", () => {
+    const task = {
+      kind: AssignmentKind.TASK,
+      title: "Join Slack",
+      courseUnitId: repoSpec.courseUnitId,
+    };
+    expect(rejects(task)).toBe("accepted");
+    expect(refusedOn({ ...task, sections: [modelSection] }, "sections")).toBe(true);
+    expect(refusedOn({ ...task, rubricId: RUBRIC }, "rubricId")).toBe(true);
+  });
+
+  // The two documents are read only when the model grades. On an assignment graded by hand they
   // are a belief the instructor holds that nothing acts on, corrected where it was typed.
   it("an exemplar or an answer key needs a section that reads it", () => {
     const exemplarDocUrl = "https://docs.google.com/document/d/ex4mple/edit";
     expect(rejects({ ...docSpec, exemplarDocUrl })).toEqual(["exemplarDocUrl"]);
-    expect(rejects({ ...docSpec, sections: [documentSection], exemplarDocUrl })).toBe("accepted");
-    expect(
-      rejects({ ...docSpec, sections: [documentSection], answerKeyDocUrl: "https://example.com" }),
-    ).toEqual(["answerKeyDocUrl"]);
+    expect(rejects({ ...graded, exemplarDocUrl })).toBe("accepted");
+    expect(rejects({ ...graded, answerKeyDocUrl: "https://example.com" })).toEqual([
+      "answerKeyDocUrl",
+    ]);
   });
 
   it("a repository assignment keeps its references in its repository", () => {
@@ -981,9 +917,6 @@ describe("work made somewhere else and handed in as a link", () => {
   // The pipeline's inputs are a pull request's files and a template's tests. This kind has neither,
   // so an AI section would sit in the queue as a report waiting to be generated and fail at the
   // moment an instructor asked for it.
-  it("and no repository section", () => {
-    expect(refusedOn({ ...linkSpec, sections: [codingSection] }, "sections.0.type")).toBe(true);
-  });
 });
 
 /*

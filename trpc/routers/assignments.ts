@@ -11,16 +11,14 @@ import {
   type Accepted,
 } from "@/lib/assignments/accept";
 import { detectRunnerPreset, NOT_A_REPOSITORY } from "@/lib/assignments/detect";
-import { proposeSections } from "@/lib/assignments/propose-sections";
 import { normalizeRepoRef, repoNameFromRef } from "@/lib/assignments/repo-ref";
 import { distributedToStudent } from "@/lib/assignments/scope";
 import {
   assertKindImplemented,
   declaredUnits,
   hasUnconvertedSections,
-  newSectionKey,
 } from "@/lib/assignments/spec";
-import { readTemplateForProposal, readTemplateTests } from "@/lib/assignments/template-contents";
+import { readTemplateTests } from "@/lib/assignments/template-contents";
 import { auditActor, auditEventData } from "@/lib/audit/record";
 import {
   hasErrors,
@@ -330,7 +328,8 @@ function writableFields(
     acceptedFileTypes: spec.acceptedFileTypes,
     submissionInstructions: spec.submissionInstructions,
     teamSetId: spec.teamSetId,
-    sections: spec.sections as never,
+    rubricId: spec.rubricId,
+    scoredSections: spec.sections as never,
   };
 }
 
@@ -1041,7 +1040,8 @@ export const assignmentsRouter = createTRPCRouter({
         acceptedFileTypes: true,
         submissionInstructions: true,
         teamSetId: true,
-        sections: true,
+        scoredSections: true,
+        rubricId: true,
         _count: { select: { submissions: true } },
       });
 
@@ -1142,15 +1142,6 @@ export const assignmentsRouter = createTRPCRouter({
     }),
 
   /**
-   * The sections the template repository implies, for the form to adopt.
-   *
-   * One per question of the short response file, one per exercise of a coding README with the
-   * tests named after its function, one per checklist item of a frontend README. Read by code,
-   * not by a model (`lib/assignments/propose-sections.ts`), so the same template proposes the
-   * same sections every time. A mutation rather than a query because it is pressed for and
-   * reads several files; the form never calls it on its own.
-   */
-  /**
    * The tests the template's suite declares, for the section editor's picker. Read from the
    * repository at the assignment's ref, so a test added to the template appears once the
    * template changes; cached by the browser for as long as the form is open.
@@ -1179,44 +1170,6 @@ export const assignmentsRouter = createTRPCRouter({
           message: err instanceof Error ? err.message : String(err),
         });
       }
-    }),
-
-  proposeSections: courseProcedure
-    .input(
-      z.object({
-        templateRepo: z.string().min(3),
-        templateRef: z.string().nullable(),
-        runnerPreset: z.string(),
-      }),
-    )
-    .mutation(async ({ input }) => {
-      const fullName = normalizeRepoRef(input.templateRepo);
-      if (!fullName) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "That is not a GitHub repository, so nothing could be read from it.",
-        });
-      }
-      if (!isGithubAppConfigured()) {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "The GitHub App is not configured here, so the template cannot be read.",
-        });
-      }
-      let template;
-      try {
-        template = await readTemplateForProposal({
-          templateRepo: fullName,
-          templateRef: input.templateRef,
-          hasRunner: input.runnerPreset !== "none",
-        });
-      } catch (err) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: err instanceof Error ? err.message : String(err),
-        });
-      }
-      return proposeSections(template, newSectionKey);
     }),
 
   /**
@@ -1317,8 +1270,8 @@ export const assignmentsRouter = createTRPCRouter({
     // A mutation only for the transport: it reads, but the sections it is handed are the whole
     // declaration, which a query would carry in the address and a long assignment would overflow.
     .mutation(async ({ ctx, input }) => {
-      const existing = await teachableAssignment(ctx, input.assignmentId, { sections: true });
-      const changes = retagsBetween(existing.sections, input.sections).filter(
+      const existing = await teachableAssignment(ctx, input.assignmentId, { scoredSections: true });
+      const changes = retagsBetween(existing.scoredSections, input.sections).filter(
         (change) => change.skill !== null,
       );
       if (changes.length === 0) return [];
@@ -1392,7 +1345,7 @@ export const assignmentsRouter = createTRPCRouter({
         assignmentRepoName: true,
         distributedAt: true,
         teamSetId: true,
-        sections: true,
+        scoredSections: true,
         completionThreshold: true,
         course: { select: { name: true } },
         _count: { select: { submissions: true } },
@@ -1403,7 +1356,7 @@ export const assignmentsRouter = createTRPCRouter({
         derived keys would replace the type-keyed sections its rounds were graded under, and a
         short response would gain a second writing score beside the one its total still holds.
       */
-      if (hasUnconvertedSections(existing.sections)) {
+      if (hasUnconvertedSections(existing.scoredSections)) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message:
@@ -1472,7 +1425,7 @@ export const assignmentsRouter = createTRPCRouter({
           of, and whether a later re-tag revises that reading is a judgment the save path cannot
           make.
         */
-        for (const change of retagsBetween(existing.sections, spec.sections)) {
+        for (const change of retagsBetween(existing.scoredSections, spec.sections)) {
           const rounds = {
             gradingDraft: {
               submission: { assignmentId: input.assignmentId },
@@ -1817,7 +1770,8 @@ type CopyableAssignment = {
   handInMethods: HandInMethod[];
   acceptedFileTypes: string[];
   submissionInstructions: string | null;
-  sections: unknown;
+  scoredSections: unknown;
+  rubricId: string | null;
   courseUnitId: string;
   courseUnit: { name: string; category: CourseUnitCategory };
 };
@@ -1843,7 +1797,8 @@ export const copyableAssignmentSelect = {
   handInMethods: true,
   acceptedFileTypes: true,
   submissionInstructions: true,
-  sections: true,
+  scoredSections: true,
+  rubricId: true,
   courseUnitId: true,
   courseUnit: { select: { name: true, category: true } },
 } as const;
@@ -1959,7 +1914,8 @@ export async function copyAssignmentInto(
     handInMethods: source.handInMethods,
     acceptedFileTypes: source.acceptedFileTypes,
     submissionInstructions: source.submissionInstructions,
-    sections: source.sections,
+    sections: source.scoredSections,
+    rubricId: source.rubricId,
   };
 
   const { findings, spec, pointValue } = await validateAssignmentDraft(db, {

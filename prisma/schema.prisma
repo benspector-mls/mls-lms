@@ -951,6 +951,7 @@ model Rubric {
   currentVersion RubricVersion?  @relation("CurrentRubricVersion", fields: [currentVersionId], references: [id], onDelete: Restrict)
   ruleSet        RuleSet?        @relation(fields: [ruleSetId], references: [id], onDelete: SetNull)
   versions       RubricVersion[] @relation("RubricVersions")
+  assignments    Assignment[]
 
   @@map("rubrics")
   @@schema("public")
@@ -1635,7 +1636,28 @@ model Assignment {
   ///   "testNamePattern": "^from-scratch"
   ///                              — absent with evidence:"tests" means the
   ///                                whole suite counts toward this section
-  sections      Json      @default("[]")
+  /// The declaration as releases before `scored_sections` stored it. Nothing reads it but
+  /// `convert:sections`, and it is dropped once every assignment has been converted.
+  legacySections Json     @default("[]") @map("sections")
+
+  /// The one rubric this assignment is graded against. Null for an assignment graded by hand and
+  /// for a task. `Restrict`, so a rubric cannot be deleted while an assignment uses it.
+  rubricId              String?  @map("rubric_id") @db.Uuid
+  /// The template file read as the assignment's instructions, `README.md` unless the instructor
+  /// chooses another. Null for an assignment with no instructions file.
+  instructionsPath      String?  @map("instructions_path")
+  /// The template commit the instructions are read at, so every fellow is graded against the
+  /// same instructions until the instructor moves it.
+  instructionsCommitSha String?  @map("instructions_commit_sha")
+  /// The template files whose changes are graded, as paths.
+  gradedPaths           String[] @default([]) @map("graded_paths")
+  /// Whether files the fellow created are graded.
+  gradesCreatedFiles    Boolean  @default(false) @map("grades_created_files")
+  /// The declared sections, each one scored unit:
+  /// [{ "key": "a1b2c3d4", "label": "Question 1", "heading": "Short Response",
+  ///    "pointValue": 3, "skillId": "...", "grading": "ai", "tests": [...] }]
+  /// Null until `convert:sections` has written it for an assignment saved before this column.
+  scoredSections        Json?    @map("scored_sections")
 
   /// Names an entry in lib/sandbox/presets.ts. "none" is a real preset and the
   /// default: short response assignments have nothing to execute, and frontend
@@ -1657,6 +1679,7 @@ model Assignment {
   /// them. `courseUnits.remove` refuses while any assignment references it, and this is
   /// the database saying the same thing rather than trusting that it was asked.
   courseUnit           CourseUnit   @relation(fields: [courseUnitId], references: [id], onDelete: Restrict)
+  rubric               Rubric?      @relation(fields: [rubricId], references: [id], onDelete: Restrict)
   teamSet              TeamSet?     @relation(fields: [teamSetId, courseId], references: [id, courseId], onDelete: Restrict)
   submissions          Submission[]
   tutorMessages        TutorMessage[]
@@ -1671,6 +1694,7 @@ model Assignment {
   @@unique([id, teamSetId])
   @@index([courseUnitId])
   @@index([teamSetId])
+  @@index([rubricId])
   @@map("assignments")
   @@schema("public")
 }

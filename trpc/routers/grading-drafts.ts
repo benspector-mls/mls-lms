@@ -6,7 +6,6 @@ import {
   hasUnconvertedSections,
   inDeclaredOrder,
   isManualOnly,
-  readSections,
 } from "@/lib/assignments/spec";
 import {
   assertWithinRate,
@@ -185,7 +184,7 @@ export const gradingDraftsRouter = createTRPCRouter({
         prNumber: true,
         repoFullName: true,
         teamSubmissionId: true,
-        assignment: { select: { id: true, title: true, courseId: true, sections: true } },
+        assignment: { select: { id: true, title: true, courseId: true, scoredSections: true } },
       });
 
       /*
@@ -280,19 +279,19 @@ export const gradingDraftsRouter = createTRPCRouter({
         prNumber: true,
         repoFullName: true,
         teamSubmissionId: true,
-        assignment: { select: { id: true, title: true, courseId: true, sections: true } },
+        assignment: { select: { id: true, title: true, courseId: true, scoredSections: true } },
       });
 
       refuseIfMirror(submission, "graded");
 
-      if (hasUnconvertedSections(submission.assignment.sections)) {
+      if (hasUnconvertedSections(submission.assignment.scoredSections)) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message:
             "This assignment's sections have not been converted to scored units yet. Run convert:sections, then try again.",
         });
       }
-      const sections = declaredUnits(submission.assignment.sections);
+      const sections = declaredUnits(submission.assignment.scoredSections);
 
       if (sections.length === 0) {
         throw new TRPCError({
@@ -377,7 +376,7 @@ export const gradingDraftsRouter = createTRPCRouter({
               label: section.label,
               heading: section.heading,
               skillId: section.skillId,
-              sectionType: section.type,
+              sectionType: section.grading,
               reportMarkdown: null,
               scoreEarned: null,
               scorePossible: section.pointValue,
@@ -791,7 +790,7 @@ export const gradingDraftsRouter = createTRPCRouter({
       const submission = await teachableSubmission(ctx, draft.submissionId, {
         id: true,
         teamSubmissionId: true,
-        assignment: { select: { completionThreshold: true, sections: true } },
+        assignment: { select: { completionThreshold: true, scoredSections: true } },
       });
 
       refuseIfMirror(submission, "graded");
@@ -895,7 +894,7 @@ export const gradingDraftsRouter = createTRPCRouter({
           // The grade the restored round would have recorded had it been released today: its own
           // sections in the declared order, judged against the completion threshold as it now is.
           const sections = inDeclaredOrder(
-            submission.assignment.sections,
+            submission.assignment.scoredSections,
             restored.sections.map(effectiveSection),
           );
           const finalScore = sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0);
@@ -916,7 +915,7 @@ export const gradingDraftsRouter = createTRPCRouter({
               feedbackMarkdown: roundFeedbackMarkdown({
                 summaryMarkdown: restored.editedSummaryMarkdown ?? restored.summaryMarkdown,
                 sections,
-                declared: submission.assignment.sections,
+                declared: submission.assignment.scoredSections,
               }),
               gradedById: restored.approvedById,
               gradedAt: restored.approvedAt ?? restored.createdAt,
@@ -984,7 +983,8 @@ export const gradingDraftsRouter = createTRPCRouter({
             id: true,
             title: true,
             courseId: true,
-            sections: true,
+            scoredSections: true,
+            rubric: { select: { ruleSetId: true } },
             kind: true,
             course: { select: { program: { select: { ruleSetId: true } } } },
           },
@@ -997,16 +997,12 @@ export const gradingDraftsRouter = createTRPCRouter({
         select: draftFields,
       });
 
-      const declaredSections = Array.isArray(submission.assignment.sections)
-        ? (submission.assignment.sections as { type?: string }[])
-        : [];
-
       // Which of the two ways of grading this assignment applies. Answered here rather than
       // by the interface reading `sections` for itself, because it is the same question
       // triage asks to decide the bucket and the two must not disagree — one saying there is
       // a report to generate while the other says the work is waiting on a person.
-      const manualOnly = isManualOnly(submission.assignment.sections);
-      const handSections = declaredUnits(submission.assignment.sections);
+      const manualOnly = isManualOnly(submission.assignment.scoredSections);
+      const handSections = declaredUnits(submission.assignment.scoredSections);
 
       const graded = await ctx.db.submission.findUnique({
         where: { id: input.submissionId },
@@ -1043,22 +1039,12 @@ export const gradingDraftsRouter = createTRPCRouter({
       const noRuleSet =
         !manualOnly &&
         submission.assignment.course.program.ruleSetId === null &&
-        !(await ctx.db.rubric.findFirst({
-          where: {
-            id: {
-              in: readSections(submission.assignment.sections).flatMap((section) =>
-                typeof section.rubricId === "string" ? [section.rubricId] : [],
-              ),
-            },
-            ruleSetId: { not: null },
-          },
-          select: { id: true },
-        }));
+        (submission.assignment.rubric?.ruleSetId ?? null) === null;
 
       return {
         drafts: drafts.map((draft) => ({
           ...draft,
-          sections: inDeclaredOrder(submission.assignment.sections, draft.sections),
+          sections: inDeclaredOrder(submission.assignment.scoredSections, draft.sections),
           /**
            * Whether the rubric or the rule set this draft was graded against has a newer version.
            *
@@ -1105,18 +1091,20 @@ export const gradingDraftsRouter = createTRPCRouter({
          * or an assignment with no sections mapping, cannot produce a report — and
          * saying so is more useful than a button that throws.
          */
-        canGenerate: !manualOnly && !nothingToRead && !noRuleSet && declaredSections.length > 0,
+        canGenerate: !manualOnly && !nothingToRead && !noRuleSet && handSections.length > 0,
         blockedReason: manualOnly
           ? null
           : nothingToRead
             ? fromRepository
               ? "The student has not opened a pull request yet."
               : "The student has not handed anything in yet."
-            : declaredSections.length === 0
-              ? "This assignment has no sections mapping, so there is no rubric to grade against."
-              : noRuleSet
-                ? NO_RULE_SET_MESSAGE
-                : null,
+            : hasUnconvertedSections(submission.assignment.scoredSections)
+              ? "This assignment's sections have not been converted to scored units yet. Run convert:sections."
+              : handSections.length === 0
+                ? "This assignment declares no sections, so there is nothing to score."
+                : noRuleSet
+                  ? NO_RULE_SET_MESSAGE
+                  : null,
         /**
          * Whether the draft on top describes the commit that is currently at the head
          * of the pull request. A draft against an older commit is not wrong, but it
@@ -1162,12 +1150,12 @@ export const gradingDraftsRouter = createTRPCRouter({
       // column would be a query for nothing.
       const submission = await teachableSubmission(ctx, draft.submissionId, {
         id: true,
-        assignment: { select: { sections: true } },
+        assignment: { select: { scoredSections: true } },
       });
 
       return {
         ...draft,
-        sections: inDeclaredOrder(submission.assignment.sections, draft.sections),
+        sections: inDeclaredOrder(submission.assignment.scoredSections, draft.sections),
       };
     }),
 

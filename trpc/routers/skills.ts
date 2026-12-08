@@ -193,7 +193,7 @@ export const skillsRouter = createTRPCRouter({
       });
       if (!skill) throw new TRPCError({ code: "NOT_FOUND", message: "That skill does not exist." });
       const tagged = await ctx.db.assignment.count({
-        where: { sections: { array_contains: [{ skillId: skill.id }] } },
+        where: { scoredSections: { array_contains: [{ skillId: skill.id }] } },
       });
       if (tagged > 0) {
         throw new TRPCError({

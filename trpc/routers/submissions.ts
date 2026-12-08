@@ -1814,7 +1814,7 @@ export const submissionsRouter = createTRPCRouter({
               id: true,
               title: true,
               courseId: true,
-              sections: true,
+              scoredSections: true,
               courseUnitId: true,
               kind: true,
               dueAt: true,
@@ -1868,7 +1868,7 @@ export const submissionsRouter = createTRPCRouter({
         const draft = gradingDrafts[0] ?? null;
         // Read for the bucket and then dropped: the section mapping is what decides how
         // this row is graded, and nothing on the screen renders it.
-        const { sections, ...assignmentFields } = assignment;
+        const { scoredSections, ...assignmentFields } = assignment;
 
         // The draft describes work the student has since replaced. Approval refuses a
         // stale draft, so the row must not be offered as ready to approve.
@@ -1889,7 +1889,7 @@ export const submissionsRouter = createTRPCRouter({
           bucket: triageBucket(submission.status, draft, {
             draftIsStale: stale,
             hasUndeliveredApproval: undeliveredIds.has(submission.id),
-            isManualOnly: isManualOnly(sections),
+            isManualOnly: isManualOnly(scoredSections),
             mirrorsAnotherSubmission: submission.teamSubmissionId !== null,
           }),
           draftIsStale: stale,
@@ -2033,7 +2033,7 @@ export const submissionsRouter = createTRPCRouter({
         // a property of the assignment, and the pane says different things about an unmarked task
         // depending on the answer.
         studentMayMarkDone: true,
-        sections: true,
+        scoredSections: true,
         // The program whose roster the cohort filter narrows, which the assignment reaches
         // through its course.
         course: { select: { programId: true } },
@@ -2045,7 +2045,7 @@ export const submissionsRouter = createTRPCRouter({
         surface reads it too — it decides whether the screen offers to generate a report or
         an empty draft to type into.
       */
-      const manualOnly = isManualOnly(assignment.sections);
+      const manualOnly = isManualOnly(assignment.scoredSections);
 
       /*
         Hand-in order from the database, then status order here: `sort` is stable, so each status
@@ -2252,7 +2252,7 @@ export const submissionsRouter = createTRPCRouter({
               kind: true,
               completionThreshold: true,
               // Read for `manualOnly` and then dropped, as `listForStudent` does.
-              sections: true,
+              scoredSections: true,
             },
           },
         },
@@ -2267,10 +2267,10 @@ export const submissionsRouter = createTRPCRouter({
 
       const rows = submissions
         .map((submission) => {
-          const { sections, ...assignment } = submission.assignment;
+          const { scoredSections, ...assignment } = submission.assignment;
           return {
             ...decorateSubmission(submission, {
-              manualOnly: isManualOnly(sections),
+              manualOnly: isManualOnly(scoredSections),
               undeliveredIds,
             }),
             assignment,
@@ -2388,7 +2388,7 @@ export const submissionsRouter = createTRPCRouter({
           courseUnit: { select: courseUnitSummarySelect },
           // Read for the grading mode and not returned whole: `manualOnly` is the answer the
           // review pane needs, and `sections` is a large object a screen has no use for.
-          sections: true,
+          scoredSections: true,
           // Scoped to this one student, so the relation is their submission or nothing.
           submissions: {
             where: { studentId: input.studentId },
@@ -2466,8 +2466,8 @@ export const submissionsRouter = createTRPCRouter({
             enrolledAs: row.status,
           })),
         ),
-        rows: assignments.map(({ sections, submissions, ...assignment }) => {
-          const manualOnly = isManualOnly(sections);
+        rows: assignments.map(({ scoredSections, submissions, ...assignment }) => {
+          const manualOnly = isManualOnly(scoredSections);
           const submission = submissions[0] ?? null;
 
           return {

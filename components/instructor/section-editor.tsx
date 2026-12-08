@@ -2,51 +2,21 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Combobox } from "@base-ui/react/combobox";
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Heading,
-  ListTree,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Heading, Search, Sparkles, Trash2, X } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import type { ProposedSection } from "@/lib/assignments/propose-sections";
-import { newSectionKey, normalizedLabel } from "@/lib/assignments/spec";
-import {
   testDisplay,
   testKey,
   type DeclaredTest,
   type TemplateTest,
 } from "@/lib/assignments/test-names";
-import {
-  companionOf,
-  companionsOf,
-  isCompanion,
-  PRIMARY_SECTION_TYPES,
-  SECTION_TYPE_REGISTRY,
-  sectionTypeEntry,
-  type SectionType,
-} from "@/lib/section-types";
-import { sectionLabel } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 
@@ -55,14 +25,12 @@ import { useTRPC } from "@/trpc/client";
  *
  * **A section is one scored unit** — a question, an exercise, a rubric criterion — and every
  * section has a label, points and the skill it is evidence of, whether the model or an
- * instructor scores it. A section the model grades also has a type, which is the rubric and the
- * call that fill it, and for an assignment with a suite the tests that count toward it alone.
+ * instructor scores it. A section the model grades may also choose, for an assignment with a
+ * suite, the tests that count toward it alone. The rubric is chosen once for the assignment,
+ * above this list.
  *
- * **Nothing here is typed that can be read instead.** "Propose sections from the template"
- * reads the template repository and lists its questions, exercises or checklist items as
- * sections; "Suggest skills" asks the model for a skill per section, which the instructor
- * confirms. Both are offers: the list is the instructor's to edit, and a suggestion is shown
- * beside the picker until it is taken or replaced.
+ * **A skill can be suggested.** "Suggest skills" asks the model for a skill per section, which
+ * the instructor confirms: a suggestion is shown beside the picker until it is taken or replaced.
  *
  * **A heading is written once, above the sections under it.** Each section still stores its
  * heading as text, which is what the comment groups by; the list draws a run of sections sharing
@@ -82,15 +50,7 @@ export type SectionDraft =
       heading?: string;
       pointValue: number;
       skillId?: string;
-      /**
-       * `document` is a section of an assignment with no repository. It has no files to choose,
-       * because the model reads the whole hand-in, so the rubric is its whole description.
-       */
-      type: SectionType | "document";
-      rubricId: string;
-      reportTemplate?: string;
-      evidence?: "tests";
-      /** The template's tests that count toward this section alone; absent means the whole suite. */
+      /** The template's tests that count toward this section alone; absent means it chose none. */
       tests?: DeclaredTest[];
     }
   | {
@@ -104,61 +64,7 @@ export type SectionDraft =
 
 export type SkillGroups = { id: string; name: string; skills: { id: string; name: string }[] }[];
 
-/** Whether a section is filled from another section's model call, as a writing section is. */
-function isCompanionSection(section: SectionDraft): boolean {
-  return section.grading === "ai" && section.type !== "document" && isCompanion(section.type);
-}
-
-/** The value the "Skill Assessed" select holds for a section that counts toward nothing. */
 const NO_SKILL = "none";
-
-/**
- * The sections with the writing section in place: one `short_response_writing` section after the
- * last `short_response` question when there are questions, and none when there are not.
- *
- * A short response is its questions and one writing score for the whole submission, and the
- * writing score is filled from the questions' call rather than chosen. So the form keeps the pair
- * itself: adding the first question adds the writing section beneath, removing the last question
- * removes it, and an assignment authored before the questions were sections gains it when the
- * form opens. Applied to every change of the list rather than to the one that caused it, so no
- * path through the form can leave half a pair. A writing section that already exists keeps its
- * points, its key and its skill.
- */
-export function withCompanions(sections: SectionDraft[]): SectionDraft[] {
-  const next: SectionDraft[] = [];
-  const companions = new Map<SectionType, SectionDraft[]>();
-  for (const section of sections) {
-    if (section.grading === "ai" && section.type !== "document" && isCompanion(section.type)) {
-      companions.set(section.type, [...(companions.get(section.type) ?? []), section]);
-      continue;
-    }
-    next.push(section);
-  }
-
-  for (const primary of PRIMARY_SECTION_TYPES) {
-    for (const companion of companionsOf(primary)) {
-      const last = next.findLastIndex(
-        (section) => section.grading === "ai" && section.type === primary,
-      );
-      if (last === -1) continue;
-      const lastPrimary = next[last] as Extract<SectionDraft, { grading: "ai" }>;
-      const existing = companions.get(companion)?.[0];
-      next.splice(
-        last + 1,
-        0,
-        existing ?? {
-          grading: "ai",
-          key: newSectionKey(),
-          label: SECTION_TYPE_REGISTRY[companion].label,
-          type: companion,
-          pointValue: sectionTypeEntry(companion).defaultPointValue ?? 1,
-          rubricId: lastPrimary.rubricId,
-        },
-      );
-    }
-  }
-  return next;
-}
 
 /** A section's heading as the list reads it: null for none or for whitespace. */
 function headingOf(section: SectionDraft): string | null {
@@ -187,71 +93,10 @@ function runsOf(sections: SectionDraft[]): Run[] {
   return runs;
 }
 
-/** The number a label such as "Question 13: bad_scope.py" opens with, or null. */
-function questionNumber(label: string): string | null {
-  return /^question\s+(\d+)\b/i.exec(label.trim())?.[1] ?? null;
-}
-
-/**
- * The proposed sections as the form holds them, each with the rubric already chosen for its type.
- *
- * A proposed section that is the same section as one already in the list takes that section's
- * key and skill. The key, so that rounds already graded under it still find their declaration
- * after the README is re-read. The skill, so that proposing again after a question was added
- * or renamed does not undo the tagging of every question that stayed.
- *
- * Two sections are the same when their labels match, or failing that when both are of one
- * type and open with the same question number: a README heading that was reworded keeps its
- * number, and the number is what a graded round under the old wording still shares with it.
- * The type matters because a short response and a coding README both count from one. Labels are matched first over
- * the whole list, then numbers over what is left, and each existing section is matched at most
- * once, which keeps keys unique.
- */
-function adoptAll(proposed: ProposedSection[], existing: SectionDraft[]): SectionDraft[] {
-  const unmatched = [...existing];
-  const matches = new Map<ProposedSection, SectionDraft>();
-  const claim = (same: (old: SectionDraft, section: ProposedSection) => boolean) => {
-    for (const section of proposed) {
-      if (matches.has(section)) continue;
-      const at = unmatched.findIndex((old) => same(old, section));
-      if (at !== -1) matches.set(section, unmatched.splice(at, 1)[0]!);
-    }
-  };
-  claim((old, section) => normalizedLabel(old.label) === normalizedLabel(section.label));
-  claim((old, section) => {
-    const number = questionNumber(section.label);
-    return (
-      number !== null &&
-      old.grading === "ai" &&
-      old.type === section.type &&
-      questionNumber(old.label) === number
-    );
-  });
-
-  return proposed.map((section) => {
-    // The rubric already chosen for sections of this type, so proposing again keeps the choice.
-    const sameType = existing.find((old) => old.grading === "ai" && old.type === section.type);
-    const match = matches.get(section) ?? null;
-    const adopted: SectionDraft = {
-      grading: "ai",
-      key: match?.key ?? section.key,
-      label: section.label,
-      pointValue: section.pointValue,
-      type: section.type,
-      rubricId: sameType?.grading === "ai" ? sameType.rubricId : "",
-    };
-    if (section.heading) adopted.heading = section.heading;
-    if (section.tests && section.tests.length > 0) adopted.tests = section.tests;
-    if (match?.skillId) adopted.skillId = match.skillId;
-    return adopted;
-  });
-}
-
 type Suggestion = { skillId: string | null; reason: string };
 
 export function SectionList({
   sections,
-  rubrics,
   skillGroups,
   findings,
   hasRunner,
@@ -261,7 +106,6 @@ export function SectionList({
   onChange,
 }: {
   sections: SectionDraft[];
-  rubrics: { id: string; name: string }[];
   /** This program's taxonomy, for "Skill Assessed": the groups in order, each with its skills. */
   skillGroups: SkillGroups;
   findings: { path: string; message: string; severity: "error" | "warning" }[];
@@ -269,8 +113,8 @@ export function SectionList({
   hasRunner: boolean;
   courseId: string;
   title: string;
-  /** The repository to propose from, or null for a kind with no repository. */
-  template: { templateRepo: string; templateRef: string | null; runnerPreset: string } | null;
+  /** The template whose tests a section may choose from, or null for a kind with no repository. */
+  template: { templateRepo: string; templateRef: string | null } | null;
   onChange: (next: SectionDraft[]) => void;
 }) {
   const trpc = useTRPC();
@@ -278,8 +122,6 @@ export function SectionList({
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [bulkSkill, setBulkSkill] = React.useState<string>(NO_SKILL);
   const [suggestions, setSuggestions] = React.useState<ReadonlyMap<string, Suggestion>>(new Map());
-  // The prompt text the proposal read for each section, kept for the suggestion and never saved.
-  const texts = React.useRef(new Map<string, string>());
   /** The list as it stands, readable when a request answers rather than as it was when sent. */
   const current = React.useRef(sections);
   current.current = sections;
@@ -291,50 +133,12 @@ export function SectionList({
     return names;
   }, [skillGroups]);
 
-  const propose = useMutation(
-    trpc.assignments.proposeSections.mutationOptions({
-      onSuccess: (proposal) => {
-        if (proposal.sections.length === 0) {
-          toast.error(proposal.notes.join(" "));
-          return;
-        }
-        const typed = sections.some(
-          (section) => section.label !== "Total Score" || sections.length > 1,
-        );
-        if (
-          typed &&
-          !window.confirm(
-            `Replace the ${sections.length === 1 ? "section" : `${sections.length} sections`} ` +
-              `below with the ${proposal.sections.length} the template proposes?`,
-          )
-        ) {
-          return;
-        }
-        const adopted = adoptAll(proposal.sections, current.current);
-        // Keyed as the form will hold them, since an adopted section may keep an older key.
-        texts.current = new Map(
-          proposal.sections.flatMap((section, index) =>
-            section.text ? [[adopted[index]!.key, section.text] as const] : [],
-          ),
-        );
-        setSuggestions(new Map());
-        setSelected(new Set());
-        onChange(withCompanions(adopted));
-        toast.success(
-          `${proposal.sections.length} sections proposed.` +
-            (proposal.notes.length > 0 ? ` ${proposal.notes.join(" ")}` : ""),
-        );
-      },
-      onError: (error) => toast.error(error.message),
-    }),
-  );
-
   const suggest = useMutation(
     trpc.assignments.suggestSkills.mutationOptions({
       onSuccess: (result) => {
         /*
           Kept only for sections still in the list. The request named the sections as they were
-          when it was sent, and a proposal adopted or a section removed in the meantime leaves a
+          when it was sent, and a section removed in the meantime leaves a
           suggestion with no row to sit beside; stored anyway, it would count toward "Use every
           suggestion" and apply to nothing.
         */
@@ -356,38 +160,7 @@ export function SectionList({
   );
 
   const update = (index: number, next: SectionDraft) =>
-    onChange(withCompanions(sections.map((old, i) => (i === index ? next : old))));
-  /*
-    One model call grades every section of a type against one rubric, so choosing a rubric on one
-    section sets it on every section of that type and on the writing section filled beside them.
-  */
-  const setRubric = (index: number, rubricId: string) => {
-    const chosen = sections[index];
-    if (chosen?.grading !== "ai") return;
-    onChange(
-      sections.map((old) => {
-        if (old.grading !== "ai") return old;
-        const sameCall =
-          old.type === chosen.type ||
-          (old.type !== "document" && companionOf(old.type) === chosen.type);
-        return sameCall ? { ...old, rubricId } : old;
-      }),
-    );
-  };
-  /*
-    A section moved to another type joins that type's model call, so it takes the rubric the
-    call's sections already name. Left with its own, the form would show one rubric and the
-    grader would use another.
-  */
-  const setType = (index: number, type: SectionType) => {
-    const moved = sections[index];
-    if (moved?.grading !== "ai") return;
-    const sameCall = sections.find(
-      (old, at) => at !== index && old.grading === "ai" && old.type === type,
-    );
-    const rubricId = sameCall?.grading === "ai" ? sameCall.rubricId : moved.rubricId;
-    update(index, { ...moved, type, rubricId });
-  };
+    onChange(sections.map((old, i) => (i === index ? next : old)));
   const remove = (index: number) => {
     const key = sections[index]?.key;
     if (key !== undefined) {
@@ -397,7 +170,7 @@ export function SectionList({
         return copy;
       });
     }
-    onChange(withCompanions(sections.filter((_, i) => i !== index)));
+    onChange(sections.filter((_, i) => i !== index));
   };
   const runs = runsOf(sections);
 
@@ -437,24 +210,15 @@ export function SectionList({
    * jumped over: within a group that is its own heading, and across a heading row it is the
    * group it has just entered, which is what the eye reads it as having done.
    */
-  /**
-   * The positions a section can be moved among: every section but a writing companion, which
-   * `withCompanions` places after the last question whatever is done to the list, so an arrow
-   * that moved a question past it would see the companion step back over the question.
-   */
-  const movable = sections.flatMap((section, index) =>
-    isCompanionSection(section) ? [] : [index],
-  );
   const moveSection = (index: number, direction: -1 | 1) => {
-    const at = movable.indexOf(index);
-    const target = at === -1 ? undefined : movable[at + direction];
+    const target = index + direction;
     const moved = sections[index];
-    const over = target === undefined ? undefined : sections[target];
-    if (!moved || !over || target === undefined) return;
+    const over = sections[target];
+    if (!moved || !over) return;
     const next = [...sections];
     next[target] = setHeading(moved, headingOf(over));
     next[index] = over;
-    onChange(withCompanions(next));
+    onChange(next);
   };
   /** Swaps a whole run with the run beside it. */
   const moveRun = (runIndex: number, direction: -1 | 1) => {
@@ -468,7 +232,7 @@ export function SectionList({
       ...sections.slice(first.start, first.end),
       ...sections.slice(second.end),
     ];
-    onChange(withCompanions(next));
+    onChange(next);
   };
   /** Every section of a run takes the heading, or none, which merges the run into the one above. */
   const setRunHeading = (runIndex: number, heading: string | null) => {
@@ -476,10 +240,8 @@ export function SectionList({
     if (!run) return;
     const next = heading ?? runs[runIndex - 1]?.heading ?? null;
     onChange(
-      withCompanions(
-        sections.map((section, index) =>
-          index >= run.start && index < run.end ? setHeading(section, next) : section,
-        ),
+      sections.map((section, index) =>
+        index >= run.start && index < run.end ? setHeading(section, next) : section,
       ),
     );
   };
@@ -487,11 +249,15 @@ export function SectionList({
   const addHeadingAbove = (index: number) => {
     const run = runs.find((candidate) => index >= candidate.start && index < candidate.end);
     if (!run) return;
+    // Two neighbouring groups whose headings hold the same text are drawn as one group, so a
+    // second heading added before the first is renamed would vanish into it. The new heading
+    // therefore takes a text no heading in the list holds yet.
+    const taken = new Set(sections.map(headingOf));
+    let text = "New heading";
+    for (let count = 2; taken.has(text); count += 1) text = `New heading ${count}`;
     onChange(
-      withCompanions(
-        sections.map((section, at) =>
-          at >= index && at < run.end ? setHeading(section, "New heading") : section,
-        ),
+      sections.map((section, at) =>
+        at >= index && at < run.end ? setHeading(section, text) : section,
       ),
     );
   };
@@ -523,31 +289,12 @@ export function SectionList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {template !== null && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={propose.isPending || suggest.isPending || template.templateRepo.trim() === ""}
-            onClick={() =>
-              propose.mutate({
-                courseId,
-                templateRepo: template.templateRepo,
-                templateRef: template.templateRef,
-                runnerPreset: template.runnerPreset,
-              })
-            }
-          >
-            <ListTree data-icon="inline-start" />
-            {propose.isPending ? "Reading the template…" : "Propose sections from the template"}
-          </Button>
-        )}
         {skillGroups.length > 0 && sections.length > 0 && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={suggest.isPending || propose.isPending}
+            disabled={suggest.isPending}
             onClick={() =>
               suggest.mutate({
                 courseId,
@@ -556,9 +303,6 @@ export function SectionList({
                   key: section.key,
                   label: section.label.trim() === "" ? "(unnamed)" : section.label,
                   ...(section.heading ? { heading: section.heading } : {}),
-                  ...(texts.current.get(section.key)
-                    ? { text: texts.current.get(section.key) }
-                    : {}),
                 })),
               })
             }
@@ -595,7 +339,6 @@ export function SectionList({
                     key={section.key}
                     section={section}
                     index={index}
-                    rubrics={rubrics}
                     skillGroups={skillGroups}
                     skillName={skillName}
                     findings={findings}
@@ -603,10 +346,8 @@ export function SectionList({
                     selected={selected.has(section.key)}
                     suggestion={suggestions.get(section.key) ?? null}
                     indented={run.heading !== null}
-                    canMoveUp={movable.indexOf(index) > 0}
-                    canMoveDown={
-                      movable.indexOf(index) !== -1 && movable.indexOf(index) < movable.length - 1
-                    }
+                    canMoveUp={index > 0}
+                    canMoveDown={index < sections.length - 1}
                     // A section already first under a heading has its heading row; the rest
                     // can open a new group starting at themselves.
                     canAddHeading={!(run.heading !== null && offset === 0)}
@@ -623,8 +364,6 @@ export function SectionList({
                       })
                     }
                     onChange={(next) => update(index, next)}
-                    onRubric={(rubricId) => setRubric(index, rubricId)}
-                    onType={(type) => setType(index, type)}
                     onTakeSuggestion={() => {
                       const suggestion = suggestions.get(section.key);
                       if (!suggestion) return;
@@ -676,7 +415,6 @@ export function SectionList({
 function SectionRow({
   section,
   index,
-  rubrics,
   skillGroups,
   skillName,
   findings,
@@ -693,14 +431,11 @@ function SectionRow({
   onAddHeading,
   onSelect,
   onChange,
-  onRubric,
-  onType,
   onTakeSuggestion,
   onRemove,
 }: {
   section: SectionDraft;
   index: number;
-  rubrics: { id: string; name: string }[];
   skillGroups: SkillGroups;
   skillName: ReadonlyMap<string, string>;
   findings: { path: string; message: string; severity: "error" | "warning" }[];
@@ -720,18 +455,11 @@ function SectionRow({
   onAddHeading: () => void;
   onSelect: (checked: boolean) => void;
   onChange: (next: SectionDraft) => void;
-  /** Sets the rubric of this section and of every other section graded in the same model call. */
-  onRubric: (rubricId: string) => void;
-  /** Changes which files this section grades, taking the rubric its new model call already uses. */
-  onType: (type: SectionType) => void;
   onTakeSuggestion: () => void;
   onRemove: () => void;
 }) {
   const own = findings.filter((finding) => finding.path.startsWith(`sections.${index}.`));
-  const primary =
-    section.grading === "ai" && section.type !== "document" ? companionOf(section.type) : null;
-  const testsApply =
-    section.grading === "ai" && hasRunner && section.type !== "short_response" && primary === null;
+  const testsApply = section.grading === "ai" && hasRunner;
 
   return (
     <li className={cn("flex flex-col gap-2 py-2 pr-3", indented ? "pl-8" : "pl-3")}>
@@ -739,7 +467,7 @@ function SectionRow({
         The first line is what names the section: its label, with every column it does not
         need to share given to it, and its points. A label such as "Question 2: loop_until_done"
         has to be readable whole, because it is the heading the student reads in the comment.
-        The rubric, the skill, the heading and the tests sit on the captioned line beneath.
+        The skill and the tests sit on the captioned line beneath.
       */}
       <div className="grid grid-cols-[auto_minmax(0,1fr)_5rem_auto] items-center gap-2">
         <Checkbox
@@ -762,107 +490,55 @@ function SectionRow({
             onChange({ ...section, pointValue: Number.parseInt(event.target.value, 10) })
           }
         />
-        {primary === null ? (
-          <span className="flex items-center">
-            {canAddHeading && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={onAddHeading}
-                title="Add a heading above"
-                aria-label={`Add a heading above section ${index + 1}`}
-              >
-                <Heading />
-              </Button>
-            )}
+        <span className="flex items-center">
+          {canAddHeading && (
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              disabled={!canMoveUp}
-              onClick={() => onMove(-1)}
-              title="Move up"
-              aria-label={`Move section ${index + 1} up`}
+              onClick={onAddHeading}
+              title="Add a heading above"
+              aria-label={`Add a heading above section ${index + 1}`}
             >
-              <ChevronUp />
+              <Heading />
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={!canMoveDown}
-              onClick={() => onMove(1)}
-              title="Move down"
-              aria-label={`Move section ${index + 1} down`}
-            >
-              <ChevronDown />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onRemove}
-              title="Remove"
-              aria-label={`Remove section ${index + 1}`}
-            >
-              <Trash2 />
-            </Button>
-          </span>
-        ) : (
-          <span />
-        )}
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={!canMoveUp}
+            onClick={() => onMove(-1)}
+            title="Move up"
+            aria-label={`Move section ${index + 1} up`}
+          >
+            <ChevronUp />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={!canMoveDown}
+            onClick={() => onMove(1)}
+            title="Move down"
+            aria-label={`Move section ${index + 1} down`}
+          >
+            <ChevronDown />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onRemove}
+            title="Remove"
+            aria-label={`Remove section ${index + 1}`}
+          >
+            <Trash2 />
+          </Button>
+        </span>
       </div>
 
       <div className="grid gap-2 pl-7 sm:grid-cols-2 xl:grid-cols-3">
-        {section.grading === "ai" && section.type !== "document" && primary === null && (
-          <Captioned caption="Files graded">
-            <Select
-              value={section.type}
-              onValueChange={(value) => onType(value as SectionType)}
-              items={Object.fromEntries(
-                PRIMARY_SECTION_TYPES.map((type) => [type, sectionLabel(type)]),
-              )}
-            >
-              <SelectTrigger aria-label={`Section ${index + 1} files graded`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PRIMARY_SECTION_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {sectionLabel(type)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Captioned>
-        )}
-        <Captioned caption="Rubric">
-          {section.grading === "ai" && primary === null ? (
-            <Select
-              value={section.rubricId === "" ? null : section.rubricId}
-              onValueChange={(value) => {
-                if (typeof value === "string") onRubric(value);
-              }}
-              items={Object.fromEntries(rubrics.map((rubric) => [rubric.id, rubric.name]))}
-            >
-              <SelectTrigger aria-label={`Section ${index + 1} rubric`} className="w-full">
-                <SelectValue placeholder="Choose a rubric" />
-              </SelectTrigger>
-              <SelectContent>
-                {rubrics.map((rubric) => (
-                  <SelectItem key={rubric.id} value={rubric.id}>
-                    {rubric.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Badge variant="secondary" className="self-start font-normal">
-              {section.grading === "ai" ? "The questions' rubric" : "Graded by hand"}
-            </Badge>
-          )}
-        </Captioned>
         <Captioned caption="Skill">
           <SkillSelect
             value={section.skillId ?? NO_SKILL}
@@ -895,12 +571,6 @@ function SectionRow({
           </Captioned>
         )}
       </div>
-
-      {primary !== null && (
-        <p className="pl-7 text-xs text-muted-foreground">
-          One score for the whole submission, filled from the questions&apos; report.
-        </p>
-      )}
 
       {suggestion !== null && (
         <div className="flex flex-wrap items-center gap-2 pl-7 text-xs">
@@ -935,7 +605,7 @@ function SectionRow({
   );
 }
 
-/** One choice in the skill picker: a skill, or the "Nothing" entry that clears the tag. */
+/** One choice in a searchable picker: its id and the name it is found by. */
 type SkillChoice = { id: string; name: string };
 
 const NOTHING: SkillChoice = { id: NO_SKILL, name: "Nothing" };
@@ -943,12 +613,6 @@ const NOTHING: SkillChoice = { id: NO_SKILL, name: "Nothing" };
 /**
  * The "Skill Assessed" picker: a search box over the taxonomy's groups, each holding its
  * skills, and Nothing.
- *
- * A combobox rather than a select, because a taxonomy has fifty skills and finding one by
- * scrolling nine groups is slower than typing three letters of its name. The box opens on the
- * search field; the list beneath it keeps the groups, filtered to the skills whose name matches
- * what was typed. The trigger fills its column and cuts a long name short rather than running
- * into the field beside it.
  */
 function SkillSelect({
   value,
@@ -973,26 +637,72 @@ function SkillSelect({
     ],
     [skillGroups],
   );
+  return (
+    <SearchablePicker
+      value={value}
+      groups={groups}
+      ariaLabel={ariaLabel ?? "Skill Assessed"}
+      searchLabel="Search skills"
+      emptyText="No skill matches."
+      placeholder="Nothing"
+      className={className}
+      onChange={(next) => onChange(next ?? NO_SKILL)}
+    />
+  );
+}
+
+/**
+ * A picker with a search box: the trigger shows the chosen name, and the box that opens holds a
+ * search field over a list of choices, optionally under group labels.
+ *
+ * A combobox rather than a select, because a taxonomy has fifty skills and a program may hold
+ * dozens of rubrics, and finding one by scrolling is slower than typing three letters of its
+ * name. The box opens on the search field; the list beneath it keeps the groups, filtered to the
+ * choices whose name matches what was typed. The trigger fills its column and cuts a long name
+ * short rather than running into the field beside it.
+ */
+export function SearchablePicker({
+  value,
+  groups,
+  ariaLabel,
+  searchLabel,
+  emptyText,
+  placeholder,
+  className,
+  onChange,
+}: {
+  /** The chosen choice's id, or one that matches no choice when nothing is chosen. */
+  value: string;
+  /** The choices under their group labels. A group whose `value` is empty shows no label. */
+  groups: { value: string; items: SkillChoice[] }[];
+  ariaLabel: string;
+  searchLabel: string;
+  emptyText: string;
+  /** What the trigger reads when nothing is chosen. */
+  placeholder: string;
+  className?: string;
+  onChange: (id: string | null) => void;
+}) {
   const selected =
-    groups.flatMap((group) => group.items).find((choice) => choice.id === value) ?? NOTHING;
+    groups.flatMap((group) => group.items).find((choice) => choice.id === value) ?? null;
 
   return (
     <Combobox.Root
       items={groups}
       value={selected}
-      onValueChange={(next) => onChange(next?.id ?? NO_SKILL)}
+      onValueChange={(next) => onChange(next?.id ?? null)}
       itemToStringLabel={(choice: SkillChoice) => choice.name}
       isItemEqualToValue={(a: SkillChoice, b: SkillChoice) => a.id === b.id}
     >
       <Combobox.Trigger
-        aria-label={ariaLabel ?? "Skill Assessed"}
+        aria-label={ariaLabel}
         className={cn(
           "flex h-8 w-full min-w-0 items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50",
           className,
         )}
       >
-        <span className="min-w-0 truncate">
-          <Combobox.Value />
+        <span className={cn("min-w-0 truncate", selected === null && "text-muted-foreground")}>
+          {selected?.name ?? placeholder}
         </span>
         <Combobox.Icon
           render={
@@ -1010,13 +720,13 @@ function SkillSelect({
             <div className="flex items-center gap-2 border-b border-border px-2.5">
               <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <Combobox.Input
-                placeholder="Search skills"
-                aria-label="Search skills"
+                placeholder={searchLabel}
+                aria-label={searchLabel}
                 className="h-9 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               />
             </div>
             <Combobox.Empty className="px-2.5 py-3 text-sm text-muted-foreground empty:hidden">
-              No skill matches.
+              {emptyText}
             </Combobox.Empty>
             <Combobox.List className="overflow-y-auto p-1">
               {(group: { value: string; items: SkillChoice[] }) => (

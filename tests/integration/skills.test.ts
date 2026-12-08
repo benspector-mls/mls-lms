@@ -295,7 +295,7 @@ describe("what the Skills tabs read", () => {
     const loaded = (await asInstructor().assignments.getDraft({
       assignmentId: reflectionId,
     })) as Record<string, unknown>;
-    const retagged = (loaded.sections as Record<string, unknown>[]).map((section) =>
+    const retagged = (loaded.scoredSections as Record<string, unknown>[]).map((section) =>
       section.label === "Reflection" ? { ...section, skillId: skillIds.python } : section,
     );
     const draft = {
@@ -317,6 +317,7 @@ describe("what the Skills tabs read", () => {
       handInMethods: loaded.handInMethods,
       acceptedFileTypes: loaded.acceptedFileTypes,
       submissionInstructions: loaded.submissionInstructions,
+      rubricId: loaded.rubricId,
       sections: retagged,
     };
 

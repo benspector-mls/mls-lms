@@ -1,7 +1,7 @@
 import "server-only";
 
 import { db } from "../prisma";
-import { declaredUnits, readSections } from "../assignments/spec";
+import { declaredUnits, hasUnconvertedSections } from "../assignments/spec";
 import { parseDriveDocUrl } from "../drive/embed";
 import type { GradingDraft } from "../generated/prisma/client";
 import { getConfiguredInstallationId } from "../github/app-client";
@@ -53,8 +53,6 @@ import { ReportValidationError } from "./schema";
  * all fails, with each refusal named, because a report on nothing is a score on nothing.
  */
 
-const SECTION_TYPE = "document";
-
 /**
  * Which state of a linked repository the model reads: as it stood when the fellow handed it in,
  * or as it stands now. As it stands now is the default, which matches a pull request, graded at its
@@ -101,7 +99,8 @@ export async function generateDocumentReportForSubmission(
         select: {
           title: true,
           kind: true,
-          sections: true,
+          scoredSections: true,
+          rubricId: true,
           submissionInstructions: true,
           exemplarDocUrl: true,
           answerKeyDocUrl: true,
@@ -125,28 +124,28 @@ export async function generateDocumentReportForSubmission(
     );
   }
 
-  const sections = readSections(submission.assignment.sections);
-  const section = sections.find(
-    (candidate) => candidate.grading === "ai" && candidate.type === SECTION_TYPE,
+  if (hasUnconvertedSections(submission.assignment.scoredSections)) {
+    throw new ReportGenerationError(
+      `This assignment's sections have not been converted to scored units yet. Run ` +
+        `convert:sections, then generate again.`,
+    );
+  }
+
+  // The sections the model fills: every declared section graded by the model.
+  const units = declaredUnits(submission.assignment.scoredSections).filter(
+    (unit) => unit.grading === "ai",
   );
-  if (!section) {
+  if (units.length === 0) {
     throw new ReportGenerationError(
       `Every section of "${submission.assignment.title}" is graded by hand, so there is no ` +
         `report to generate. Score it in the review screen instead.`,
     );
   }
-  /*
-    The sections the model fills: every declared unit graded by the model. An assignment saved
-    with the one document section declares one unit, keyed by its type.
-  */
-  const units = declaredUnits(submission.assignment.sections).filter(
-    (unit) => unit.type !== "manual",
-  );
-  const rubricId = section.rubricId;
-  if (units.length === 0 || typeof rubricId !== "string") {
+  const rubricId = submission.assignment.rubricId;
+  if (rubricId === null) {
     throw new ReportGenerationError(
-      `The section of "${submission.assignment.title}" the model grades names no point value ` +
-        `or no rubric. Open the assignment and save it again.`,
+      `"${submission.assignment.title}" names no rubric, so there is nothing to grade it ` +
+        `against. Open the assignment and choose one.`,
     );
   }
 
@@ -272,7 +271,6 @@ export async function generateDocumentReportForSubmission(
       summaryMarkdown: true,
       editedSummaryMarkdown: true,
       sections: {
-        where: { sectionType: SECTION_TYPE },
         orderBy: { createdAt: "asc" },
         select: {
           sectionKey: true,
@@ -354,7 +352,7 @@ export async function generateDocumentReportForSubmission(
     // No commits to compare, so no diff: the model judges what changed by reading the previous
     // review against the work above.
     const previousReview = previousRound
-      ? previousReviewFor({ ...previousRound, headSha: null }, units, [SECTION_TYPE])
+      ? previousReviewFor({ ...previousRound, headSha: null }, units)
       : null;
 
     const attachments: Attachment[] = parts.flatMap((part) =>
@@ -405,7 +403,6 @@ export async function generateDocumentReportForSubmission(
       sections: units.map((unit) => ({
         key: unit.key,
         label: unit.label,
-        type: unit.type,
         pointValue: unit.pointValue,
       })),
     });
@@ -422,7 +419,7 @@ export async function generateDocumentReportForSubmission(
           label: unit.label,
           heading: unit.heading,
           skillId: unit.skillId,
-          sectionType: unit.type,
+          sectionType: unit.grading,
           reportMarkdown: entry?.feedbackMarkdown ?? null,
           scoreEarned: entry?.scoreEarned ?? null,
           scorePossible: unit.pointValue,
@@ -434,7 +431,7 @@ export async function generateDocumentReportForSubmission(
     }
 
     for (const finding of check.findings) {
-      reviewReasons.push(`${SECTION_TYPE}: ${finding.detail}`);
+      reviewReasons.push(finding.detail);
     }
     if (refused.length > 0) {
       reviewReasons.push(
@@ -463,7 +460,7 @@ export async function generateDocumentReportForSubmission(
             cachedPromptTokens: response.usage.cachedPromptTokens ?? 0,
             cacheWriteTokens: response.usage.cacheWriteTokens ?? 0,
           },
-          sectionsGraded: [SECTION_TYPE],
+          sectionsGraded: units.map((unit) => unit.key),
           // What the model was shown, by content hash, so a report traces to the exact text of
           // a document that may have been edited since.
           exemplar: exemplar ? { contentSha256: exemplar.sha } : null,

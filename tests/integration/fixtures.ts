@@ -204,6 +204,8 @@ export async function makeAssignment(
     published?: boolean;
     pointValue?: number;
     sections?: Prisma.InputJsonValue;
+    /** The one rubric, for an assignment whose sections the model grades. */
+    rubricId?: string | null;
     teamSetId?: string | null;
     studentMayMarkDone?: boolean;
   },
@@ -222,7 +224,8 @@ export async function makeAssignment(
       completionThreshold: 0.75,
       dueAt: options.dueAt === undefined ? new Date("2026-10-01T00:00:00Z") : options.dueAt,
       distributedAt: options.published === false ? null : new Date("2026-01-02T09:00:00Z"),
-      sections:
+      rubricId: options.rubricId ?? null,
+      scoredSections:
         options.sections ??
         (kind === "TASK"
           ? []

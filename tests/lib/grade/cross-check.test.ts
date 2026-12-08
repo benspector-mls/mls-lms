@@ -13,8 +13,8 @@ import type { GradingReport } from "@/lib/grade/schema";
 
 /** The sections a call was asked to fill: two exercises worth 3 and 7. */
 const declared: Facts["sections"] = [
-  { key: "q1", label: "Question 1: is_even", type: "coding_algorithm", pointValue: 3 },
-  { key: "q2", label: "Question 2: fizzbuzz", type: "coding_algorithm", pointValue: 7 },
+  { key: "q1", label: "Question 1: is_even", pointValue: 3 },
+  { key: "q2", label: "Question 2: fizzbuzz", pointValue: 7 },
 ];
 
 /** A report that is internally consistent, so each case varies one thing. */
@@ -291,58 +291,6 @@ describe("claims about test outcomes", () => {
     );
     expect(result.findings).toEqual([]);
     expect(result.needsManualReview).toBe(false);
-  });
-});
-
-describe("a flag the score does not reflect", () => {
-  const shortResponse: Facts["sections"] = [
-    { key: "q1", label: "Question 1", type: "short_response", pointValue: 3 },
-    { key: "q2", label: "Question 2", type: "short_response", pointValue: 3 },
-    { key: "writing", label: "Writing Quality", type: "short_response_writing", pointValue: 3 },
-  ];
-  const facts: Facts = { tests: null, tamperedPaths: [], sections: shortResponse };
-  const scored = (q1: number, q2: number, writing: number) => [
-    { key: "q1", scoreEarned: q1, feedbackMarkdown: "", modelReasoning: null },
-    { key: "q2", scoreEarned: q2, feedbackMarkdown: "", modelReasoning: null },
-    { key: "writing", scoreEarned: writing, feedbackMarkdown: "", modelReasoning: null },
-  ];
-
-  it("catches a technical flag beside full technical marks", () => {
-    const result = crossCheck(report({ sections: scored(3, 3, 2), flags: ["TERMINOLOGY"] }), facts);
-    expect(codes(result)).toEqual(["FLAG_WITHOUT_DEDUCTION"]);
-    expect(result.findings[0]!.detail).toContain("full technical marks (6/6)");
-  });
-
-  it("catches a writing flag beside full writing marks", () => {
-    const result = crossCheck(report({ sections: scored(2, 3, 3), flags: ["MECHANICAL"] }), facts);
-    expect(codes(result)).toEqual(["FLAG_WITHOUT_DEDUCTION"]);
-    expect(result.findings[0]!.detail).toContain("full writing marks (3/3)");
-  });
-
-  it("names each band separately when both are at full marks", () => {
-    const result = crossCheck(
-      report({ sections: scored(3, 3, 3), flags: ["MECHANICAL", "INCOMPLETE"] }),
-      facts,
-    );
-    expect(codes(result)).toEqual(["FLAG_WITHOUT_DEDUCTION", "FLAG_WITHOUT_DEDUCTION"]);
-  });
-
-  it("passes when the flagged band lost a point", () => {
-    expect(
-      crossCheck(report({ sections: scored(3, 2, 3), flags: ["UNDERSTANDING"] }), facts).findings,
-    ).toEqual([]);
-    expect(
-      crossCheck(report({ sections: scored(3, 3, 2), flags: ["MARKDOWN"] }), facts).findings,
-    ).toEqual([]);
-  });
-
-  it("says nothing when no section scores the flagged band", () => {
-    // A coding round carries no writing section, so a writing flag's marks cannot be located.
-    expect(crossCheck(report({ flags: ["MECHANICAL"] }), noFacts).findings).toEqual([]);
-  });
-
-  it("raises no finding when no flag is raised", () => {
-    expect(crossCheck(report({ sections: scored(3, 3, 3) }), facts).findings).toEqual([]);
   });
 });
 

@@ -104,25 +104,6 @@ export const REPORT_FLAGS = [
 
 export type ReportFlag = (typeof REPORT_FLAGS)[number];
 
-/**
- * Which rubric band each flag belongs to, so a raised flag can be checked against the marks
- * awarded by the sections that band scores: the writing flags against the Writing Quality
- * section, the technical flags against the short response questions.
- *
- * Every flag the model may raise appears here. Codes the pipeline writes itself — the
- * cross-check's own findings, TEST_EVIDENCE, LOW_CONFIDENCE — are added afterwards and belong to
- * no band, so they map to nothing and are skipped by every reader.
- */
-export const FLAG_FAMILY: Record<ReportFlag, "technical" | "writing"> = {
-  MECHANICAL: "writing",
-  CLARITY: "writing",
-  MARKDOWN: "writing",
-  STRUCTURE: "writing",
-  INCOMPLETE: "technical",
-  UNDERSTANDING: "technical",
-  TERMINOLOGY: "technical",
-};
-
 export const gradingReportSchema = z.object({
   /**
    * The opening of the report as the student will read it: everything between the title and the

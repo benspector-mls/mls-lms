@@ -113,7 +113,6 @@ export function roundFeedbackMarkdown({
       return {
         label: section.label ?? unit?.label ?? section.sectionType,
         heading: section.heading ?? unit?.heading ?? null,
-        type: section.sectionType,
         scoreEarned: section.scoreEarned,
         scorePossible: section.scorePossible ?? 0,
         feedbackMarkdown: section.reportMarkdown ?? "",
@@ -240,7 +239,7 @@ export async function approveDraft(params: {
               courseId: true,
               // The order the sections are declared in, which is the order the comment posted
               // to the student lists them in.
-              sections: true,
+              scoredSections: true,
               course: { select: { name: true } },
             },
           },
@@ -313,7 +312,7 @@ export async function approveDraft(params: {
   // Instructor edits where they exist, the model's output where they do not, in the order the
   // assignment declares its sections — which is the order the student reads them in.
   const sections = inDeclaredOrder(
-    submission.assignment.sections,
+    submission.assignment.scoredSections,
     draft.sections.map(effectiveSection),
   );
 
@@ -381,7 +380,7 @@ export async function approveDraft(params: {
   const feedbackMarkdown = roundFeedbackMarkdown({
     summaryMarkdown,
     sections,
-    declared: submission.assignment.sections,
+    declared: submission.assignment.scoredSections,
   });
   const approvedAt = new Date();
 
@@ -663,7 +662,7 @@ export async function retryComment(submissionId: string): Promise<ApprovalResult
           // The comment as the approval composed it, which is what the student's page shows.
           feedbackMarkdown: true,
           // The declared order of the sections, for a round approved before the text was kept.
-          assignment: { select: { sections: true } },
+          assignment: { select: { scoredSections: true } },
         },
       },
     },
@@ -718,7 +717,7 @@ export async function retryComment(submissionId: string): Promise<ApprovalResult
     body:
       submission.feedbackMarkdown ??
       buildFeedbackMarkdown(
-        inDeclaredOrder(submission.assignment.sections, draft.sections.map(effectiveSection)),
+        inDeclaredOrder(submission.assignment.scoredSections, draft.sections.map(effectiveSection)),
       ),
   });
 

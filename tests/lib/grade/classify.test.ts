@@ -1,10 +1,9 @@
 import {
   belongsToSection,
   classifySections,
-  hasTestEvidence,
   partitionForPrompt,
   promptExclusionReason,
-  resolveSectionTests,
+  resolveTestEvidence,
   summarizeExclusions,
 } from "@/lib/grade/classify";
 
@@ -523,67 +522,30 @@ describe("summarizeExclusions", () => {
   });
 });
 
-describe("hasTestEvidence", () => {
-  it("requires evidence: tests", () => {
-    expect(hasTestEvidence({ type: "x", evidence: "tests" })).toBe(true);
-    expect(hasTestEvidence({ type: "x" })).toBe(false);
-  });
-});
-
 /**
- * Four outcomes, not two.
+ * Three outcomes, not two.
  *
- * A frontend assignment with no suite and an algorithm section whose tests never ran both used to
- * be flagged NO_TEST_EVIDENCE, which made a fault look exactly like the ordinary case.
+ * An assignment with no suite and an assignment whose tests never ran must not look alike: the
+ * first is working as intended and the second was graded without a constraint it should have had.
  */
-describe("resolveSectionTests", () => {
+describe("resolveTestEvidence", () => {
   const someTests = [
     { suite: "From Scratch Tests", name: "loop5to10 works", status: "passed" as const },
     { suite: "Debug Tests", name: "brokenNested works", status: "failed" as const },
   ];
 
-  it("expects no tests for a section that declares no evidence", () => {
-    expect(resolveSectionTests({ type: "coding_frontend" }, someTests).kind).toBe("not-expected");
+  it("expects no tests for an assignment with no test runner", () => {
+    expect(resolveTestEvidence(false, someTests).kind).toBe("not-expected");
   });
 
-  it("calls tests expected with no run at all a fault", () => {
-    expect(resolveSectionTests({ type: "coding_algorithm", evidence: "tests" }, []).kind).toBe(
-      "run-missing",
-    );
+  it("calls a runner with no run at all a fault", () => {
+    expect(resolveTestEvidence(true, []).kind).toBe("run-missing");
   });
 
-  it("returns results when tests were expected and are present", () => {
-    expect(
-      resolveSectionTests({ type: "coding_algorithm", evidence: "tests" }, someTests).kind,
-    ).toBe("results");
-  });
-
-  it("calls a choice of tests none of which ran a fault, not an empty suite", () => {
-    expect(
-      resolveSectionTests(
-        {
-          type: "coding_algorithm",
-          evidence: "tests",
-          tests: [{ suite: null, name: "nothing matches" }],
-        },
-        someTests,
-      ).kind,
-    ).toBe("pattern-matched-nothing");
-  });
-
-  it("narrows to the tests the section chose", () => {
-    expect(
-      resolveSectionTests(
-        {
-          type: "coding_algorithm",
-          evidence: "tests",
-          tests: [{ suite: "Debug Tests", name: "brokenNested works" }],
-        },
-        someTests,
-      ),
-    ).toEqual({
+  it("returns the whole run when the assignment has a runner and a run", () => {
+    expect(resolveTestEvidence(true, someTests)).toEqual({
       kind: "results",
-      results: { total: 1, passed: 0, failed: 1, skipped: 0, tests: [someTests[1]] },
+      results: { total: 2, passed: 1, failed: 1, skipped: 0, tests: someTests },
     });
   });
 });

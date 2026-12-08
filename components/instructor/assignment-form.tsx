@@ -17,8 +17,8 @@ import { toast } from "sonner";
 
 import {
   Field,
+  SearchablePicker,
   SectionList,
-  withCompanions,
   type SectionDraft,
 } from "@/components/instructor/section-editor";
 import { studentRepoName } from "@/lib/courses/course-slug";
@@ -69,7 +69,7 @@ import {
   type SchoolClock,
   type SchoolDay,
 } from "@/lib/school-time";
-import { hasUnconvertedSections, newSectionKey, withDerivedFields } from "@/lib/assignments/spec";
+import { hasUnconvertedSections, newSectionKey } from "@/lib/assignments/spec";
 import type { AssignmentKind, HandInMethod } from "@/lib/generated/prisma/enums";
 import { NO_RUNNER, RUNNER_PRESETS } from "@/lib/sandbox/presets";
 import {
@@ -194,6 +194,8 @@ type FormState = {
    * The tick-box below writes this and reads it; it holds no state of its own.
    */
   teamSetId: string | null;
+  /** The one rubric the model grades every section against; empty until one is chosen. */
+  rubricId: string;
   sections: SectionDraft[];
 };
 
@@ -260,6 +262,12 @@ function toDraft(state: FormState): unknown {
     completionThreshold: state.completionThreshold,
     dueAt: state.dueAt,
     sections: state.sections,
+    // Held only while the model grades the sections. A rubric chosen before the assignment was
+    // switched to hand grading stays in the form, so switching back finds it, and is not sent.
+    rubricId:
+      state.sections.some((section) => section.grading === "ai") && state.rubricId !== ""
+        ? state.rubricId
+        : null,
     // Empty is absent. A textarea an instructor cleared should read as no instructions
     // rather than as instructions that happen to be blank.
     submissionInstructions: state.submissionInstructions.trim() || null,
@@ -782,7 +790,7 @@ function Editor({
   // is not the same as being valid. Saving is refused until the settled draft has been checked.
   const checked = settled === state && validation.isSuccess;
   /** True for an assignment stored before sections were scored units, which only `convert:sections` may save. */
-  const unconverted = existing !== undefined && hasUnconvertedSections(existing.sections);
+  const unconverted = existing !== undefined && hasUnconvertedSections(existing.scoredSections);
   const canSave = state !== null && checked && errors.length === 0 && !busy && !unconverted;
 
   /*
@@ -1597,9 +1605,28 @@ function Editor({
                   </Field>
                 )}
 
+                {hasAiSection && (
+                  <Field
+                    label="Rubric"
+                    findings={fieldFindings("rubricId")}
+                    hint="The model grades every section of this assignment against this rubric."
+                  >
+                    <SearchablePicker
+                      value={state.rubricId}
+                      groups={[{ value: "", items: context.rubrics }]}
+                      ariaLabel="Rubric"
+                      searchLabel="Search rubrics"
+                      emptyText="No rubric matches."
+                      placeholder="Choose a rubric"
+                      onChange={(rubricId) => {
+                        if (rubricId !== null) setState({ ...state, rubricId });
+                      }}
+                    />
+                  </Field>
+                )}
+
                 <SectionList
                   sections={state.sections}
-                  rubrics={context.rubrics}
                   skillGroups={context.skillGroups}
                   findings={findings}
                   hasRunner={state.runnerPreset !== NO_RUNNER}
@@ -1607,11 +1634,7 @@ function Editor({
                   title={state.title}
                   template={
                     isRepoKind(state.kind)
-                      ? {
-                          templateRepo: state.templateRepo,
-                          templateRef: state.templateRef,
-                          runnerPreset: state.runnerPreset,
-                        }
+                      ? { templateRepo: state.templateRepo, templateRef: state.templateRef }
                       : null
                   }
                   onChange={(sections) => setState({ ...state, sections })}
@@ -1635,7 +1658,7 @@ function Editor({
                 is its only mode and no switch is offered.
               */}
                 <div className="flex flex-wrap gap-2">
-                  {isRepoKind(state.kind) && !hasManualSection && (
+                  {!hasManualSection && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -1662,7 +1685,7 @@ function Editor({
                       Section graded by hand
                     </Button>
                   )}
-                  {isRepoKind(state.kind) && hasAiSection && (
+                  {hasAiSection && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -1672,34 +1695,19 @@ function Editor({
                       Grade this by hand instead
                     </Button>
                   )}
-                  {isRepoKind(state.kind) && hasManualSection && (
+                  {hasManualSection && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setState({ ...state, sections: [aiSection()] })}
+                      onClick={() =>
+                        setState({
+                          ...state,
+                          sections: [isRepoKind(state.kind) ? aiSection() : wholeGradeSection()],
+                        })
+                      }
                     >
                       <Sparkles data-icon="inline-start" />
                       Have the model grade this instead
-                    </Button>
-                  )}
-                  {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasManualSection && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setState({ ...state, sections: [documentSection()] })}
-                    >
-                      <Sparkles data-icon="inline-start" />
-                      Have the model grade this instead
-                    </Button>
-                  )}
-                  {!isRepoKind(state.kind) && !isTaskKind(state.kind) && hasAiSection && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setState({ ...state, sections: [manualSection()] })}
-                    >
-                      <PencilLine data-icon="inline-start" />
-                      Grade this by hand instead
                     </Button>
                   )}
                 </div>
@@ -1718,7 +1726,7 @@ function Editor({
                   </p>
                 )}
 
-                {isRepoKind(state.kind) && hasAiSection && (
+                {hasAiSection && (
                   <p className="text-xs text-muted-foreground">
                     Switching replaces the sections above with one you score yourself.
                   </p>
@@ -2170,16 +2178,13 @@ function FormSkeleton() {
  */
 const DEFAULT_POINT_VALUE = 1;
 
-/** A new AI-graded section, with no rubric chosen until the instructor picks one. */
+/** A new section the model grades, for the instructor to name. */
 function aiSection(): SectionDraft {
   return {
     grading: "ai",
     key: newSectionKey(),
     label: "",
-    type: "coding_algorithm",
     pointValue: DEFAULT_POINT_VALUE,
-    rubricId: "",
-    reportTemplate: "coding-fluency",
   };
 }
 
@@ -2201,18 +2206,11 @@ function manualSection(): SectionDraft {
 }
 
 /**
- * The one section the model grades on an assignment with no repository. The rubric is chosen
- * in the editor; it starts empty, and the schema refuses a save until one is named.
+ * The section an assignment with no repository starts with when the model grades it: the whole
+ * grade, called "Total Score" until the instructor renames it or adds sections beside it.
  */
-function documentSection(): SectionDraft {
-  return {
-    grading: "ai",
-    key: newSectionKey(),
-    label: "Total Score",
-    type: "document",
-    pointValue: DEFAULT_POINT_VALUE,
-    rubricId: "",
-  };
+function wholeGradeSection(): SectionDraft {
+  return { ...aiSection(), label: "Total Score" };
 }
 
 /**
@@ -2330,8 +2328,8 @@ function blankDraft({
       model-graded section to delete.
 
       Sections already typed carry across a change of kind whenever the new kind allows them:
-      a repository takes either mode, a document or a file takes hand grading or its own one
-      document section, and a repository section never carries onto a kind with no repository.
+      every kind takes either mode, and a section that chose tests loses them on a kind with no
+      repository, which the server does on save.
 
       **A task has none, and empty is the only shape its branch of the schema accepts.** It is the
       one kind where nothing is read, so there is nothing to write a section against. Sections
@@ -2341,15 +2339,10 @@ function blankDraft({
     sections:
       kind === "TASK"
         ? []
-        : repo
-          ? existingState && existingState.sections.length > 0
-            ? existingState.sections
-            : [manualSection()]
-          : existingState?.sections.every(
-                (section) => section.grading === "manual" || section.type === "document",
-              )
-            ? existingState.sections
-            : [manualSection()],
+        : existingState && existingState.sections.length > 0
+          ? existingState.sections
+          : [manualSection()],
+    rubricId: existingState?.rubricId ?? "",
   };
 }
 
@@ -2386,12 +2379,10 @@ function fromDraft(draft: Draft): FormState {
     acceptedFileTypes: (draft.acceptedFileTypes ?? []).filter(isUploadFileTypeKey),
     submissionInstructions: draft.submissionInstructions ?? "",
     teamSetId: draft.teamSetId ?? null,
-    // Keys and labels a section saved before them lacks come from the same rule the server
-    // applies on save, so the form and the record agree about what such a section is called.
-    sections: withCompanions(
-      ((withDerivedFields(draft) as { sections?: SectionDraft[] }).sections ??
-        []) as SectionDraft[],
-    ),
+    rubricId: draft.rubricId ?? "",
+    // Empty for an assignment saved before `scored_sections` existed, which the form shows and
+    // refuses to save until `convert:sections` has written its declaration.
+    sections: (Array.isArray(draft.scoredSections) ? draft.scoredSections : []) as SectionDraft[],
   };
 }
 

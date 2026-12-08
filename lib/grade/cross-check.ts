@@ -1,5 +1,5 @@
 import { testMatches, type DeclaredTest } from "../assignments/test-names";
-import { FLAG_FAMILY, type GradingReport } from "./schema";
+import type { GradingReport } from "./schema";
 
 /**
  * Verifying a report against the facts, before an instructor ever sees it.
@@ -31,8 +31,6 @@ export type TestOutcome = {
 export type DeclaredSection = {
   key: string;
   label: string;
-  /** The instrument: a type from lib/section-types.ts. */
-  type: string;
   pointValue: number;
   /** The tests that count toward this section alone; absent or empty means the whole suite. */
   tests?: DeclaredTest[];
@@ -65,7 +63,6 @@ export type CrossCheckFinding = {
     | "TEST_CLAIM_CONTRADICTION"
     | "UNKNOWN_TEST_CLAIMED"
     | "FULL_CREDIT_DESPITE_FAILURES"
-    | "FLAG_WITHOUT_DEDUCTION"
     | "PROTECTED_PATHS_CHANGED";
   detail: string;
 };
@@ -162,44 +159,6 @@ export function crossCheck(report: GradingReport, facts: Facts): CrossCheckResul
         `label rather than feedback. Remove it before approving — this text is posted ` +
         `to the student. The flag itself is recorded separately and is not affected.`,
     });
-  }
-
-  // ---- A flag the score does not reflect --------------------------------
-  //
-  // Every flag names a defect one of the rubric's bands scores: TERMINOLOGY is what
-  // separates "uses correct terminology throughout" from "generally uses correct
-  // terminology", and MECHANICAL is a Writing band bullet. So a report that raises a flag
-  // and still awards every point in that band has reported a defect and deducted for it
-  // nowhere. The writing band is the Writing Quality section; the technical band is the
-  // short response questions.
-  //
-  // One direction only, on the same reasoning as FULL_CREDIT_DESPITE_FAILURES: full marks
-  // means the defect was accounted for nowhere, while withholding a point without raising
-  // a flag is ordinary judgment and is not checked.
-  const scoreOf = new Map(report.sections.map((section) => [section.key, section.scoreEarned]));
-  for (const family of ["technical", "writing"] as const) {
-    const raised = report.flags.filter((flag) => FLAG_FAMILY[flag] === family);
-    if (raised.length === 0) continue;
-
-    const band = facts.sections.filter((section) =>
-      family === "writing"
-        ? section.type === "short_response_writing"
-        : section.type === "short_response",
-    );
-    // No section scores this band, so its marks cannot be located. A check that cannot see
-    // the numbers must say nothing rather than guess.
-    if (band.length === 0) continue;
-
-    const earned = sum(band.map((section) => scoreOf.get(section.key) ?? 0));
-    const possible = sum(band.map((section) => section.pointValue));
-    if (possible - earned <= EPSILON) {
-      findings.push({
-        code: "FLAG_WITHOUT_DEDUCTION",
-        detail:
-          `The report raises ${raised.join(", ")} but awards full ${family} marks ` +
-          `(${earned}/${possible}), so nothing was deducted for what it reported.`,
-      });
-    }
   }
 
   // ---- Claims about test outcomes ---------------------------------------

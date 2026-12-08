@@ -85,7 +85,6 @@ export type Blueprint = {
     key: string;
     label: string;
     heading: string | null;
-    type: string;
     scorePossible: number | null;
     score: number | null;
     report: string;
@@ -105,7 +104,6 @@ type EditorRow = {
   key: string;
   label: string;
   heading: string | null;
-  type: string;
   scorePossible: number | null;
   stored: Section | null;
   legacy: boolean;
@@ -124,7 +122,6 @@ function rowsOf(
         key: sectionKeyOf(section),
         label: section.label ?? unit?.label ?? sectionLabel(section.sectionType),
         heading: section.heading ?? unit?.heading ?? null,
-        type: section.sectionType,
         scorePossible: section.scorePossible,
         stored: section,
         legacy: section.sectionKey === null,
@@ -135,7 +132,6 @@ function rowsOf(
     key: section.key,
     label: section.label,
     heading: section.heading,
-    type: section.type,
     scorePossible: section.scorePossible,
     stored: null,
     legacy: section.legacy,
@@ -779,7 +775,6 @@ export function DraftEditor({
       .map((row) => ({
         label: row.label,
         heading: row.heading,
-        type: row.type,
         scoreEarned: scores[row.key] ?? null,
         scorePossible: row.scorePossible ?? 0,
         feedbackMarkdown: reports[row.key] ?? "",

@@ -306,7 +306,7 @@ export const coursesRouter = createTRPCRouter({
           kind: true,
           // Read for the grading mode and not returned. Each cell's bucket depends on whether
           // the pipeline can grade this assignment at all.
-          sections: true,
+          scoredSections: true,
           // So the list can mark an unpublished assignment as a draft. A student cannot see it
           // at all; an instructor needs to know why nobody has submitted.
           distributedAt: true,
@@ -359,9 +359,9 @@ export const coursesRouter = createTRPCRouter({
 
       return {
         course,
-        assignments: assignments.map(({ sections, ...assignment }) => ({
+        assignments: assignments.map(({ scoredSections, ...assignment }) => ({
           ...assignment,
-          manualOnly: isManualOnly(sections),
+          manualOnly: isManualOnly(scoredSections),
           counts: counts.get(assignment.id) ?? { graded: 0, submitted: 0, outstanding: 0 },
         })),
         courseUnits,
@@ -556,7 +556,7 @@ export const coursesRouter = createTRPCRouter({
             // Read for the grading mode below and not returned. Each cell's bucket depends
             // on whether the pipeline can grade this assignment at all, and asking the
             // assignment once is cheaper than carrying the answer on every cell.
-            sections: true,
+            scoredSections: true,
             /*
               Never null, by the `where` above — and selected anyway, because `isMissing` reads it
               and that function is shared with callers whose lists do hold drafts. Where an
@@ -630,10 +630,10 @@ export const coursesRouter = createTRPCRouter({
 
       return {
         course,
-        assignments: assignments.map(({ sections, ...assignment }) => ({
+        assignments: assignments.map(({ scoredSections, ...assignment }) => ({
           ...assignment,
           /** Whether this assignment is graded by hand, which the header cell shows. */
-          manualOnly: isManualOnly(sections),
+          manualOnly: isManualOnly(scoredSections),
         })),
         /**
          * Every unit of the course, which is what the grid's three category tabs are drawn
@@ -1351,7 +1351,7 @@ export const coursesRouter = createTRPCRouter({
 async function courseCells(
   db: Db,
   courseId: string,
-  assignments: { id: string; sections: unknown }[],
+  assignments: { id: string; scoredSections: unknown }[],
 ) {
   const submissions = await db.submission.findMany({
     where: { assignment: { courseId } },
@@ -1399,7 +1399,7 @@ async function courseCells(
   // assignment at all is a property of the assignment, and a roster of twenty-five turns that
   // into twenty-five identical answers otherwise.
   const manualOnlyByAssignment = new Map(
-    assignments.map((assignment) => [assignment.id, isManualOnly(assignment.sections)]),
+    assignments.map((assignment) => [assignment.id, isManualOnly(assignment.scoredSections)]),
   );
 
   return submissions.map(({ gradingDrafts, ...submission }) => {
