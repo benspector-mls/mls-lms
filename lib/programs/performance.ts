@@ -65,12 +65,6 @@ export const PERFORMANCE_RULE = {
   submitted: { meeting: 0.75, exceeding: 0.9 },
   completion: { meeting: ASSIGNMENT_DRIFT_RULE.completeAtLeast, exceeding: 0.9 },
   /**
-   * Below this many assignments behind a share, the share is printed and never coloured: one miss
-   * of one is not a pattern. The work drift rule's own minimum; the attendance shares read the
-   * attendance drift rule's, `DRIFT_RULE.windowNeedsAtLeast`.
-   */
-  needsAtLeast: ASSIGNMENT_DRIFT_RULE.needsAtLeast,
-  /**
    * How far a share over the chosen dates has to sit from the whole term's before a cell marks it
    * as above or below, as a difference of shares. Closer than this is about the same, and gets no
    * mark, so the cells that moved are the only ones marked.
@@ -92,9 +86,15 @@ export function shareBand(
   return "green";
 }
 
-/** A count as a share of what it is out of, or null under `PERFORMANCE_RULE.needsAtLeast`. */
+/**
+ * A count of work as a share of what it is out of, or null when it is out of nothing.
+ *
+ * **One assignment is enough to be read.** A fellow takes few projects and assessments in a term,
+ * and a minimum would leave those columns empty for most of it. The attendance shares keep a
+ * minimum of their own; see `sessionShareOf`.
+ */
 export function shareOf(done: number, of: number): number | null {
-  return of < PERFORMANCE_RULE.needsAtLeast ? null : done / of;
+  return of === 0 ? null : done / of;
 }
 
 /** A count of sessions as a share, or null under the attendance drift rule's minimum. */
@@ -242,8 +242,9 @@ function workBands(figures: WorkFigures, measures: ReadonlySet<Measure>): (Band 
 /**
  * Which bucket a fellow belongs in, from the bands of every coloured cell of the chosen measures:
  * any red is needs support, any yellow without a red is meeting, and all green is exceeding. A
- * share under the minimum has no band, and a row with no band at all is not enough to read rather
- * than exceeding, since silence is not a pass.
+ * work share with nothing due behind it, or an attendance share under its minimum of sessions, has
+ * no band, and a row with no band at all is not enough to read rather than exceeding, since
+ * silence is not a pass.
  */
 export function performanceBucket(bands: readonly (Band | null)[]): PerformanceBucket {
   const read = bands.filter((band): band is Band => band !== null);
@@ -258,11 +259,9 @@ export function performanceBucket(bands: readonly (Band | null)[]): PerformanceB
  *
  * **Every coloured cell is read**: the two attendance shares, the shares summed across the shown
  * courses, and each course's own. Each course is read on its own as well as summed, because a kind
- * of work a fellow is failing in one course can hide inside a sum the other courses hold up. Among
- * the courses whose shares are large enough to be coloured, a summed share lies between theirs, so
- * summing never makes a small slip in each of two courses into a large one. A course whose share
- * has too little behind it to be coloured adds its work to the sum anyway, and that is where the
- * summed figure reads something no single course could.
+ * of work a fellow is failing in one course can hide inside a sum the other courses hold up. A
+ * summed share lies between the shares of the courses it adds up, so summing never makes a small
+ * slip in each of two courses into a large one.
  *
  * **Sums rather than recomputes**, which is sound because every figure is a count over assignments
  * and each assignment belongs to one course. Attendance belongs to the program rather than to any
@@ -315,8 +314,8 @@ export type MeetingShare = {
  * in it.
  *
  * **The summary at the top of the Performance tab.** Each row counts only the fellows with a
- * figure in that column: a fellow with too few sessions is in no attendance row, and one with too
- * little due is in no work row, since a fellow the rule has not read is neither meeting the bar
+ * figure in that column: a fellow with too few sessions is in no attendance row, and one with
+ * nothing due is in no work row, since a fellow the rule has not read is neither meeting the bar
  * nor short of it. The bands are the cells' own, so a row's count is the number of cells in its
  * column that are yellow or green.
  *

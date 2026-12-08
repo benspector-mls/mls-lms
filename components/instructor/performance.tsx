@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { RecentAttendance } from "@/lib/attendance/summary";
+import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
 import { CATEGORY_LABEL, type CheckCategory } from "@/lib/checks/levels";
 import { UNIT_CATEGORIES } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
@@ -89,9 +89,9 @@ type Course = Payload["courses"][number];
  * completed — then the same columns per course with the average understanding level beside them.
  * A cell is filled green, yellow or red by its own band, and the group is the worst band on the
  * row, so the reason a fellow is where they are is on the row rather than a click away.
- * Understanding is a figure to look at and never coloured, and a share with fewer than
- * `PERFORMANCE_RULE.needsAtLeast` behind it is printed in grey, since one miss of one is not a
- * pattern.
+ * Understanding is a figure to look at and never coloured, and an attendance share with fewer
+ * than `DRIFT_RULE.windowNeedsAtLeast` sessions behind it is printed in grey, since one miss of
+ * one is not a pattern.
  *
  * **A table above the grid says how much of the roster is at or above the bar** in each coloured
  * column, so the question "how is the cohort doing" has an answer before the question "who".
@@ -285,7 +285,7 @@ const BUCKET_DESCRIPTION: Record<PerformanceBucket, string> = {
     "At least one red cell: a figure under 75 percent over these dates. Worth a conversation.",
   meeting: "No red cell, but at least one yellow: a figure under 90 percent.",
   exceeding: "Every colored cell green: 90 percent or more on everything read.",
-  "not-enough": `No cell of the measures read has enough behind it to color: under ${PERFORMANCE_RULE.needsAtLeast} sessions, or under ${PERFORMANCE_RULE.needsAtLeast} assignments due or graded, in these dates.`,
+  "not-enough": `No cell of the measures read has enough behind it to color: under ${DRIFT_RULE.windowNeedsAtLeast} sessions, and nothing due or graded, in these dates.`,
 };
 
 /**
@@ -324,8 +324,8 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
           <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>any yellow, no red</HelpRule>
           <HelpRule name={PERFORMANCE_BUCKET_LABEL.exceeding}>all green</HelpRule>
           <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-enough"]}>
-            no cell of the measures read colored: under {PERFORMANCE_RULE.needsAtLeast} sessions, or
-            under {PERFORMANCE_RULE.needsAtLeast} due or graded, in these dates
+            no cell of the measures read colored: under {DRIFT_RULE.windowNeedsAtLeast} sessions, and
+            nothing due or graded, in these dates
           </HelpRule>
         </HelpSection>
 
@@ -334,7 +334,8 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
           <p className="text-muted-foreground">Yellow: under {percent(bars.exceeding)}</p>
           <p className="text-muted-foreground">Green: {percent(bars.exceeding)} and over</p>
           <p className="text-muted-foreground">
-            No Color: under {PERFORMANCE_RULE.needsAtLeast} counted, or not considered for bucketing
+            No Color: under {DRIFT_RULE.windowNeedsAtLeast} sessions counted, or not considered for
+            bucketing
           </p>
           <p className="text-muted-foreground">Hover a cell for its rule and its whole term.</p>
 

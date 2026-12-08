@@ -8,7 +8,6 @@ import {
   meetingShares,
   onTimeByStudent,
   performanceBucket,
-  PERFORMANCE_RULE,
   shareBand,
   shareOf,
   shownCourseIds,
@@ -51,9 +50,10 @@ function work(
 const only = (...measures: Measure[]) => new Set(measures);
 
 describe("shareOf", () => {
-  it("is a share from the minimum up, and null under it", () => {
-    expect(shareOf(3, PERFORMANCE_RULE.needsAtLeast)).toBe(3 / PERFORMANCE_RULE.needsAtLeast);
-    expect(shareOf(0, PERFORMANCE_RULE.needsAtLeast - 1)).toBeNull();
+  it("is a share from one assignment up, and null out of nothing", () => {
+    expect(shareOf(3, 4)).toBe(0.75);
+    expect(shareOf(1, 1)).toBe(1);
+    expect(shareOf(0, 1)).toBe(0);
     expect(shareOf(0, 0)).toBeNull();
   });
 });
@@ -191,17 +191,16 @@ describe("standingAcross", () => {
   });
 
   /*
-    The case summing exists for: each course has too little due to be read, and the courses added
-    together are enough.
+    One project or one assessment is all a fellow has for much of a term, so a single graded item
+    is read: complete is green, and incomplete is red and a reason to need support.
   */
-  it("reads deadlines summed across courses each too small to read alone", () => {
-    const thin: Record<string, CourseStanding> = {
-      prework: { dates: work(2, 3, 3), term: work(2, 3, 3) },
-      fundamentals: { dates: work(2, 3, 3), term: work(2, 3, 3) },
+  it("reads a kind of work with one graded item behind it", () => {
+    const one = (complete: number): Record<string, CourseStanding> => {
+      const dates = work(10, 10, 10, { ASSESSMENT: { complete, possible: 1 } });
+      return { fundamentals: { dates, term: dates } };
     };
-    const standing = standingAcross(attendance, [prework, fundamentals], thin);
-    expect(standing.dates.onTime).toEqual({ onTime: 4, submitted: 6, due: 6 });
-    expect(standing.bucket).toBe("needs-support");
+    expect(standingAcross(attendance, [fundamentals], one(1)).bucket).toBe("exceeding");
+    expect(standingAcross(attendance, [fundamentals], one(0)).bucket).toBe("needs-support");
   });
 
   const few = { dates: { missed: 0, missedOf: 3, late: 0, lateOf: 3, excused: 0 } };
@@ -220,12 +219,12 @@ describe("standingAcross", () => {
     expect(standingAcross(absent, [], readings).bucket).toBe("needs-support");
   });
 
-  it("is not enough to read when no cell has enough behind it to color", () => {
+  it("is not enough to read when too few sessions were held and nothing came due", () => {
     expect(standingAcross(few, [], readings).bucket).toBe("not-enough");
-    const thinCourse: Record<string, CourseStanding> = {
-      fundamentals: { dates: work(1, 2, 3), term: work(1, 2, 3) },
+    const nothingDue: Record<string, CourseStanding> = {
+      fundamentals: { dates: work(0, 0, 0), term: work(1, 2, 3) },
     };
-    expect(standingAcross(few, [fundamentals], thinCourse).bucket).toBe("not-enough");
+    expect(standingAcross(few, [fundamentals], nothingDue).bucket).toBe("not-enough");
   });
 
   it("reads only the chosen measures, for the group and the worst-first order alike", () => {
@@ -284,6 +283,17 @@ describe("meetingShares", () => {
       "completion:MODULE",
       "completion:PROJECT",
     ]);
+  });
+
+  // The summary row that read "nobody to read yet" while every fellow had one assessment graded.
+  it("counts a fellow with one graded item of a kind", () => {
+    const one = (complete: number) =>
+      row(here, work(10, 10, 10, { ASSESSMENT: { complete, possible: 1 } }));
+    const shares = meetingShares([one(1), one(1), one(0)], ["ASSESSMENT"]);
+    expect(shares.find((s) => s.key === "completion:ASSESSMENT")).toMatchObject({
+      meeting: 2,
+      counted: 3,
+    });
   });
 
   it("lists only the chosen measures' columns, in the same order", () => {

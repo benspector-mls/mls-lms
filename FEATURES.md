@@ -274,7 +274,7 @@ The **Performance** tab of the Fellows screen sorts the roster into four groups,
 
 **The columns measure four things,** and in every column a higher percentage is better. **Attendance** and **On-time Arrivals** are the sessions attended and arrived at on time. **Deadlines Hit**, **Assignments Submitted** and one **Graded … Completed** column for each kind of work appear twice: once under **All courses**, which adds up every course shown, and again under each course. Each course also has **Understanding**, the average level of the checks for understanding the fellow answered in those dates. Understanding is never colored.
 
-**Every colored cell is a percentage read against the same two bars.** A cell is **red** under 75 percent, **yellow** under 90 percent, and **green** at 90 percent and over. A cell has **no color** when fewer than 4 items sit behind it, because a percentage of two assignments says very little. Hover a cell to read its rule.
+**Every colored cell is a percentage read against the same two bars.** A cell is **red** under 75 percent, **yellow** under 90 percent, and **green** at 90 percent and over. A work cell is colored as soon as one assignment sits behind it, so a fellow's first project or assessment is read the day it is graded. An attendance cell has **no color** when fewer than 4 sessions sit behind it. Hover a cell to read its rule.
 
 **The worst cell on a fellow's row decides their group:**
 
@@ -283,7 +283,7 @@ The **Performance** tab of the Fellows screen sorts the roster into four groups,
 | **Needs support**             | Any red cell                                                      |
 | **Meeting the bar**           | Any yellow cell, and no red cell                                  |
 | **Exceeding expectations**    | Every colored cell is green                                       |
-| **Not enough to read**        | No cell has enough behind it to color                             |
+| **Not enough to read**        | Fewer than 4 sessions, and nothing due or graded                  |
 
 **An arrow marks a fellow who has moved.** When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
 

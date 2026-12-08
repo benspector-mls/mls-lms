@@ -78,10 +78,10 @@ describe("sorting a roster into the Performance groups", () => {
     await tx().enrollment.update({ where: { id: clean!.id }, data: { cohortId } });
 
     /*
-      Four assignments, all past due: the fewest due items the rule reads a band from, so a fellow
-      who handed in none of them is red rather than unread. Everybody but the missing fellow and the
-      newcomer hands each one in on time. One of the clean fellow's is graded, as incomplete, so the
-      completion figure has something to count; the rest wait on a grade and are left out of it.
+      Four assignments, all past due. Everybody but the missing fellow and the newcomer hands each
+      one in on time. One of the clean fellow's is graded, as complete, so the completion figure has
+      something to count and the one graded item is read as green. One of the late fellow's is
+      graded as incomplete. The rest wait on a grade and are left out of it.
     */
     for (const index of [0, 1, 2, 3]) {
       const assignment = await makeAssignment(tx(), {
@@ -95,9 +95,13 @@ describe("sorting a roster into the Performance groups", () => {
           studentId,
           submittedAt: new Date("2026-09-09T12:00:00Z"),
           graded:
-            index === 0 && studentId === ids.clean
-              ? { score: 2, possible: 10, isComplete: false }
-              : undefined,
+            index !== 0
+              ? undefined
+              : studentId === ids.clean
+                ? { score: 9, possible: 10, isComplete: true }
+                : studentId === ids.lateLately
+                  ? { score: 2, possible: 10, isComplete: false }
+                  : undefined,
         });
       }
     }
@@ -235,13 +239,25 @@ describe("sorting a roster into the Performance groups", () => {
 
   it("completion counts graded work only, and leaves out work waiting on a grade", async () => {
     const row = await fellow(ids.clean);
+    expect(row?.standing.dates.completion.MODULE).toEqual({ complete: 1, possible: 1 });
+  });
+
+  it("counts one item graded incomplete, and reads it as a reason to need support", async () => {
+    const row = await fellow(ids.lateLately);
     expect(row?.standing.dates.completion.MODULE).toEqual({ complete: 0, possible: 1 });
+    const completionOnly = standingAcross(
+      row!.attendance,
+      [{ id: world.courseId }],
+      row!.courses,
+      new Set(["completion"] as const),
+    );
+    expect(completionOnly.bucket).toBe("needs-support");
   });
 
   it("each fellow carries that course's completion, by kind of unit", async () => {
     const row = await fellow(ids.clean);
     expect(row?.courses[world.courseId]?.dates.completion).toEqual({
-      MODULE: { complete: 0, possible: 1 },
+      MODULE: { complete: 1, possible: 1 },
     });
   });
 
