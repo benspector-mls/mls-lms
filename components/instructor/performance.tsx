@@ -292,10 +292,9 @@ const BUCKET_DESCRIPTION: Record<PerformanceBucket, string> = {
  * Every rule behind the screen, in one place: how a fellow lands in each group, and what each
  * column divides.
  *
- * **Fragments rather than sentences, and the bars stated once.** The popover is glanced at mid
- * meeting to check what a cell means, and every coloured cell is read against the same two bars,
- * so each entry says only what is divided by what. The groups come first and the columns follow,
- * band by band, in the order the grid draws them.
+ * **Ordered by the question an instructor opens it with**: why a fellow is in a group, what the
+ * colors mean, and what to do with a row come first, and the calculation behind each column comes
+ * last. Each calculation is one division with its exceptions listed beneath it.
  */
 function GroupingHelp({ window, measures }: { window: string; measures: ReadonlySet<Measure> }) {
   const bars = PERFORMANCE_RULE.deadlines;
@@ -319,80 +318,113 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
         align="start"
         className="flex max-h-[70vh] w-[min(30rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto text-xs"
       >
-        <HelpSection title="Groups">
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL["needs-support"]}>any red cell</HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>any yellow, no red</HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL.exceeding}>all green</HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-enough"]}>
-            no cell of the measures read colored: under {DRIFT_RULE.windowNeedsAtLeast} sessions, and
-            nothing due or graded, in these dates
+        <HelpSection title="Why a fellow is in a group">
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL["needs-support"]}>
+            At least one red cell.
           </HelpRule>
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>
+            At least one yellow cell and no red cells.
+          </HelpRule>
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL.exceeding}>
+            Every colored cell is green.
+          </HelpRule>
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-enough"]}>
+            No cell is colored: fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions were held and no
+            assignments were due in these dates.
+          </HelpRule>
+          <p className="text-muted-foreground">
+            The red or yellow cell may be in one course’s columns, so scroll right if the All
+            courses columns are all green.
+          </p>
         </HelpSection>
 
-        <HelpSection title="Colors">
-          <p className="text-muted-foreground">Red: under {percent(bars.meeting)}</p>
-          <p className="text-muted-foreground">Yellow: under {percent(bars.exceeding)}</p>
-          <p className="text-muted-foreground">Green: {percent(bars.exceeding)} and over</p>
-          <p className="text-muted-foreground">
-            No Color: under {DRIFT_RULE.windowNeedsAtLeast} sessions counted, or not considered for
-            bucketing
-          </p>
-          <p className="text-muted-foreground">Hover a cell for its rule and its whole term.</p>
+        <HelpSection title="What the colors mean">
+          <HelpRule name="Red">Under {percent(bars.meeting)}.</HelpRule>
+          <HelpRule name="Yellow">
+            {percent(bars.meeting)} to {percent(bars.exceeding - 0.01)}.
+          </HelpRule>
+          <HelpRule name="Green">{percent(bars.exceeding)} or more.</HelpRule>
+          <HelpRule name="No color">
+            An attendance figure with fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions behind it,
+            which is too few to judge. A column left out by the Measures filter also has no color.
+          </HelpRule>
 
           {narrowed && (
             <p className="text-muted-foreground">
-              Reading{" "}
+              The Measures filter is set to{" "}
               {MEASURES.filter((measure) => measures.has(measure))
                 .map((measure) => MEASURE_LABEL[measure])
                 .join(", ")}{" "}
-              only. Columns of the other measures are drawn and never coloured.
+              only. Columns of the other measures show their figures without color and do not affect
+              a fellow’s group.
             </p>
           )}
         </HelpSection>
 
+        <HelpSection title="What to do with a row">
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-muted-foreground">
+            <li>
+              Find the red cells. Each red cell names the topic of the conversation: attendance,
+              deadlines, handing work in, or completing it.
+            </li>
+            <li>Hover over a cell to see the fellow’s figure for the whole term.</li>
+            <li>
+              An arrow (↓ or ↑) means the figure for these dates is at least{" "}
+              {Math.round(PERFORMANCE_RULE.movedAtLeast * 100)} percentage points below or above the
+              fellow’s whole term. A red cell with ↓ is a recent change. A red cell with no arrow
+              has been the pattern all term.
+            </li>
+            <li>
+              Press a column name to sort each group by it, or choose One list to sort everybody
+              together.
+            </li>
+          </ul>
+        </HelpSection>
+
         <HelpSection title="Dates">
           <p className="text-muted-foreground">
-            Every column counts the deadlines and sessions from {window}. Change the dates in the
-            filters above.
+            Every figure counts the sessions and deadlines from {window}. Change the dates in the
+            filters above the table.
           </p>
-          <HelpRule name="↑ or ↓">
-            at least {Math.round(PERFORMANCE_RULE.movedAtLeast * 100)} points above or below the
-            fellow’s whole term · no arrow when about the same
-          </HelpRule>
         </HelpSection>
 
-        <HelpSection title="Attendance">
-          <HelpRule name="Attendance">
-            attended ÷ sessions held · excused sessions are left out
-          </HelpRule>
-          <HelpRule name="On-time Arrivals">
-            not late ÷ sessions held · excused sessions are left out
-          </HelpRule>
-        </HelpSection>
-
-        <HelpSection title="All courses, and each course">
-          <HelpRule name="Deadlines Hit">
-            on time, or by an agreed extension ÷ due · graded or not
-          </HelpRule>
-          <HelpRule name="Assignments Submitted">handed in, late or on time ÷ due</HelpRule>
-          <HelpRule name="Graded … Completed">
-            graded complete ÷ due and graded · never handed in counts as incomplete · waiting on a
-            grade not counted
-          </HelpRule>
-          <HelpRule name="Understanding">
-            average level of the checks answered in these dates · 1 Blocked · 2 Understands facts ·
-            3 Making connections
-          </HelpRule>
+        <HelpSection title="How each figure is calculated">
           <p className="text-muted-foreground">
-            All courses adds up the shown courses. Due means the deadline fell in these dates and
-            has passed, for the fellow as well as the class.
+            An assignment is due when its deadline fell inside these dates and has passed, including
+            any extension the fellow was given.
           </p>
+          <HelpRule name="Attendance" notes={["Excused sessions are left out."]}>
+            sessions attended ÷ sessions held
+          </HelpRule>
+          <HelpRule
+            name="On-time Arrivals"
+            notes={[
+              "Excused sessions are left out.",
+              "An absence is not a late arrival, so a fellow who missed every session is on time 100% of the time.",
+            ]}
+          >
+            sessions not marked late ÷ sessions held
+          </HelpRule>
+          <HelpRule name="Deadlines Hit" notes={["Ungraded assignments count."]}>
+            assignments handed in by the deadline (or by the extension) ÷ assignments due
+          </HelpRule>
+          <HelpRule name="Assignments Submitted">
+            assignments handed in (late or on time) ÷ assignments due
+          </HelpRule>
+          <HelpRule
+            name="Graded … Completed"
+            notes={[
+              "An assignment never handed in counts as not complete.",
+              "An assignment waiting for a grade is left out of both numbers.",
+            ]}
+          >
+            assignments graded complete ÷ assignments that are due and have a grade
+          </HelpRule>
+          <HelpRule name="Understanding" notes={["This column is never colored."]}>
+            the average level of the checks for understanding answered in these dates
+          </HelpRule>
+          <p className="text-muted-foreground">All courses adds together the courses shown.</p>
         </HelpSection>
-
-        <p className="text-muted-foreground">
-          Press a column name to sort each group by it, or choose One list to sort everybody
-          together.
-        </p>
       </PopoverContent>
     </Popover>
   );
@@ -410,11 +442,29 @@ function HelpSection({ title, children }: { title: string; children: React.React
 }
 
 /** One column or group: its name in a fixed column, what it means beside it, so the eye scans down the names. */
-function HelpRule({ name, children }: { name: string; children: React.ReactNode }) {
+function HelpRule({
+  name,
+  notes,
+  children,
+}: {
+  name: string;
+  /** Exceptions to the rule, listed beneath it. */
+  notes?: string[];
+  children: React.ReactNode;
+}) {
   return (
     <div className="grid grid-cols-[8.5rem_1fr] gap-x-3">
       <span className="font-medium">{name}</span>
-      <span className="text-muted-foreground">{children}</span>
+      <div className="text-muted-foreground">
+        {children}
+        {notes && (
+          <ul className="mt-0.5 list-disc pl-4">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
