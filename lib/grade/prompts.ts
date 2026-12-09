@@ -278,9 +278,12 @@ export type SubmissionContext = {
    * call a section with no point value rather than passing one through to here.
    */
   sections: PromptSection[];
-  /** The assignment's README, which carries the verbatim checklists. */
-  readme: string | null;
-  /** Path and contents of each file the pull request changed. */
+  /**
+   * The assignment's instructions file as the template holds it, which carries the verbatim
+   * checklists. Null when the assignment names none or it could not be read.
+   */
+  instructions: string | null;
+  /** Path and contents of each graded file the pull request changed. */
   studentFiles: { path: string; content: string }[];
   /** Verified results, or null when this section has no test evidence. */
   testResults: NormalizedResults | null;
@@ -587,14 +590,14 @@ export function buildUserPrompt(params: {
     parts.push("");
   }
 
-  if (context.readme) {
+  if (context.instructions) {
     parts.push("---");
     parts.push("");
     parts.push("## The assignment instructions");
     parts.push("");
     parts.push("Copy any checklist items from here verbatim.");
     parts.push("");
-    parts.push(context.readme);
+    parts.push(context.instructions);
     parts.push("");
   }
 

@@ -46,7 +46,7 @@ const context = (over: Partial<SubmissionContext> = {}): SubmissionContext => ({
       tests: ["test_sum"],
     },
   ],
-  readme: null,
+  instructions: null,
   studentFiles: [],
   testResults: null,
   tamperedPaths: [],

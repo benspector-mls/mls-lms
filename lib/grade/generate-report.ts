@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 
 import { db, type Tx } from "../prisma";
 import { declaredUnits, hasUnconvertedSections, type DeclaredUnit } from "../assignments/spec";
-import { getConfiguredInstallationId } from "../github/app-client";
+import { getConfiguredInstallationId, installationIdForOwner } from "../github/app-client";
 import { splitRepoFullName } from "../github/archives";
-import { compareCommits, getPullRequestFiles } from "../github/prs";
+import { fetchRepoFile } from "../github/files";
+import { compareCommits, getPullRequestFileChanges } from "../github/prs";
 import type { GradingDraft } from "../generated/prisma/client";
 import { testDisplay, testMatches } from "../assignments/test-names";
 import type { NormalizedTest } from "../sandbox/parsers";
@@ -14,15 +15,17 @@ import { NO_RUNNER, resolveRunner } from "../sandbox/presets";
 import { runTestsForSubmission } from "../sandbox/run-tests";
 import { GradingAssetsError, loadGradingAssets } from "./assets";
 import {
-  partitionForPrompt,
   promptExclusionReason,
   resolveTestEvidence,
+  selectGradedFiles,
   summarizeExclusions,
   TEST_EVIDENCE_FLAG,
   TEST_MATCH_MISSING_FLAG,
+  withinTotalBytes,
 } from "./classify";
 import { crossCheck, type Facts } from "./cross-check";
 import { effectiveSection } from "./delivery";
+import { MAX_REPO_BYTES, MAX_REPO_FILES } from "./document-parts";
 import {
   buildSystemPrompt,
   buildUserPrompt,
@@ -179,6 +182,10 @@ export async function generateReportForSubmission(submissionId: string): Promise
           // The program, for the rule set every rubric follows unless it names its own.
           course: { select: { programId: true } },
           templateRepo: true,
+          instructionsPath: true,
+          instructionsCommitSha: true,
+          gradedPaths: true,
+          gradesCreatedFiles: true,
           answerKeyRepo: true,
           answerKeyDir: true,
           assignmentRepoName: true,
@@ -251,6 +258,13 @@ export async function generateReportForSubmission(submissionId: string): Promise
     throw new ReportGenerationError(
       `"${submission.assignment.title}" names no rubric, so there is nothing to grade it ` +
         `against. Open the assignment and choose one.`,
+    );
+  }
+
+  if (submission.assignment.gradedPaths.length === 0 && !submission.assignment.gradesCreatedFiles) {
+    throw new ReportGenerationError(
+      `"${submission.assignment.title}" grades no file, so there is nothing to read. Open the ` +
+        `assignment and check its files under Files graded.`,
     );
   }
 
@@ -357,18 +371,24 @@ export async function generateReportForSubmission(submissionId: string): Promise
 
   // ---- What the pull request contains -------------------------------------
   //
-  // Filtered before anything reads it. A student can commit a file git was told to
-  // ignore, and some of those must never be sent — a `.env` would put the student's own
-  // secrets into a third party's logs, which is not recoverable afterwards, and a
-  // committed dependency tree can exceed the context window on its own. Filtering here
-  // rather than at each section's fetch means classification and the prompt agree about
-  // which paths are student work.
-  const { included: changedPaths, excluded: excludedPaths } = partitionForPrompt(
-    await getPullRequestFiles(installationId, {
+  // Chosen from the assignment's Files graded before anything reads a file. The prompt
+  // exclusions apply first, to checked and created files alike. A student can commit a file git
+  // was told to ignore, and some of those must never be sent — a `.env` would put the student's
+  // own secrets into a third party's logs, which is not recoverable afterwards, and a
+  // committed dependency tree can exceed the context window on its own.
+  const {
+    graded: gradedFilePaths,
+    removed: removedPaths,
+    excluded: excludedPaths,
+    notGraded: notGradedPaths,
+  } = selectGradedFiles({
+    changes: await getPullRequestFileChanges(installationId, {
       ...studentRepo,
       pullNumber: submission.prNumber,
     }),
-  );
+    gradedPaths: submission.assignment.gradedPaths,
+    gradesCreatedFiles: submission.assignment.gradesCreatedFiles,
+  });
 
   if (excludedPaths.length > 0) {
     console.warn(
@@ -411,7 +431,13 @@ export async function generateReportForSubmission(submissionId: string): Promise
     }
   }
 
-  if (changedPaths.length === 0) {
+  if (gradedFilePaths.length === 0) {
+    const changed = [...removedPaths.map((path) => `${path} (deleted)`), ...notGradedPaths];
+    const listed =
+      changed.length > 0
+        ? ` It changes: ${changed.slice(0, 20).join(", ")}` +
+          `${changed.length > 20 ? `, and ${changed.length - 20} more` : ""}.`
+        : "";
     const withheld =
       excludedPaths.length > 0
         ? ` ${excludedPaths.length} committed path(s) were withheld from the prompt: ` +
@@ -422,7 +448,14 @@ export async function generateReportForSubmission(submissionId: string): Promise
         : "";
 
     throw new ReportGenerationError(
-      `The pull request changes no file that can be read, so there is nothing to grade.${withheld}`,
+      `The pull request changes none of the files this assignment grades.${listed}${withheld}`,
+    );
+  }
+
+  if (removedPaths.length > 0) {
+    reviewReasons.push(
+      `Deleted by the pull request, so not read: ${removedPaths.join(", ")}. The assignment ` +
+        `grades ${removedPaths.length === 1 ? "this file" : "these files"}.`,
     );
   }
 
@@ -497,17 +530,20 @@ export async function generateReportForSubmission(submissionId: string): Promise
       };
     });
 
+    // Every file is one request to GitHub, so only the first eighty are asked for. Checked
+    // files come first in the list, which means the files left out are ones the fellow created.
+    const requestedPaths = gradedFilePaths.slice(0, MAX_REPO_FILES);
     const fetchedFiles = await fetchChangedFiles(installationId, {
       ...studentRepo,
       ref: submission.headSha,
-      paths: changedPaths,
+      paths: requestedPaths,
     });
 
-    // A changed file GitHub did not return, or one over the size limit, is named to the
+    // A graded file GitHub did not return, or one over the size limit, is named to the
     // instructor, because the model would otherwise report its work as missing with no reason
     // given.
     const fetchedPaths = new Set(fetchedFiles.map((file) => file.path));
-    const unreadPaths = changedPaths.filter((path) => !fetchedPaths.has(path));
+    const unreadPaths = requestedPaths.filter((path) => !fetchedPaths.has(path));
     if (unreadPaths.length > 0) {
       reviewReasons.push(
         `Not read, because GitHub did not return them or they are larger than ` +
@@ -517,12 +553,35 @@ export async function generateReportForSubmission(submissionId: string): Promise
 
     // A file holding a null character is not text, so it is named to the instructor and left
     // out of the prompt, the check the non-repository grader uses.
-    const studentFiles = fetchedFiles.filter((file) => !file.content.includes("\u0000"));
+    const { kept: studentFiles, omitted: overTotalPaths } = withinTotalBytes(
+      fetchedFiles.filter((file) => !file.content.includes("\u0000")),
+      MAX_REPO_BYTES,
+    );
     const binaryPaths = fetchedFiles
       .filter((file) => file.content.includes("\u0000"))
       .map((file) => file.path);
     if (binaryPaths.length > 0) {
       reviewReasons.push(`Not read, because they are not text files: ${binaryPaths.join(", ")}.`);
+    }
+    const overLimitPaths = [...overTotalPaths, ...gradedFilePaths.slice(MAX_REPO_FILES)];
+    if (overLimitPaths.length > 0) {
+      reviewReasons.push(
+        `Not read, because only ${MAX_REPO_FILES} files and ${MAX_REPO_BYTES / 1000} KB of a ` +
+          `pull request are read: ${overLimitPaths.slice(0, 20).join(", ")}` +
+          `${overLimitPaths.length > 20 ? `, and ${overLimitPaths.length - 20} more` : ""}.`,
+      );
+    }
+
+    const sentPaths = new Set(studentFiles.map((file) => file.path));
+    const checkedPaths = new Set(submission.assignment.gradedPaths);
+
+    // Nothing to send means nothing to score, and a model asked anyway returns a report that
+    // reads as work not done. The reasons above say why each file was not read.
+    if (studentFiles.length === 0) {
+      throw new ReportGenerationError(
+        `None of the graded files the pull request changes could be read. ` +
+          reviewReasons.join(" "),
+      );
     }
 
     // The round the student last received, as they read it, matched section by section by key.
@@ -531,24 +590,35 @@ export async function generateReportForSubmission(submissionId: string): Promise
       ? {
           ...previous,
           /*
-            Through the exclusion list, because the comparison's file list is independent of the
-            pull request's, and a committed `.env` withheld there would otherwise reach the model
-            here as a patch.
+            Only the files this review reads, because the comparison's file list is independent
+            of the pull request's. A committed `.env` withheld there, or a test file the
+            assignment does not grade, would otherwise reach the model here as a patch.
           */
           changes:
             changesSincePrevious === null
               ? null
               : changesSincePrevious
-                  .filter((file) => promptExclusionReason(file.path) === null)
+                  .filter(
+                    (file) =>
+                      sentPaths.has(file.path) ||
+                      // A deleted file has no patch, only its path, and the model has to be
+                      // told of it or it keeps the earlier score for work that is gone.
+                      (file.kind === "removed" &&
+                        promptExclusionReason(file.path) === null &&
+                        (checkedPaths.has(file.path) || submission.assignment.gradesCreatedFiles)),
+                  )
                   .map((file) => ({ path: file.path, kind: file.kind, patch: file.patch })),
         }
       : null;
 
-    const readme = await fetchFile(installationId, {
-      ...studentRepo,
-      ref: submission.headSha,
-      path: "README.md",
-    });
+    /*
+      The instructions come from the template at the commit the assignment recorded, so every
+      fellow is graded against the same text whatever their own copy of the file says. The
+      fellow's copy reaches the model only as their work, when the path is checked under Files
+      graded.
+    */
+    const instructions = await readInstructions(submission.assignment);
+    if (instructions.problem !== null) reviewReasons.push(instructions.problem);
 
     const response = await generator.generate({
       system: buildSystemPrompt({ assets }),
@@ -569,7 +639,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
           teamName: submission.team?.name ?? null,
           assignmentTitle: submission.assignment.title,
           sections: promptSections,
-          readme,
+          instructions: instructions.content,
           studentFiles,
           testResults,
           tamperedPaths,
@@ -675,6 +745,16 @@ export async function generateReportForSubmission(submissionId: string): Promise
           answerKeyCommitSha,
           usage: usageTotals,
           sectionsGraded: units.map((unit) => unit.key),
+          // What the model was given as the fellow's work, and the instructions it was read
+          // against, so a report traces to both.
+          filesGraded: studentFiles.map((file) => file.path),
+          instructions:
+            instructions.content === null
+              ? null
+              : {
+                  path: submission.assignment.instructionsPath,
+                  commitSha: submission.assignment.instructionsCommitSha,
+                },
           testRunId: testRun?.id ?? null,
           // The round this report was written with in view, so a report on a resubmission traces
           // to the review it was told about. Null on a first submission and on a regeneration.
@@ -725,8 +805,11 @@ export async function generateReportForSubmission(submissionId: string): Promise
   sections by key and asks for a score, feedback and reasoning per key, in place of rows the model
   discovered for itself. `2026-12-07.1` grades the whole assignment in one call against the
   assignment's one rubric, with every changed file and the whole test run in view.
+  `2026-12-08.1` sends only the changed files the assignment checks under Files graded, and reads
+  the instructions from the template at the commit the assignment recorded, in place of the
+  README in the fellow's repository.
 */
-const PROMPT_VERSION = "2026-12-07.1";
+const PROMPT_VERSION = "2026-12-08.1";
 
 /**
  * The names of the run's tests that one section chose, or null for a section that chose none
@@ -803,6 +886,56 @@ export function previousReviewFor(
     scoreEarned: earned,
     scorePossible: possible,
     changes: null,
+  };
+}
+
+/**
+ * The assignment's instructions file, read from the template at the recorded commit.
+ *
+ * `problem` is a sentence for the instructor when the assignment names a file that could not be
+ * read, because the review was then written without instructions. An assignment that names no
+ * instructions file has neither.
+ */
+async function readInstructions(assignment: {
+  templateRepo: string | null;
+  instructionsPath: string | null;
+  instructionsCommitSha: string | null;
+}): Promise<{ content: string | null; problem: string | null }> {
+  const { templateRepo, instructionsPath: path, instructionsCommitSha: commitSha } = assignment;
+  if (templateRepo === null || path === null) return { content: null, problem: null };
+
+  if (commitSha === null) {
+    return {
+      content: null,
+      problem:
+        `Graded without the assignment instructions. The assignment names ${path} and has no ` +
+        `template commit recorded for it. Open the assignment and save it, then regenerate.`,
+    };
+  }
+
+  // A template that cannot be reached is reported like a file that cannot be read, because
+  // instructions are context for the review and their absence is no reason to refuse grading.
+  let content: string | null = null;
+  try {
+    const template = splitRepoFullName(templateRepo);
+    const installationId = await installationIdForOwner(template.owner);
+    if (installationId !== null) {
+      content = await fetchRepoFile(installationId, { ...template, ref: commitSha, path });
+    }
+  } catch (err) {
+    console.warn(
+      `generate-report: could not reach ${templateRepo} for its instructions. ` +
+        `${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (content !== null) return { content, problem: null };
+
+  return {
+    content: null,
+    problem:
+      `Graded without the assignment instructions. ${path} could not be read from ` +
+      `${templateRepo} at commit ${commitSha.slice(0, 7)}. Open the assignment and choose the ` +
+      `instructions file again, then regenerate.`,
   };
 }
 

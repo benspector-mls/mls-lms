@@ -1,6 +1,8 @@
 import {
   belongsToSection,
   classifySections,
+  selectGradedFiles,
+  withinTotalBytes,
   partitionForPrompt,
   promptExclusionReason,
   resolveTestEvidence,
@@ -547,5 +549,109 @@ describe("resolveTestEvidence", () => {
       kind: "results",
       results: { total: 2, passed: 1, failed: 1, skipped: 0, tests: someTests },
     });
+  });
+});
+
+describe("selectGradedFiles", () => {
+  const select = (
+    changes: Parameters<typeof selectGradedFiles>[0]["changes"],
+    gradesCreatedFiles = false,
+  ) =>
+    selectGradedFiles({
+      changes,
+      gradedPaths: ["src/from-scratch.js", "src/modify.js", "docs/DESIGN.md"],
+      gradesCreatedFiles,
+    });
+
+  it("grades a checked file the pull request modified and no other modified file", () => {
+    const selection = select([
+      { path: "src/from-scratch.js", kind: "modified" },
+      { path: "tests/from-scratch.test.js", kind: "modified" },
+    ]);
+    expect(selection.graded).toEqual(["src/from-scratch.js"]);
+    expect(selection.notGraded).toEqual(["tests/from-scratch.test.js"]);
+  });
+
+  it("grades a renamed file under the path it had in the template", () => {
+    const selection = select(
+      [{ path: "src/changed.js", kind: "renamed", previousPath: "src/modify.js" }],
+      false,
+    );
+    expect(selection.graded).toEqual(["src/changed.js"]);
+  });
+
+  it("does not count a renamed file as one the fellow created", () => {
+    const selection = select(
+      [{ path: "src/helpers.js", kind: "renamed", previousPath: "src/playground.js" }],
+      true,
+    );
+    expect(selection.graded).toEqual([]);
+    expect(selection.notGraded).toEqual(["src/helpers.js"]);
+  });
+
+  it("grades an added file only when the assignment grades created files", () => {
+    const changes = [{ path: "src/extra.js", kind: "added" as const }];
+    expect(select(changes, false).graded).toEqual([]);
+    expect(select(changes, true).graded).toEqual(["src/extra.js"]);
+  });
+
+  it("grades an added file whose own path is checked", () => {
+    expect(select([{ path: "docs/DESIGN.md", kind: "added" }]).graded).toEqual(["docs/DESIGN.md"]);
+  });
+
+  it("lists checked files before created ones", () => {
+    const selection = select(
+      [
+        { path: "a-new-file.js", kind: "added" },
+        { path: "src/modify.js", kind: "modified" },
+      ],
+      true,
+    );
+    expect(selection.graded).toEqual(["src/modify.js", "a-new-file.js"]);
+  });
+
+  it("names a checked file the pull request deleted and reads nothing for it", () => {
+    const selection = select([
+      { path: "src/modify.js", kind: "removed" },
+      { path: "notes.txt", kind: "removed" },
+    ]);
+    expect(selection.graded).toEqual([]);
+    expect(selection.removed).toEqual(["src/modify.js"]);
+    expect(selection.notGraded).toEqual(["notes.txt"]);
+  });
+
+  it("holds back an excluded file whether it is checked or created", () => {
+    const selection = selectGradedFiles({
+      changes: [
+        { path: ".env", kind: "modified" },
+        { path: "node_modules/left-pad/index.js", kind: "added" },
+      ],
+      gradedPaths: [".env"],
+      gradesCreatedFiles: true,
+    });
+    expect(selection.graded).toEqual([]);
+    expect(selection.excluded.map((entry) => entry.path)).toEqual([
+      ".env",
+      "node_modules/left-pad/index.js",
+    ]);
+  });
+});
+
+describe("withinTotalBytes", () => {
+  it("skips a file that does not fit and still takes a smaller one after it", () => {
+    const files = [
+      { path: "a.js", content: "a".repeat(60) },
+      { path: "b.js", content: "b".repeat(60) },
+      { path: "c.js", content: "c".repeat(30) },
+    ];
+    const { kept, omitted } = withinTotalBytes(files, 100);
+    expect(kept.map((file) => file.path)).toEqual(["a.js", "c.js"]);
+    expect(omitted).toEqual(["b.js"]);
+  });
+
+  it("measures bytes, so a character of several bytes counts as several", () => {
+    expect(withinTotalBytes([{ path: "a.md", content: "é".repeat(60) }], 100).omitted).toEqual([
+      "a.md",
+    ]);
   });
 });

@@ -302,8 +302,8 @@ async function main() {
           assignmentTitle: `short response calibration sample ${pair.n}`,
           sections,
           // The sample file carries the questions as well as the answers, so it is
-          // self-contained and there is no separate README to supply.
-          readme: null,
+          // self-contained and there is no separate instructions file to supply.
+          instructions: null,
           studentFiles: [{ path: "short-response.md", content: submission }],
           testResults: null,
           tamperedPaths: [],

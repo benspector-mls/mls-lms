@@ -386,6 +386,102 @@ export function partitionForPrompt(paths: string[]): {
   return { included, excluded };
 }
 
+/** One file a pull request changed, as `getPullRequestFileChanges` reports it. */
+type FileChange = {
+  path: string;
+  kind: "added" | "modified" | "removed" | "renamed";
+  previousPath?: string;
+};
+
+export type GradedFileSelection = {
+  /** The paths to read at the pull request's latest commit: checked files first, then created ones. */
+  graded: string[];
+  /** Checked files the pull request deleted, which leaves nothing of them to read. */
+  removed: string[];
+  /** Changed files the prompt exclusions hold back, whatever the assignment checks. */
+  excluded: ExcludedPath[];
+  /** Changed files the assignment does not grade. */
+  notGraded: string[];
+};
+
+/**
+ * Which of a pull request's changed files the model grades, from the assignment's Files graded.
+ *
+ * A checked file is graded when the pull request changed it. An unchanged template file never
+ * reaches here, because it is the template's own code and grading it would score the template.
+ * A renamed file is graded under the path it had in the template, so moving a checked file
+ * keeps it graded and a rename is never counted as a file the fellow created. A file the fellow
+ * added is graded when the assignment grades created files, or when its own path is checked,
+ * which happens when a fellow's repository was made before the template gained the file.
+ *
+ * Pure, so the rules can be tested without GitHub.
+ */
+export function selectGradedFiles(params: {
+  changes: FileChange[];
+  gradedPaths: readonly string[];
+  gradesCreatedFiles: boolean;
+}): GradedFileSelection {
+  const checked = new Set(params.gradedPaths);
+  const checkedFiles: string[] = [];
+  const createdFiles: string[] = [];
+  const removed: string[] = [];
+  const excluded: ExcludedPath[] = [];
+  const notGraded: string[] = [];
+
+  for (const change of params.changes) {
+    const reason = promptExclusionReason(change.path);
+    if (reason !== null) {
+      excluded.push({ path: change.path, reason });
+      continue;
+    }
+
+    const isChecked =
+      checked.has(change.path) ||
+      (change.kind === "renamed" &&
+        change.previousPath !== undefined &&
+        checked.has(change.previousPath));
+
+    if (change.kind === "removed") {
+      if (isChecked) removed.push(change.path);
+      else notGraded.push(change.path);
+    } else if (isChecked) {
+      checkedFiles.push(change.path);
+    } else if (change.kind === "added" && params.gradesCreatedFiles) {
+      createdFiles.push(change.path);
+    } else {
+      notGraded.push(change.path);
+    }
+  }
+
+  return { graded: [...checkedFiles, ...createdFiles], removed, excluded, notGraded };
+}
+
+/**
+ * The files that fit in one total size, in the order given, and the paths of those that do not.
+ *
+ * Each file is already under the per-file fetch limit; this limit is on all of them together,
+ * because eighty files of 200 KB would be billed as input and could pass the model's context
+ * window. A file that does not fit is skipped and a smaller one after it may still be taken.
+ */
+export function withinTotalBytes<File extends { path: string; content: string }>(
+  files: File[],
+  maxBytes: number,
+): { kept: File[]; omitted: string[] } {
+  const kept: File[] = [];
+  const omitted: string[] = [];
+  let bytes = 0;
+  for (const file of files) {
+    const size = Buffer.byteLength(file.content, "utf-8");
+    if (bytes + size > maxBytes) {
+      omitted.push(file.path);
+      continue;
+    }
+    kept.push(file);
+    bytes += size;
+  }
+  return { kept, omitted };
+}
+
 /**
  * What gets recorded about an exclusion, rather than the raw list.
  *
