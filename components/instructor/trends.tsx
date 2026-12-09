@@ -9,13 +9,17 @@ import {
   type RecentAttendance,
 } from "@/lib/attendance/summary";
 import { recentChecksSentence, type RecentChecks } from "@/lib/checks/trends";
+import { CATEGORY_META, UNIT_CATEGORIES } from "@/lib/course-units";
+import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import {
-  ASSIGNMENT_DRIFT_RULE,
   DRIFT_REASON_LABEL,
   driftReasons,
+  fallsShort,
   type DriftReason,
+  type RecentCompletion,
   type RecentWork,
 } from "@/lib/gradebook/summary";
+import { underBar, type Bars } from "@/lib/programs/bars";
 import { cn } from "@/lib/utils";
 
 /**
@@ -51,19 +55,16 @@ export function Trends({
   recentAttendance,
   arrivals,
   courses,
+  bars,
   note,
   id,
   level,
 }: {
   recentAttendance: RecentAttendance;
   arrivals: ArrivalAverages;
-  courses: {
-    id: string;
-    name: string;
-    completedAssignments: { possible: number };
-    recent: RecentWork;
-    checks: RecentChecks;
-  }[];
+  courses: (CourseWork & { id: string; name: string; checks: RecentChecks })[];
+  /** The program's bar for each figure, which every figure here is colored against. */
+  bars: Bars;
   /** A line under the heading, for a screen that needs to say what this is and who sees it. */
   note?: string;
   /** The section's anchor, where a page's outline links to it. */
@@ -73,7 +74,10 @@ export function Trends({
 }) {
   const work = courses
     .filter((course) => course.completedAssignments.possible > 0)
-    .map((course) => ({ course, reasons: driftReasons(course.recent) }));
+    .map((course) => ({
+      course,
+      reasons: driftReasons(course.recent, course.recentCompletion, bars),
+    }));
   const coursesWithChecks = courses.filter((course) => course.checks.checks > 0);
   const HeadingTag = level === 2 ? "h2" : "h3";
 
@@ -97,9 +101,9 @@ export function Trends({
       </HeadingTag>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <div className="flex flex-col gap-4 rounded-lg border border-border bg-muted/30 p-4">
-        <AttendanceTrend recentAttendance={recentAttendance} arrivals={arrivals} />
+        <AttendanceTrend recentAttendance={recentAttendance} arrivals={arrivals} bars={bars} />
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <SubHeading title="Work" help={<WorkRuleHelp />} flags={workFlags} />
+          <SubHeading title="Work" help={<WorkRuleHelp bars={bars} />} flags={workFlags} />
           {work.length === 0 ? (
             <p className="text-sm">No course has released work yet.</p>
           ) : (
@@ -110,7 +114,7 @@ export function Trends({
                   className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm"
                 >
                   <span className="font-medium">{course.name}</span>
-                  <WorkLine recent={course.recent} reasons={reasons} />
+                  <WorkLine course={course} reasons={reasons} bars={bars} />
                 </li>
               ))}
             </ul>
@@ -149,10 +153,12 @@ export function Trends({
 export function AttendanceTrend({
   recentAttendance,
   arrivals,
+  bars,
   title = "Attendance",
 }: {
   recentAttendance: RecentAttendance;
   arrivals: ArrivalAverages;
+  bars: Bars;
   title?: string;
 }) {
   /*
@@ -163,8 +169,8 @@ export function AttendanceTrend({
   */
   const attended = recentAttendedShare(recentAttendance);
   const onTime = recentOnTimeArrivalShare(recentAttendance);
-  const absent = attended !== null && attended < DRIFT_RULE.attendedAtLeast;
-  const late = onTime !== null && onTime < DRIFT_RULE.onTimeAtLeast;
+  const absent = attended !== null && underBar(attended, bars.attendance);
+  const late = onTime !== null && underBar(onTime, bars.arrivals);
   const attendanceFlags = [
     ...(absent ? [ATTENDANCE_DRIFT_REASON_LABEL.missing] : []),
     ...(late ? [ATTENDANCE_DRIFT_REASON_LABEL.late] : []),
@@ -176,10 +182,10 @@ export function AttendanceTrend({
         title={title}
         help={
           <>
-            Flagged when under {percentOf(DRIFT_RULE.attendedAtLeast)} of the sessions in the last
-            two weeks were attended, or under {percentOf(DRIFT_RULE.onTimeAtLeast)} were arrived at
-            on time, once the window holds at least {DRIFT_RULE.windowNeedsAtLeast} sessions.
-            Arrival averages count only sessions they checked in.
+            Flagged when under {bars.attendance} percent of the sessions in the last two weeks were
+            attended, or under {bars.arrivals} percent were arrived at on time, once the window
+            holds at least {DRIFT_RULE.windowNeedsAtLeast} sessions. Arrival averages count only
+            sessions they checked in.
           </>
         }
         flags={attendanceFlags}
@@ -194,17 +200,24 @@ export function AttendanceTrend({
 }
 
 /** The rule behind the work figures, for a help tip wherever they are drawn. */
-export function WorkRuleHelp() {
+export function WorkRuleHelp({ bars }: { bars: Bars }) {
   return (
     <>
-      A course is flagged when under {percentOf(ASSIGNMENT_DRIFT_RULE.onTimeAtLeast)} of its
-      assignments due in the last two weeks were handed in on time, or under{" "}
-      {percentOf(ASSIGNMENT_DRIFT_RULE.completeAtLeast)} of those with a grade were graded complete.
-      Work never handed in counts as incomplete; work waiting on a grade is not counted. The same
-      rule as the gradebook&apos;s own list.
+      A course is flagged when under {bars.deadlines} percent of its assignments due in the last two
+      weeks were handed in on time, or when too few of those with a grade were graded complete:
+      under {bars.completion.MODULE} percent of assignments, {bars.completion.PROJECT} percent of
+      project deliverables, or {bars.completion.ASSESSMENT} percent of assessment parts. Work never
+      handed in counts as incomplete; work waiting on a grade is not counted.
     </>
   );
 }
+
+/** What the work lines read of one course. */
+type CourseWork = {
+  completedAssignments: { possible: number };
+  recent: RecentWork;
+  recentCompletion: RecentCompletion;
+};
 
 /**
  * One course's last few weeks, for drawing beneath that course's row: the work line with any flag
@@ -216,20 +229,22 @@ export function WorkRuleHelp() {
  */
 export function CourseTrend({
   course,
+  bars,
 }: {
-  course: { completedAssignments: { possible: number }; recent: RecentWork; checks: RecentChecks };
+  course: CourseWork & { checks: RecentChecks };
+  bars: Bars;
 }) {
   const hasWork = course.completedAssignments.possible > 0;
   const checks = recentChecksSentence(course.checks);
   if (!hasWork && checks === null) return null;
 
-  const reasons = driftReasons(course.recent);
+  const reasons = driftReasons(course.recent, course.recentCompletion, bars);
 
   return (
     <div className="flex flex-col gap-0.5 text-sm">
       {hasWork && (
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <WorkLine recent={course.recent} reasons={reasons} />
+          <WorkLine course={course} reasons={reasons} bars={bars} />
           {reasons.map((reason) => (
             <span key={reason} className="text-xs font-medium text-destructive">
               {DRIFT_REASON_LABEL[reason]}
@@ -338,17 +353,29 @@ function AttendanceLine({
 }
 
 /**
- * "Submitted 9 of the 10 assignments due in the last two weeks on time · 4 of the 5 graded were
- * complete".
+ * "Submitted 9 of the 10 assignments due in the last two weeks on time · 4 of the 5 graded
+ * assignments were complete · 1 of the 2 graded project deliverables were complete".
  *
  * Missed and late both count against "on time", because the rule counts them together. The graded
- * figure counts work never handed in as graded incomplete, the same reading the Performance tab
- * gives it. Each half says so when its window is empty, rather than printing "0 of 0".
+ * figures count work never handed in as graded incomplete, the same reading the Performance tab
+ * gives it, and there is one per kind of work with something graded, each colored against its own
+ * bar. Each half says so when its window is empty, rather than printing "0 of 0".
  */
-function WorkLine({ recent, reasons }: { recent: RecentWork; reasons: DriftReason[] }) {
-  const { missed, late, due, incomplete, graded } = recent;
+function WorkLine({
+  course,
+  reasons,
+  bars,
+}: {
+  course: CourseWork;
+  reasons: DriftReason[];
+  bars: Bars;
+}) {
+  const { missed, late, due } = course.recent;
   const onTime = due - missed - late;
-  const complete = graded - incomplete;
+  const kinds = UNIT_CATEGORIES.flatMap((category) => {
+    const counts = course.recentCompletion[category];
+    return counts && counts.graded > 0 ? [{ category, counts }] : [];
+  });
 
   return (
     <span className="text-muted-foreground">
@@ -364,23 +391,29 @@ function WorkLine({ recent, reasons }: { recent: RecentWork; reasons: DriftReaso
           on time
         </>
       )}
-      {" · "}
-      {graded === 0 ? (
-        "nothing graded yet"
-      ) : (
-        <>
-          <Figure flagged={reasons.includes("falling-short")}>
-            {complete} of the {graded} graded
-          </Figure>{" "}
-          {complete === 1 ? "was" : "were"} complete
-        </>
-      )}
+      {kinds.length === 0
+        ? " · nothing graded yet"
+        : kinds.map(({ category, counts }) => {
+            const complete = counts.graded - counts.incomplete;
+            return (
+              <span key={category}>
+                {" · "}
+                <Figure flagged={fallsShort(counts, bars.completion[category])}>
+                  {complete} of the {counts.graded} graded {gradedNoun(category, counts.graded)}
+                </Figure>{" "}
+                {complete === 1 ? "was" : "were"} complete
+              </span>
+            );
+          })}
     </span>
   );
 }
 
-function percentOf(share: number): string {
-  return `${Math.round(share * 100)} percent`;
+/** What one graded item of a kind is called: "assignments", "project deliverables", "assessment parts". */
+function gradedNoun(category: CourseUnitCategory, count: number): string {
+  const meta = CATEGORY_META[category];
+  const part = count === 1 ? meta.partNoun : meta.partPluralNoun;
+  return category === "MODULE" ? part : `${meta.noun} ${part}`;
 }
 
 function capitalise(sentence: string): string {

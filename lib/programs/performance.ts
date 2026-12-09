@@ -1,18 +1,14 @@
 import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
-import {
-  ASSIGNMENT_DRIFT_RULE,
-  isMissing,
-  type RecentAssignment,
-  type RecentCell,
-} from "@/lib/gradebook/summary";
+import { isMissing, type RecentAssignment, type RecentCell } from "@/lib/gradebook/summary";
 import { CATEGORY_META } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { handedIn } from "@/lib/status";
 import { lateness } from "@/lib/submissions/hand-in";
 
+import { underBar, type Bars } from "./bars";
+
 /**
- * Where each fellow on a roster stands over the dates chosen: needs support, meeting the bar, or
- * exceeding expectations.
+ * Where each fellow on a roster stands over the dates chosen: meeting the bar or not.
  *
  * **Every figure is counted over one span of dates**, the last two weeks unless the instructor
  * chose others: the mornings attended and arrived at on time, the deadlines hit, the work handed
@@ -24,19 +20,17 @@ import { lateness } from "@/lib/submissions/hand-in";
  * what a cell compares itself against, so a narrower span can show where a fellow is doing better
  * or worse than usual without a second set of columns; see `comparison`.
  *
- * **Every coloured cell on the row has three bands, and the group is the worst of them.** A red
- * cell is a figure past the bar the school asks of everybody; a yellow one is a figure short of
- * what the best fellows do; a green one is neither. Any red puts a fellow in needs support, any
- * yellow with no red is meeting the bar, and all green is exceeding. Red is the drift rule's own
- * bar wherever one exists, so over the default two weeks the Performance tab and the fellow's
- * Trends section read the same line. They count one case differently: work the fellow has not
- * handed in and still has time for under an extension is not yet due here, as in every term
- * figure, where Trends counts it as a deadline hit.
+ * **Every coloured cell on the row is red or green, and any red decides the group.** A red cell is
+ * a figure under the program's bar for it, and a green one is at or over it; see `Bars`. Any red
+ * puts a fellow in not meeting the bar, and all green in meeting it. The fellow's Trends section
+ * reads the same bars, so over the default two weeks the two screens read the same line. They count
+ * one case differently: work the fellow has not handed in and still has time for under an
+ * extension is not yet due here, as in every term figure, where Trends counts it as a deadline hit.
  *
  * **Not enough to read is not a bucket of the three**, deliberately. A fellow none of whose cells
  * has enough behind it to be coloured has not given the rule anything to read. Reading that
- * silence as passing would put them in exceeding, and reading it as failing would put them in
- * needs support; both are wrong about somebody. A fellow with some cells coloured is placed by
+ * silence as passing would put them in meeting the bar, and reading it as failing would put them
+ * in not meeting it; both are wrong about somebody. A fellow with some cells coloured is placed by
  * those: a fortnight with no deadlines in it says nothing about anybody's attendance.
  *
  * **Read against the courses and the measures being looked at.** The Performance tab can narrow
@@ -46,24 +40,8 @@ import { lateness } from "@/lib/submissions/hand-in";
  * **Browser-safe and pure.** The server sends one reading per course, over the dates and over the
  * term, and the browser combines whichever courses are shown, so changing the selection asks the
  * server nothing.
- *
- * The thresholds are a first guess to be argued with once there is a term of data behind them, and
- * are deliberately not configurable, for the reason `DRIFT_RULE` and `ASSIGNMENT_DRIFT_RULE` are
- * not: a setting would freeze the first guess as though it had been reasoned.
  */
 export const PERFORMANCE_RULE = {
-  /**
-   * Every coloured column's bars: red under `meeting`, yellow under `exceeding`, green from there.
-   * Each share counts what went right — mornings attended, mornings arrived at on time, deadlines
-   * hit, work handed in, graded work complete — so a higher figure is always better. Where a drift
-   * rule reads the same figure its red bar is named rather than copied, so a change there reaches
-   * here.
-   */
-  attendance: { meeting: DRIFT_RULE.attendedAtLeast, exceeding: 0.9 },
-  arrivals: { meeting: DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
-  deadlines: { meeting: ASSIGNMENT_DRIFT_RULE.onTimeAtLeast, exceeding: 0.9 },
-  submitted: { meeting: 0.75, exceeding: 0.9 },
-  completion: { meeting: ASSIGNMENT_DRIFT_RULE.completeAtLeast, exceeding: 0.9 },
   /**
    * How far a share over the chosen dates has to sit from the whole term's before a cell marks it
    * as above or below, as a difference of shares. Closer than this is about the same, and gets no
@@ -72,18 +50,13 @@ export const PERFORMANCE_RULE = {
   movedAtLeast: 0.1,
 } as const;
 
-/** The colour of one cell: green is nothing to say, yellow is short of exceeding, red is a reason to need support. */
-export type Band = "green" | "yellow" | "red";
+/** The colour of one cell: green meets the bar, red is under it. */
+export type Band = "green" | "red";
 
-/** The band a share falls in, or null for a share with too little behind it to be read. */
-export function shareBand(
-  share: number | null,
-  rule: { meeting: number; exceeding: number },
-): Band | null {
+/** The band a share falls in against a bar in whole percent, or null for a share with too little behind it to be read. */
+export function shareBand(share: number | null, bar: number): Band | null {
   if (share === null) return null;
-  if (share < rule.meeting) return "red";
-  if (share < rule.exceeding) return "yellow";
-  return "green";
+  return underBar(share, bar) ? "red" : "green";
 }
 
 /**
@@ -129,20 +102,18 @@ export function comparison(dates: number | null, term: number | null): "above" |
   return null;
 }
 
-export type PerformanceBucket = "needs-support" | "meeting" | "exceeding" | "not-enough";
+export type PerformanceBucket = "not-meeting" | "meeting" | "not-enough";
 
-/** The three bucket names first, in the order the screen reads them, and the fourth last. */
+/** In the order the screen reads them. */
 export const PERFORMANCE_BUCKETS: readonly PerformanceBucket[] = [
-  "needs-support",
+  "not-meeting",
   "meeting",
-  "exceeding",
   "not-enough",
 ];
 
 export const PERFORMANCE_BUCKET_LABEL: Record<PerformanceBucket, string> = {
-  "needs-support": "Needs support",
+  "not-meeting": "Not meeting the bar",
   meeting: "Meeting the bar",
-  exceeding: "Exceeding expectations",
   "not-enough": "Not enough to read",
 };
 
@@ -220,20 +191,25 @@ function addWork(total: WorkFigures, figures: WorkFigures): void {
 }
 
 /** The bands of one set of work figures, for the chosen measures: the work columns of one band of the grid. */
-function workBands(figures: WorkFigures, measures: ReadonlySet<Measure>): (Band | null)[] {
+function workBands(
+  figures: WorkFigures,
+  measures: ReadonlySet<Measure>,
+  bars: Bars,
+): (Band | null)[] {
   const bands: (Band | null)[] = [];
   const { onTime, completion } = figures;
   if (measures.has("deadlines")) {
-    bands.push(shareBand(shareOf(onTime.onTime, onTime.due), PERFORMANCE_RULE.deadlines));
+    bands.push(shareBand(shareOf(onTime.onTime, onTime.due), bars.deadlines));
   }
   if (measures.has("submissions")) {
-    bands.push(shareBand(shareOf(onTime.submitted, onTime.due), PERFORMANCE_RULE.submitted));
+    bands.push(shareBand(shareOf(onTime.submitted, onTime.due), bars.submitted));
   }
   if (measures.has("completion")) {
-    for (const figures of Object.values(completion)) {
-      bands.push(
-        shareBand(shareOf(figures.complete, figures.possible), PERFORMANCE_RULE.completion),
-      );
+    for (const [category, figures] of Object.entries(completion) as [
+      CourseUnitCategory,
+      Completion,
+    ][]) {
+      bands.push(shareBand(shareOf(figures.complete, figures.possible), bars.completion[category]));
     }
   }
   return bands;
@@ -241,17 +217,15 @@ function workBands(figures: WorkFigures, measures: ReadonlySet<Measure>): (Band 
 
 /**
  * Which bucket a fellow belongs in, from the bands of every coloured cell of the chosen measures:
- * any red is needs support, any yellow without a red is meeting, and all green is exceeding. A
- * work share with nothing due behind it, or an attendance share under its minimum of sessions, has
- * no band, and a row with no band at all is not enough to read rather than exceeding, since
- * silence is not a pass.
+ * any red is not meeting the bar, and all green is meeting it. A work share with nothing due behind
+ * it, or an attendance share under its minimum of sessions, has no band, and a row with no band at
+ * all is not enough to read rather than meeting the bar, since silence is not a pass.
  */
 export function performanceBucket(bands: readonly (Band | null)[]): PerformanceBucket {
   const read = bands.filter((band): band is Band => band !== null);
   if (read.length === 0) return "not-enough";
-  if (read.includes("red")) return "needs-support";
-  if (read.includes("yellow")) return "meeting";
-  return "exceeding";
+  if (read.includes("red")) return "not-meeting";
+  return "meeting";
 }
 
 /**
@@ -274,6 +248,7 @@ export function standingAcross(
   attendance: { dates: RecentAttendance },
   courses: readonly { id: string }[],
   readings: Readonly<Record<string, CourseStanding>>,
+  bars: Bars,
   measures: ReadonlySet<Measure> = EVERY_MEASURE,
 ): Standing {
   const dates = emptyWork();
@@ -282,8 +257,8 @@ export function standingAcross(
 
   if (measures.has("attendance")) {
     bands.push(
-      shareBand(attendedShare(attendance.dates), PERFORMANCE_RULE.attendance),
-      shareBand(arrivedOnTimeShare(attendance.dates), PERFORMANCE_RULE.arrivals),
+      shareBand(attendedShare(attendance.dates), bars.attendance),
+      shareBand(arrivedOnTimeShare(attendance.dates), bars.arrivals),
     );
   }
 
@@ -292,79 +267,120 @@ export function standingAcross(
     if (!reading) continue;
     addWork(dates, reading.dates);
     addWork(term, reading.term);
-    bands.push(...workBands(reading.dates, measures));
+    bands.push(...workBands(reading.dates, measures, bars));
   }
-  bands.push(...workBands(dates, measures));
+  bands.push(...workBands(dates, measures, bars));
 
   const read = bands.filter((band): band is Band => band !== null);
   return { bucket: performanceBucket(read), dates, term, bands: read };
 }
 
 /** How many fellows are at or above the bar in one column, of how many have a figure there. */
-export type MeetingShare = {
+export type MeetingCount = { meeting: number; counted: number };
+
+/** One row of the summary: the count over the shown courses summed, and over each course alone. */
+export type MeetingShare = MeetingCount & {
   key: string;
   measure: Measure;
   title: string;
-  meeting: number;
-  counted: number;
+  /** By course id, for the courses given. Empty on the attendance rows; see `meetingShares`. */
+  courses: Record<string, MeetingCount>;
 };
 
 /**
- * For each coloured column of the attendance and All courses bands, how many fellows are not red
+ * For each coloured column of the attendance and All courses bands, how many fellows meet the bar
  * in it.
  *
  * **The summary at the top of the Performance tab.** Each row counts only the fellows with a
  * figure in that column: a fellow with too few sessions is in no attendance row, and one with
  * nothing due is in no work row, since a fellow the rule has not read is neither meeting the bar
- * nor short of it. The bands are the cells' own, so a row's count is the number of cells in its
- * column that are yellow or green.
+ * nor short of it. The bands are the cells' own, so a row's count is the number of green cells in
+ * its column.
+ *
+ * **Each work row is also counted once per course given**, from that course's own figures, so the
+ * summary can set one course beside another. A fellow with nothing due in a course is not counted
+ * in that course, so the courses' counts need not add up to the summed one. Attendance belongs to
+ * the program rather than to any course, so the attendance rows carry no course counts.
  *
  * One Completed row per kind of work, in the gradebook's order, for the kinds given. Only the
  * chosen measures' columns are listed, since a column the rule is not reading has no bar to be at.
  */
 export function meetingShares(
-  rows: readonly { attendance: { dates: RecentAttendance }; standing: Standing }[],
+  rows: readonly {
+    attendance: { dates: RecentAttendance };
+    standing: Standing;
+    courses: Readonly<Record<string, CourseStanding>>;
+  }[],
   categories: readonly CourseUnitCategory[],
+  bars: Bars,
   measures: ReadonlySet<Measure> = EVERY_MEASURE,
+  courses: readonly { id: string }[] = [],
 ): MeetingShare[] {
-  const tally = (
-    key: string,
-    measure: Measure,
-    title: string,
-    bandOf: (row: (typeof rows)[number]) => Band | null,
-  ): MeetingShare => {
+  const count = (bands: readonly (Band | null)[]): MeetingCount => {
     let meeting = 0;
     let counted = 0;
-    for (const row of rows) {
-      const band = bandOf(row);
+    for (const band of bands) {
       if (band === null) continue;
       counted += 1;
       if (band !== "red") meeting += 1;
     }
-    return { key, measure, title, meeting, counted };
+    return { meeting, counted };
   };
 
+  const attendanceRow = (
+    key: string,
+    title: string,
+    bandOf: (attendance: RecentAttendance) => Band | null,
+  ): MeetingShare => ({
+    key,
+    measure: "attendance",
+    title,
+    ...count(rows.map((row) => bandOf(row.attendance.dates))),
+    courses: {},
+  });
+
+  // A fellow with no reading in a course has no figure there, which `bandOf` is handed as undefined.
+  const workRow = (
+    key: string,
+    measure: Measure,
+    title: string,
+    bandOf: (figures: WorkFigures | undefined) => Band | null,
+  ): MeetingShare => ({
+    key,
+    measure,
+    title,
+    ...count(rows.map((row) => bandOf(row.standing.dates))),
+    courses: Object.fromEntries(
+      courses.map((course) => [
+        course.id,
+        count(rows.map((row) => bandOf(row.courses[course.id]?.dates))),
+      ]),
+    ),
+  });
+
   const shares: MeetingShare[] = [
-    tally("attendance", "attendance", "Attendance", (row) =>
-      shareBand(attendedShare(row.attendance.dates), PERFORMANCE_RULE.attendance),
+    attendanceRow("attendance", "Attendance", (attendance) =>
+      shareBand(attendedShare(attendance), bars.attendance),
     ),
-    tally("arrivals", "attendance", "On-time Arrivals", (row) =>
-      shareBand(arrivedOnTimeShare(row.attendance.dates), PERFORMANCE_RULE.arrivals),
+    attendanceRow("arrivals", "On-time Arrivals", (attendance) =>
+      shareBand(arrivedOnTimeShare(attendance), bars.arrivals),
     ),
-    tally("deadlines", "deadlines", "Deadlines Hit", (row) => {
-      const { onTime, due } = row.standing.dates.onTime;
-      return shareBand(shareOf(onTime, due), PERFORMANCE_RULE.deadlines);
-    }),
-    tally("submitted", "submissions", "Assignments Submitted", (row) => {
-      const { submitted, due } = row.standing.dates.onTime;
-      return shareBand(shareOf(submitted, due), PERFORMANCE_RULE.submitted);
-    }),
+    workRow("deadlines", "deadlines", "Deadlines Hit", (figures) =>
+      figures
+        ? shareBand(shareOf(figures.onTime.onTime, figures.onTime.due), bars.deadlines)
+        : null,
+    ),
+    workRow("submitted", "submissions", "Assignments Submitted", (figures) =>
+      figures
+        ? shareBand(shareOf(figures.onTime.submitted, figures.onTime.due), bars.submitted)
+        : null,
+    ),
     ...categories.map((category) =>
-      tally(`completion:${category}`, "completion", completedTitle(category), (row) => {
-        const figures = row.standing.dates.completion[category];
+      workRow(`completion:${category}`, "completion", completedTitle(category), (figures) => {
+        const completion = figures?.completion[category];
         return shareBand(
-          figures ? shareOf(figures.complete, figures.possible) : null,
-          PERFORMANCE_RULE.completion,
+          completion ? shareOf(completion.complete, completion.possible) : null,
+          bars.completion[category],
         );
       }),
     ),

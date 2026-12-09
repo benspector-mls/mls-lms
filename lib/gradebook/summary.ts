@@ -19,7 +19,8 @@ import { inRecentWindow, type RecentWindow } from "@/lib/recent-window";
 import { schoolDayOf } from "@/lib/school-time";
 import { handedIn } from "@/lib/status";
 import { lateness } from "@/lib/submissions/hand-in";
-import type { SubmissionStatus } from "@/lib/generated/prisma/enums";
+import type { CourseUnitCategory, SubmissionStatus } from "@/lib/generated/prisma/enums";
+import { underBar, type Bars } from "@/lib/programs/bars";
 
 /** The parts of a cell these read. Structural, so a test can build a cohort in a few lines. */
 export type SummaryCell = {
@@ -297,43 +298,6 @@ export function completionLabel(completion: Completion | undefined, possible: nu
 // Drifting: the recent window, rather than the term
 // ===========================================================================
 
-/**
- * The rule behind a work flag on the Performance tab and the fellow's Last few weeks card, printed
- * beside both.
- *
- * **Recent rather than cumulative, which is the whole point**, and the same point the attendance
- * drift rule in `lib/attendance/summary.ts` makes: a fellow who finished every module in September
- * and has handed nothing in for a fortnight is the one to talk to today, and a term-long missing
- * count hides them behind the good weeks. Two clauses because not handing work in and handing in
- * work that falls short are different problems with different conversations.
- *
- * **Both clauses read the deadlines that fell in the window**, `RecentWindow`: two weeks ending
- * today unless the Performance tab was asked for another range. The window holds however many
- * deadlines fell in it, so each clause is a share rather than a count, read against the bar every
- * percentage on the Performance tab uses.
- *
- * **Missed and late are one count.** Handing in a missing assignment turns it into a late one, so a
- * combined figure holds steady across that trade, where two separate thresholds would let a fellow
- * drop off the list by handing in a week late. That is unlike the attendance rule, where turning up
- * late is still turning up.
- *
- * **The second clause leaves out work waiting on a grade.** Much of a fortnight's work is still
- * ungraded, and ungraded work must count neither way, so the clause reads the window's deadlines
- * that have a verdict or were never handed in, and counts the latter as incomplete.
- *
- * No minimum before a fellow is judged: one deadline missed of one due is a flag, and a fellow who
- * joined late is missing the earlier work by policy, which the rule inherits rather than excuses.
- *
- * Deliberately not configurable, for the reason the attendance thresholds are not: they are a first
- * guess to be argued with after a term of use, and a setting would freeze it as though reasoned.
- */
-export const ASSIGNMENT_DRIFT_RULE = {
-  /** Flagged for deadlines below this share of the window's due work handed in on time. */
-  onTimeAtLeast: 0.75,
-  /** Flagged as falling short below this share of the window's graded work graded complete. */
-  completeAtLeast: 0.75,
-} as const;
-
 /** The parts of an assignment the recent window reads. Released work only; see `recentWorkByStudent`. */
 export type RecentAssignment = MissingAssignment;
 
@@ -425,25 +389,68 @@ export function recentOnTimeShare(recent: RecentWork): number | null {
 }
 
 /** Of the window's graded work, the share graded complete. Null when nothing is graded. */
-export function recentCompleteShare(recent: RecentWork): number | null {
+export function recentCompleteShare(recent: GradedCount): number | null {
   if (recent.graded === 0) return null;
   return (recent.graded - recent.incomplete) / recent.graded;
+}
+
+/** Of one set of the window's deadlines, how many have a verdict or were never handed in, and how many of those fell short. */
+export type GradedCount = { graded: number; incomplete: number };
+
+/** The window's graded work split by kind, for each kind of work a course has released. */
+export type RecentCompletion = Partial<Record<CourseUnitCategory, GradedCount>>;
+
+/** Whether one kind of the window's graded work is under its bar. False when nothing is graded. */
+export function fallsShort(counts: GradedCount | undefined, bar: number): boolean {
+  const complete = counts ? recentCompleteShare(counts) : null;
+  return complete !== null && underBar(complete, bar);
 }
 
 export type DriftReason = "deadlines" | "falling-short";
 
 /**
- * Which clauses of the rule this fellow trips, worse first, or none.
+ * Which clauses of the work rule this fellow trips, worse first, or none: the rule behind a work
+ * flag on the fellow's Last few weeks card.
+ *
+ * **Recent rather than cumulative, which is the whole point**, and the same point the attendance
+ * drift rule in `lib/attendance/summary.ts` makes: a fellow who finished every module in September
+ * and has handed nothing in for a fortnight is the one to talk to today, and a term-long missing
+ * count hides them behind the good weeks. Two clauses because not handing work in and handing in
+ * work that falls short are different problems with different conversations.
+ *
+ * **Both clauses read the deadlines that fell in the window**, `RecentWindow`: two weeks ending
+ * today unless the Performance tab was asked for another range. The window holds however many
+ * deadlines fell in it, so each clause is a share rather than a count, read against the bar every
+ * percentage on the Performance tab uses, the program's bars.
+ *
+ * **Missed and late are one count.** Handing in a missing assignment turns it into a late one, so a
+ * combined figure holds steady across that trade, where two separate thresholds would let a fellow
+ * drop off the list by handing in a week late. That is unlike the attendance rule, where turning up
+ * late is still turning up.
+ *
+ * **The second clause leaves out work waiting on a grade.** Much of a fortnight's work is still
+ * ungraded, and ungraded work must count neither way, so the clause reads the window's deadlines
+ * that have a verdict or were never handed in, and counts the latter as incomplete.
+ *
+ * No minimum before a fellow is judged: one deadline missed of one due is a flag, and a fellow who
+ * joined late is missing the earlier work by policy, which the rule inherits rather than excuses.
+ *
+ * **Completion is read once per kind of work**, each against its own bar, because a program asks
+ * more of a project or an assessment than of an ordinary assignment.
  *
  * Deadlines rank above falling short: work that was not handed in is a conversation about whether
  * the fellow is still in the course, where work that fell short is a conversation about the work.
  */
-export function driftReasons(recent: RecentWork): DriftReason[] {
+export function driftReasons(
+  recent: RecentWork,
+  completion: RecentCompletion,
+  bars: Pick<Bars, "deadlines" | "completion">,
+): DriftReason[] {
   const reasons: DriftReason[] = [];
   const onTime = recentOnTimeShare(recent);
-  const complete = recentCompleteShare(recent);
-  if (onTime !== null && onTime < ASSIGNMENT_DRIFT_RULE.onTimeAtLeast) reasons.push("deadlines");
-  if (complete !== null && complete < ASSIGNMENT_DRIFT_RULE.completeAtLeast) {
+  if (onTime !== null && underBar(onTime, bars.deadlines)) reasons.push("deadlines");
+  const kinds = Object.entries(completion) as [CourseUnitCategory, GradedCount][];
+  if (kinds.some(([category, counts]) => fallsShort(counts, bars.completion[category]))) {
     reasons.push("falling-short");
   }
   return reasons;

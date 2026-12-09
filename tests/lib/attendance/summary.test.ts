@@ -16,6 +16,7 @@ import {
   type SummarySession,
   type TermSort,
 } from "@/lib/attendance/summary";
+import { DEFAULT_BARS } from "@/lib/programs/bars";
 import type { RecentWindow } from "@/lib/recent-window";
 
 /** A window wide enough to hold every session a test makes. */
@@ -232,7 +233,9 @@ describe("a day that has not happened yet", () => {
       { enrollmentId: "e1", sessionId: "d5", status: "PRESENT" },
     ]);
 
-    expect(attendanceDriftReason(recentAttendance(summaries[0], all, ANY_TIME))).toBe("missing");
+    expect(attendanceDriftReason(recentAttendance(summaries[0], all, ANY_TIME), DEFAULT_BARS)).toBe(
+      "missing",
+    );
   });
 });
 
@@ -450,14 +453,26 @@ describe("recentAttendance", () => {
       excused: 0,
     });
     // Under 75 percent attended is missing; under 75 percent on time is late; missing outranks.
-    expect(attendanceDriftReason(recent(3, 0))).toBe("missing");
-    expect(attendanceDriftReason(recent(2, 3))).toBe("late");
-    expect(attendanceDriftReason(recent(3, 3))).toBe("missing");
-    expect(attendanceDriftReason(recent(2, 2))).toBeNull();
+    expect(attendanceDriftReason(recent(3, 0), DEFAULT_BARS)).toBe("missing");
+    expect(attendanceDriftReason(recent(2, 3), DEFAULT_BARS)).toBe("late");
+    expect(attendanceDriftReason(recent(3, 3), DEFAULT_BARS)).toBe("missing");
+    expect(attendanceDriftReason(recent(2, 2), DEFAULT_BARS)).toBeNull();
     // An empty window trips nothing, and neither does one under the minimum.
-    expect(attendanceDriftReason({ ...recent(0, 0), missedOf: 0, lateOf: 0 })).toBeNull();
-    expect(attendanceDriftReason({ ...recent(3, 3), missedOf: 3, lateOf: 3 })).toBeNull();
-    expect(attendanceDriftReason({ ...recent(4, 4), missedOf: 4, lateOf: 4 })).toBe("missing");
+    expect(
+      attendanceDriftReason({ ...recent(0, 0), missedOf: 0, lateOf: 0 }, DEFAULT_BARS),
+    ).toBeNull();
+    expect(
+      attendanceDriftReason({ ...recent(3, 3), missedOf: 3, lateOf: 3 }, DEFAULT_BARS),
+    ).toBeNull();
+    expect(attendanceDriftReason({ ...recent(4, 4), missedOf: 4, lateOf: 4 }, DEFAULT_BARS)).toBe(
+      "missing",
+    );
+  });
+
+  it("reads the program's bars", () => {
+    const recent = { missed: 2, missedOf: 10, late: 0, lateOf: 10, excused: 0 };
+    expect(attendanceDriftReason(recent, DEFAULT_BARS)).toBeNull();
+    expect(attendanceDriftReason(recent, { ...DEFAULT_BARS, attendance: 85 })).toBe("missing");
   });
 });
 

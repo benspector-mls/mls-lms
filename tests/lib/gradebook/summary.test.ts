@@ -12,9 +12,11 @@ import {
   type MissingAssignment,
   type MissingCell,
   type RecentCell,
+  type RecentCompletion,
   type RecentWork,
   type SummaryCell,
 } from "@/lib/gradebook/summary";
+import { DEFAULT_BARS } from "@/lib/programs/bars";
 import type { RecentWindow } from "@/lib/recent-window";
 
 /**
@@ -532,31 +534,53 @@ describe("driftReasons", () => {
   function recent(over: Partial<RecentWork>): RecentWork {
     return { studentId: "s1", missed: 0, late: 0, due: 10, incomplete: 0, graded: 5, ...over };
   }
-
-  it("names deadlines once under three quarters were hit, missed and late together", () => {
-    expect(driftReasons(recent({ missed: 2, late: 1 }))).toEqual(["deadlines"]);
-    expect(driftReasons(recent({ missed: 1, late: 1 }))).toEqual([]);
+  /** Assignments graded in the window: `incomplete` of `graded` fell short. */
+  const assignments = (incomplete: number, graded = 5): RecentCompletion => ({
+    MODULE: { graded, incomplete },
   });
 
-  it("names falling short once under three quarters of the graded work was complete", () => {
-    expect(driftReasons(recent({ incomplete: 2 }))).toEqual(["falling-short"]);
-    expect(driftReasons(recent({ incomplete: 1 }))).toEqual([]);
+  it("names deadlines once under three quarters were hit, missed and late together", () => {
+    expect(driftReasons(recent({ missed: 2, late: 1 }), assignments(0), DEFAULT_BARS)).toEqual([
+      "deadlines",
+    ]);
+    expect(driftReasons(recent({ missed: 1, late: 1 }), assignments(0), DEFAULT_BARS)).toEqual([]);
+  });
+
+  it("names falling short once under three quarters of the graded assignments were complete", () => {
+    expect(driftReasons(recent({}), assignments(2), DEFAULT_BARS)).toEqual(["falling-short"]);
+    expect(driftReasons(recent({}), assignments(1), DEFAULT_BARS)).toEqual([]);
   });
 
   it("puts deadlines first when both apply", () => {
-    expect(driftReasons(recent({ missed: 4, incomplete: 2 }))).toEqual([
+    expect(driftReasons(recent({ missed: 4 }), assignments(2), DEFAULT_BARS)).toEqual([
       "deadlines",
       "falling-short",
     ]);
   });
 
   it("trips nothing over an empty window, and reads a window of one", () => {
-    expect(driftReasons(recent({ due: 0, graded: 0 }))).toEqual([]);
-    expect(driftReasons(recent({ missed: 1, due: 1, incomplete: 1, graded: 1 }))).toEqual([
+    expect(driftReasons(recent({ due: 0 }), {}, DEFAULT_BARS)).toEqual([]);
+    expect(driftReasons(recent({ missed: 1, due: 1 }), assignments(1, 1), DEFAULT_BARS)).toEqual([
       "deadlines",
       "falling-short",
     ]);
-    expect(driftReasons(recent({ due: 1, graded: 1 }))).toEqual([]);
+    expect(driftReasons(recent({ due: 1 }), assignments(0, 1), DEFAULT_BARS)).toEqual([]);
+  });
+
+  // Projects default to a bar of 100 percent, so one incomplete deliverable of two falls short.
+  it("reads each kind of work against its own bar", () => {
+    const halfProject: RecentCompletion = {
+      MODULE: { graded: 5, incomplete: 1 },
+      PROJECT: { graded: 2, incomplete: 1 },
+    };
+    expect(driftReasons(recent({}), halfProject, DEFAULT_BARS)).toEqual(["falling-short"]);
+    expect(driftReasons(recent({}), assignments(1), DEFAULT_BARS)).toEqual([]);
+  });
+
+  it("reads the program's bars", () => {
+    const strict = { ...DEFAULT_BARS, deadlines: 85 };
+    expect(driftReasons(recent({ missed: 2 }), assignments(0), DEFAULT_BARS)).toEqual([]);
+    expect(driftReasons(recent({ missed: 2 }), assignments(0), strict)).toEqual(["deadlines"]);
   });
 });
 

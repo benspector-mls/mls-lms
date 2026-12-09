@@ -17,6 +17,7 @@ import {
   type Measure,
   type WorkFigures,
 } from "@/lib/programs/performance";
+import { DEFAULT_BARS, type Bars } from "@/lib/programs/bars";
 import type { RecentAssignment, RecentCell } from "@/lib/gradebook/summary";
 import type { RecentAttendance } from "@/lib/attendance/summary";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
@@ -26,7 +27,7 @@ import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
  *
  * What these protect is the promise the tab makes to the instructor reading it: that every figure
  * is counted over the dates chosen, that the group is the worst band on the row, so a fellow in
- * exceeding has nothing red or yellow anywhere, and that the whole term is compared against and
+ * meeting the bar has nothing red anywhere, and that the whole term is compared against and
  * never read by the rule.
  */
 
@@ -100,17 +101,16 @@ describe("comparison", () => {
 });
 
 describe("performanceBucket", () => {
-  it("is the worst band read", () => {
-    expect(performanceBucket(["green", "green"])).toBe("exceeding");
-    expect(performanceBucket(["green", "yellow"])).toBe("meeting");
-    expect(performanceBucket(["yellow", "red", "green"])).toBe("needs-support");
+  it("is not meeting the bar on any red, and meeting it when every band is green", () => {
+    expect(performanceBucket(["green", "green"])).toBe("meeting");
+    expect(performanceBucket(["green", "red", "green"])).toBe("not-meeting");
   });
 
   it("ignores a share too small to read", () => {
-    expect(performanceBucket([null, "green"])).toBe("exceeding");
+    expect(performanceBucket([null, "green"])).toBe("meeting");
   });
 
-  it("is not enough to read when nothing has a band, rather than exceeding", () => {
+  it("is not enough to read when nothing has a band, rather than meeting the bar", () => {
     expect(performanceBucket([])).toBe("not-enough");
     expect(performanceBucket([null, null])).toBe("not-enough");
   });
@@ -138,7 +138,7 @@ describe("standingAcross", () => {
   const attendance = { dates: here };
 
   it("sums every course given, over the dates and over the term separately", () => {
-    const standing = standingAcross(attendance, [prework, fundamentals], readings);
+    const standing = standingAcross(attendance, [prework, fundamentals], readings, DEFAULT_BARS);
     expect(standing.dates).toEqual(
       work(12, 14, 20, {
         MODULE: { complete: 12, possible: 20 },
@@ -153,19 +153,21 @@ describe("standingAcross", () => {
     and leaving it out reads them against the rest.
   */
   it("a fellow held back only by one course moves when it is left out", () => {
-    expect(standingAcross(attendance, [prework, fundamentals], readings).bucket).toBe(
-      "needs-support",
+    expect(standingAcross(attendance, [prework, fundamentals], readings, DEFAULT_BARS).bucket).toBe(
+      "not-meeting",
     );
-    expect(standingAcross(attendance, [fundamentals], readings).bucket).toBe("exceeding");
+    expect(standingAcross(attendance, [fundamentals], readings, DEFAULT_BARS).bucket).toBe(
+      "meeting",
+    );
   });
 
   it("a red attendance share needs support, however good the work is", () => {
     const late = { dates: { ...here, late: 3 } };
-    expect(standingAcross(late, [fundamentals], readings).bucket).toBe("needs-support");
+    expect(standingAcross(late, [fundamentals], readings, DEFAULT_BARS).bucket).toBe("not-meeting");
   });
 
   it("counts every coloured cell it read, course and sum alike, for the worst-first order", () => {
-    const standing = standingAcross(attendance, [prework, fundamentals], readings);
+    const standing = standingAcross(attendance, [prework, fundamentals], readings, DEFAULT_BARS);
     // Prework's three cells are red; the sums of deadlines and submissions and modules are red too.
     expect(standing.bands.filter((band) => band === "red")).toHaveLength(6);
   });
@@ -175,19 +177,49 @@ describe("standingAcross", () => {
     const badTerm: Record<string, CourseStanding> = {
       fundamentals: { ...readings.fundamentals!, term: work(0, 0, 20) },
     };
-    expect(standingAcross(attendance, [fundamentals], badTerm).bucket).toBe("exceeding");
+    expect(standingAcross(attendance, [fundamentals], badTerm, DEFAULT_BARS).bucket).toBe(
+      "meeting",
+    );
   });
 
   /*
     Two deadlines slipped in each of two courses is one small slip twice. The summed share lies
     between the two courses' shares, so it reads as a small slip as well, and the fellow is meeting.
   */
-  it("a small slip in each of two courses is meeting, not needs support", () => {
+  it("a small slip in each of two courses is meeting, not under the bar", () => {
     const slipped: Record<string, CourseStanding> = {
       prework: { dates: work(8, 10, 10), term: work(8, 10, 10) },
       fundamentals: { dates: work(8, 10, 10), term: work(8, 10, 10) },
     };
-    expect(standingAcross(attendance, [prework, fundamentals], slipped).bucket).toBe("meeting");
+    expect(standingAcross(attendance, [prework, fundamentals], slipped, DEFAULT_BARS).bucket).toBe(
+      "meeting",
+    );
+  });
+
+  // The program's own bars decide, so a slip that meets one program's bar can miss another's.
+  it("reads the program's bars", () => {
+    const slipped: Record<string, CourseStanding> = {
+      fundamentals: { dates: work(8, 10, 10), term: work(8, 10, 10) },
+    };
+    const strict: Bars = { ...DEFAULT_BARS, deadlines: 85 };
+    expect(standingAcross(attendance, [fundamentals], slipped, strict).bucket).toBe("not-meeting");
+  });
+
+  // Projects and assessments default to a bar of 100 percent, so one incomplete deliverable is red.
+  it("reads each kind of work against its own bar", () => {
+    const halfProject: Record<string, CourseStanding> = {
+      fundamentals: {
+        dates: work(10, 10, 10, {
+          MODULE: { complete: 8, possible: 10 },
+          PROJECT: { complete: 1, possible: 2 },
+        }),
+        term: work(10, 10, 10),
+      },
+    };
+    const standing = standingAcross(attendance, [fundamentals], halfProject, DEFAULT_BARS);
+    expect(standing.bucket).toBe("not-meeting");
+    // The course's project share and the summed one; the module share is green at 80 percent.
+    expect(standing.bands.filter((band) => band === "red")).toHaveLength(2);
   });
 
   /*
@@ -199,15 +231,17 @@ describe("standingAcross", () => {
       const dates = work(10, 10, 10, { ASSESSMENT: { complete, possible: 1 } });
       return { fundamentals: { dates, term: dates } };
     };
-    expect(standingAcross(attendance, [fundamentals], one(1)).bucket).toBe("exceeding");
-    expect(standingAcross(attendance, [fundamentals], one(0)).bucket).toBe("needs-support");
+    expect(standingAcross(attendance, [fundamentals], one(1), DEFAULT_BARS).bucket).toBe("meeting");
+    expect(standingAcross(attendance, [fundamentals], one(0), DEFAULT_BARS).bucket).toBe(
+      "not-meeting",
+    );
   });
 
   const few = { dates: { missed: 0, missedOf: 3, late: 0, lateOf: 3, excused: 0 } };
 
   it("places a fellow with too few sessions in the dates by their work", () => {
-    expect(standingAcross(few, [prework], readings).bucket).toBe("needs-support");
-    expect(standingAcross(few, [fundamentals], readings).bucket).toBe("exceeding");
+    expect(standingAcross(few, [prework], readings, DEFAULT_BARS).bucket).toBe("not-meeting");
+    expect(standingAcross(few, [fundamentals], readings, DEFAULT_BARS).bucket).toBe("meeting");
   });
 
   /*
@@ -216,26 +250,32 @@ describe("standingAcross", () => {
   */
   it("places a fellow with nothing due in the dates by their attendance", () => {
     const absent = { dates: { ...here, missed: 5 } };
-    expect(standingAcross(absent, [], readings).bucket).toBe("needs-support");
+    expect(standingAcross(absent, [], readings, DEFAULT_BARS).bucket).toBe("not-meeting");
   });
 
   it("is not enough to read when too few sessions were held and nothing came due", () => {
-    expect(standingAcross(few, [], readings).bucket).toBe("not-enough");
+    expect(standingAcross(few, [], readings, DEFAULT_BARS).bucket).toBe("not-enough");
     const nothingDue: Record<string, CourseStanding> = {
       fundamentals: { dates: work(0, 0, 0), term: work(1, 2, 3) },
     };
-    expect(standingAcross(few, [fundamentals], nothingDue).bucket).toBe("not-enough");
+    expect(standingAcross(few, [fundamentals], nothingDue, DEFAULT_BARS).bucket).toBe("not-enough");
   });
 
   it("reads only the chosen measures, for the group and the worst-first order alike", () => {
     const late = { dates: { ...here, late: 3 } };
-    const standing = standingAcross(late, [prework, fundamentals], readings, only("completion"));
+    const standing = standingAcross(
+      late,
+      [prework, fundamentals],
+      readings,
+      DEFAULT_BARS,
+      only("completion"),
+    );
     // Prework's module share, and the summed one, and nothing of attendance or deadlines.
     expect(standing.bands.filter((band) => band === "red")).toHaveLength(2);
-    expect(standing.bucket).toBe("needs-support");
-    expect(standingAcross(late, [fundamentals], readings, only("deadlines")).bucket).toBe(
-      "exceeding",
-    );
+    expect(standing.bucket).toBe("not-meeting");
+    expect(
+      standingAcross(late, [fundamentals], readings, DEFAULT_BARS, only("deadlines")).bucket,
+    ).toBe("meeting");
   });
 });
 
@@ -245,15 +285,17 @@ describe("meetingShares", () => {
     A fellow the rule has not read is in neither number.
   */
   const fundamentals = { id: "fundamentals" };
-  const row = (attendance: RecentAttendance, dates: WorkFigures) => ({
-    attendance: { dates: attendance },
-    standing: standingAcross({ dates: attendance }, [fundamentals], {
-      fundamentals: { dates, term: dates },
-    }),
-  });
+  const row = (attendance: RecentAttendance, dates: WorkFigures) => {
+    const courses = { fundamentals: { dates, term: dates } };
+    return {
+      attendance: { dates: attendance },
+      standing: standingAcross({ dates: attendance }, [fundamentals], courses, DEFAULT_BARS),
+      courses,
+    };
+  };
 
   const rows = [
-    // Green or yellow everywhere.
+    // Green everywhere.
     row(here, work(9, 10, 10, { MODULE: { complete: 8, possible: 10 } })),
     // Red on every work share, and absent lately.
     row({ ...here, missed: 3 }, work(2, 5, 10, { MODULE: { complete: 1, possible: 4 } })),
@@ -262,7 +304,9 @@ describe("meetingShares", () => {
   ];
 
   it("counts the fellows not red in each column, of those with a figure", () => {
-    const byKey = Object.fromEntries(meetingShares(rows, ["MODULE"]).map((s) => [s.key, s]));
+    const byKey = Object.fromEntries(
+      meetingShares(rows, ["MODULE"], DEFAULT_BARS).map((s) => [s.key, s]),
+    );
     expect(byKey.attendance).toMatchObject({ meeting: 1, counted: 2 });
     expect(byKey.arrivals).toMatchObject({ meeting: 2, counted: 2 });
     expect(byKey.deadlines).toMatchObject({ meeting: 1, counted: 2 });
@@ -275,7 +319,7 @@ describe("meetingShares", () => {
   });
 
   it("lists the columns in the grid's order, one Completed row per kind of work given", () => {
-    expect(meetingShares(rows, ["MODULE", "PROJECT"]).map((s) => s.key)).toEqual([
+    expect(meetingShares(rows, ["MODULE", "PROJECT"], DEFAULT_BARS).map((s) => s.key)).toEqual([
       "attendance",
       "arrivals",
       "deadlines",
@@ -289,7 +333,7 @@ describe("meetingShares", () => {
   it("counts a fellow with one graded item of a kind", () => {
     const one = (complete: number) =>
       row(here, work(10, 10, 10, { ASSESSMENT: { complete, possible: 1 } }));
-    const shares = meetingShares([one(1), one(1), one(0)], ["ASSESSMENT"]);
+    const shares = meetingShares([one(1), one(1), one(0)], ["ASSESSMENT"], DEFAULT_BARS);
     expect(shares.find((s) => s.key === "completion:ASSESSMENT")).toMatchObject({
       meeting: 2,
       counted: 3,
@@ -298,22 +342,80 @@ describe("meetingShares", () => {
 
   it("lists only the chosen measures' columns, in the same order", () => {
     expect(
-      meetingShares(rows, ["MODULE"], only("attendance", "completion")).map((s) => s.key),
+      meetingShares(rows, ["MODULE"], DEFAULT_BARS, only("attendance", "completion")).map(
+        (s) => s.key,
+      ),
     ).toEqual(["attendance", "arrivals", "completion:MODULE"]);
+  });
+
+  /*
+    The course columns of the summary. One fellow is on time in Prework and late in Fundamentals,
+    and the other has work due in Prework only, so each course's count has to come from that
+    course's own figures and from the fellows with something due in it.
+  */
+  describe("per course", () => {
+    const prework = { id: "prework" };
+    const across = (readings: Record<string, WorkFigures>) => {
+      const courses = Object.fromEntries(
+        Object.entries(readings).map(([id, dates]) => [id, { dates, term: dates }]),
+      );
+      return {
+        attendance: { dates: here },
+        standing: standingAcross({ dates: here }, [prework, fundamentals], courses, DEFAULT_BARS),
+        courses,
+      };
+    };
+    const split = [
+      across({ prework: work(10, 10, 10), fundamentals: work(2, 10, 10) }),
+      across({ prework: work(1, 10, 10) }),
+    ];
+    const every = only("attendance", "deadlines", "submissions", "completion");
+    const byKey = Object.fromEntries(
+      meetingShares(split, ["MODULE"], DEFAULT_BARS, every, [prework, fundamentals]).map((s) => [
+        s.key,
+        s,
+      ]),
+    );
+
+    it("counts each course from its own figures, beside the count over the courses summed", () => {
+      // Summed: 12 of 20 and 1 of 10 on time, both red.
+      expect(byKey.deadlines).toMatchObject({ meeting: 0, counted: 2 });
+      expect(byKey.deadlines.courses.prework).toEqual({ meeting: 1, counted: 2 });
+      expect(byKey.submitted.courses.prework).toEqual({ meeting: 2, counted: 2 });
+    });
+
+    it("leaves a fellow with nothing due in a course out of that course's count", () => {
+      expect(byKey.deadlines.courses.fundamentals).toEqual({ meeting: 0, counted: 1 });
+      expect(byKey["completion:MODULE"].courses.fundamentals).toEqual({ meeting: 0, counted: 0 });
+    });
+
+    it("gives the attendance rows no course counts", () => {
+      expect(byKey.attendance.courses).toEqual({});
+      expect(byKey.arrivals.courses).toEqual({});
+    });
+
+    it("gives no course counts when no courses are asked for", () => {
+      expect(
+        meetingShares(split, ["MODULE"], DEFAULT_BARS).find((s) => s.key === "deadlines")?.courses,
+      ).toEqual({});
+    });
   });
 });
 
 describe("shareBand", () => {
-  it("a share is red under meeting, yellow under exceeding, and green from there", () => {
-    const rule = { meeting: 0.75, exceeding: 0.9 };
-    expect(shareBand(0.74, rule)).toBe("red");
-    expect(shareBand(0.75, rule)).toBe("yellow");
-    expect(shareBand(0.89, rule)).toBe("yellow");
-    expect(shareBand(0.9, rule)).toBe("green");
+  it("a share is red under the bar, and green at it and over", () => {
+    expect(shareBand(0.74, 75)).toBe("red");
+    expect(shareBand(0.75, 75)).toBe("green");
+    expect(shareBand(1, 100)).toBe("green");
+    expect(shareBand(0.99, 100)).toBe("red");
+    // Compared as the whole percent the cell prints, so "67%" is never red against a bar of 67.
+    expect(shareBand(29 / 100, 29)).toBe("green");
+    expect(shareBand(2 / 3, 67)).toBe("green");
+    expect(shareBand(2 / 3, 68)).toBe("red");
   });
 
   it("a share too small to read has no band", () => {
-    expect(shareBand(null, { meeting: 0.75, exceeding: 0.9 })).toBeNull();
+    expect(shareBand(null, 75)).toBeNull();
   });
 });
 

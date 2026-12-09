@@ -216,6 +216,7 @@ export function StudentPerformance({
             title="Last few weeks"
             recentAttendance={data.recentAttendance}
             arrivals={data.arrivals}
+            bars={data.bars}
           />
           <h3 className="border-t border-border pt-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Whole term
@@ -242,7 +243,7 @@ export function StudentPerformance({
           <h2 className="flex items-center gap-1.5 text-lg font-semibold">
             Coursework · {data.courses.length}
             <HelpTip>
-              <WorkRuleHelp />
+              <WorkRuleHelp bars={data.bars} />
             </HelpTip>
           </h2>
           <p className="text-xs text-muted-foreground">
@@ -328,7 +329,7 @@ export function StudentPerformance({
                     The course's last few weeks under its totals, so everything about one
                     course is read in one place and each course name is scanned once.
                   */}
-                  <CourseTrend course={course} />
+                  <CourseTrend course={course} bars={data.bars} />
                 </Link>
               </li>
             ))}

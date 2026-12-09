@@ -82,8 +82,8 @@ const NAMES = [
  * How a fellow behaves, as chances.
  *
  * `slipping` is the one pattern that changes over time: steady until the last two weeks and
- * struggling within them, which is what puts a fellow with a good term figure into Needs support
- * on a recent window alone.
+ * struggling within them, which is what puts a fellow with a good term figure into Not meeting the
+ * bar on a recent window alone.
  */
 type Habits = {
   absent: number;

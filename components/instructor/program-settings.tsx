@@ -31,6 +31,8 @@ import {
 } from "@/lib/competencies";
 import { competenciesHref, programsHref, rubricsHref, triageHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
+import type { Bars } from "@/lib/programs/bars";
+import { completedTitle } from "@/lib/programs/performance";
 import { formatDate } from "@/lib/status";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -103,6 +105,11 @@ export function ProgramSettings({
         screen.
       */}
       <IdentityCard data={data} />
+      {/*
+        Keyed by the saved bars so the inputs start again from them whenever they change: a form
+        still holding the numbers it opened with would save over another instructor's change.
+      */}
+      <BarsCard key={JSON.stringify(data.bars)} programId={data.program.id} bars={data.bars} />
       <CoursesCard data={data} courses={courses} />
       <ProgramInstructors data={data} />
       <EnrollmentCard data={data} expected={expected} activeFellows={activeFellows} />
@@ -352,6 +359,134 @@ function TestProgramField({ data }: { data: Data }) {
           : "Mark as a test to keep this program out of Salesforce."}
       </p>
     </div>
+  );
+}
+
+/** Every figure with a bar, in the order the Performance tab draws its columns. */
+const BAR_FIELDS: {
+  key: string;
+  label: string;
+  read: (bars: Bars) => number;
+  write: (bars: Bars, value: number) => Bars;
+}[] = [
+  {
+    key: "attendance",
+    label: "Attendance",
+    read: (bars) => bars.attendance,
+    write: (bars, attendance) => ({ ...bars, attendance }),
+  },
+  {
+    key: "arrivals",
+    label: "On-time Arrivals",
+    read: (bars) => bars.arrivals,
+    write: (bars, arrivals) => ({ ...bars, arrivals }),
+  },
+  {
+    key: "deadlines",
+    label: "Deadlines Hit",
+    read: (bars) => bars.deadlines,
+    write: (bars, deadlines) => ({ ...bars, deadlines }),
+  },
+  {
+    key: "submitted",
+    label: "Assignments Submitted",
+    read: (bars) => bars.submitted,
+    write: (bars, submitted) => ({ ...bars, submitted }),
+  },
+  ...(["MODULE", "PROJECT", "ASSESSMENT"] as const).map((category) => ({
+    key: category,
+    label: completedTitle(category),
+    read: (bars: Bars) => bars.completion[category],
+    write: (bars: Bars, value: number) => ({
+      ...bars,
+      completion: { ...bars.completion, [category]: value },
+    }),
+  })),
+];
+
+/**
+ * The share of each figure a fellow must reach to meet the bar.
+ *
+ * **Above the courses because it is read before them**: it decides the color of every figure on
+ * the Performance tab and every flag on a fellow's Trends card, in every course of the program.
+ * Saved together behind one button, because the seven numbers are one standard and a reader
+ * changing two of them should not see the tab recolored halfway.
+ */
+function BarsCard({ programId, bars }: { programId: string; bars: Bars }) {
+  const trpc = useTRPC();
+  const settled = useServerMutation();
+
+  const [values, setValues] = React.useState(() =>
+    Object.fromEntries(BAR_FIELDS.map((field) => [field.key, String(field.read(bars))])),
+  );
+
+  const save = useMutation(
+    trpc.programs.setBars.mutationOptions(
+      settled({ onSuccess: () => toast.success("The bars are saved.") }),
+    ),
+  );
+
+  const parsed = BAR_FIELDS.map((field) => Number(values[field.key]));
+  const valid = parsed.every((value) => Number.isInteger(value) && value >= 1 && value <= 100);
+  const changed = BAR_FIELDS.some((field, index) => parsed[index] !== field.read(bars));
+
+  return (
+    <section
+      id="bars"
+      className="scroll-mt-(--outline-offset) flex flex-col gap-3 rounded-lg border border-border p-4"
+    >
+      <h2 className="text-sm font-medium">Bar for each figure</h2>
+
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid) return;
+          const next = BAR_FIELDS.reduce(
+            (built, field, index) => field.write(built, parsed[index]!),
+            bars,
+          );
+          save.mutate({ programId, bars: next });
+        }}
+      >
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+          {BAR_FIELDS.map((field) => (
+            <label key={field.key} className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium">{field.label}</span>
+              <span className="flex items-center gap-1.5 text-sm">
+                <Input
+                  value={values[field.key]}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      [field.key]: event.target.value.replace(/\D/g, "").slice(0, 3),
+                    }))
+                  }
+                  inputMode="numeric"
+                  className="w-16 text-right"
+                />
+                %
+              </span>
+            </label>
+          ))}
+        </div>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={!valid || !changed || save.isPending}
+        >
+          Save
+        </Button>
+      </form>
+
+      <p className="text-xs text-muted-foreground">
+        A fellow with any figure under its bar is in Not meeting the bar on the Performance tab, and
+        the figure is flagged on their Trends card. A change recolors every date range, earlier ones
+        included. Each bar is a whole number from 1 to 100.
+      </p>
+    </section>
   );
 }
 

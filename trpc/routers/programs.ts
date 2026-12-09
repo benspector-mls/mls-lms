@@ -10,6 +10,7 @@ import { attendanceStandingFor, courseFiguresFor } from "@/lib/coaching/snapshot
 import { enrollmentsIn } from "@/lib/courses/membership";
 import { allUnits, cellsFor, groupByUnit, published, workOf } from "@/lib/gradebook/categories";
 import { inRecentWindow, parseRecentWindow, type WindowPreset } from "@/lib/recent-window";
+import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
   gradedCompletionByStudent,
@@ -386,7 +387,9 @@ export const programsRouter = createTRPCRouter({
           createdAt: true,
           cohort: { select: { id: true, name: true } },
           student: { select: personSelect },
-          program: { select: { id: true, name: true, term: true, archivedAt: true } },
+          program: {
+            select: { id: true, name: true, term: true, archivedAt: true, performanceBars: true },
+          },
         },
       });
 
@@ -428,8 +431,12 @@ export const programsRouter = createTRPCRouter({
         }),
       ]);
 
+      const { performanceBars, ...program } = enrollment.program;
+
       return {
-        program: enrollment.program,
+        program,
+        /** The program's bar for each figure, which the Trends readings are colored against. */
+        bars: barsOf(performanceBars),
         student: enrollment.student,
         enrollmentId: enrollment.id,
         enrollmentStatus: enrollment.status,
@@ -509,7 +516,7 @@ export const programsRouter = createTRPCRouter({
           // Whether the program is over, which decides whether archived courses are read by default.
           ctx.db.program.findUniqueOrThrow({
             where: { id: programId },
-            select: { archivedAt: true },
+            select: { archivedAt: true, performanceBars: true },
           }),
           ctx.db.course.findMany({
             where: { programId, publishedAt: { not: null } },
@@ -779,6 +786,8 @@ export const programsRouter = createTRPCRouter({
         courses: shownCourses,
         /** A finished program is read across every course by default; see `defaultCourseIds`. */
         programArchived: program.archivedAt !== null,
+        /** The program's bar for each figure, which every cell is colored against. */
+        bars: barsOf(program.performanceBars),
         fellows: enrollments.map((enrollment) => {
           const studentId = enrollment.student.id;
           const summary = summaryByEnrollment.get(enrollment.id)!;
@@ -909,6 +918,7 @@ export const programsRouter = createTRPCRouter({
         instructorToken: true,
         // The grading rules every report in the program follows. Null until an admin chooses.
         ruleSetId: true,
+        performanceBars: true,
         instructors: {
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
           select: {
@@ -947,8 +957,12 @@ export const programsRouter = createTRPCRouter({
       as late are read from `attendance.grid`, because the screen that sets them is the Attendance
       screen — see `AttendancePointer` in `program-settings.tsx` for why they moved.
     */
+    const { performanceBars, ...rest } = program;
+
     return {
-      program,
+      program: rest,
+      /** The program's bar for each Performance figure, for the Meeting the bar card. */
+      bars: barsOf(performanceBars),
       /** Which of the instructors is the caller, so the screen never offers to remove them by surprise. */
       callerId: ctx.profile.id,
       /** Which of them owns it. */
@@ -1070,6 +1084,39 @@ export const programsRouter = createTRPCRouter({
         data: { archivedAt: input.archived ? new Date() : null },
         select: { id: true, name: true, archivedAt: true },
       });
+    }),
+
+  /**
+   * The share of each figure a fellow must reach to meet the bar, saved together.
+   *
+   * Read live by every screen that colors a figure, so a change recolors every date range on the
+   * Performance tab, earlier ones included, and the next load of each fellow's Trends card.
+   *
+   * **Merged into what is stored rather than written over it**, so a key for a figure this release
+   * no longer measures stays in the program as a record of what it measured.
+   */
+  setBars: programProcedure
+    .input(z.object({ bars: barsInput }))
+    .mutation(async ({ ctx, input }) => {
+      const current = await ctx.db.program.findUniqueOrThrow({
+        where: { id: input.programId },
+        select: { performanceBars: true },
+      });
+      const stored = asRecord(current.performanceBars);
+      const storedCompletion = asRecord(stored.completion);
+
+      const program = await ctx.db.program.update({
+        where: { id: input.programId },
+        data: {
+          performanceBars: {
+            ...stored,
+            ...input.bars,
+            completion: { ...storedCompletion, ...input.bars.completion },
+          },
+        },
+        select: { id: true, performanceBars: true },
+      });
+      return { id: program.id, bars: barsOf(program.performanceBars) };
     }),
 
   /**

@@ -83,6 +83,7 @@ async function Settings({ params }: { params: Promise<{ programId: string }> }) 
   const archived = data.program.archivedAt !== null;
   const sections: OutlineSection[] = [
     { id: "program", label: "Program" },
+    { id: "bars", label: "Bar for each figure" },
     { id: "courses", label: "Courses" },
     { id: "instructors", label: "Instructors" },
     ...(data.program.courses.length > 0 ? [{ id: "teaching", label: "Who teaches what" }] : []),

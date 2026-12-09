@@ -268,28 +268,29 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 
 ### Performance: who needs support
 
-The **Performance** tab of the Fellows screen sorts the roster into four groups, so the fellows to talk to today are at the top instead of somewhere in an alphabetical list. Fellows never see this tab, their group, or any of its colors.
+The **Performance** tab of the Fellows screen sorts the roster into three groups, so the fellows to talk to today are at the top instead of somewhere in an alphabetical list. Fellows never see this tab, their group, or any of its colors.
 
 **Every column counts the same dates.** The **Filters** above the table set them: **Last week**, **Last 2 weeks**, **Last month** or **Whole term**, or any range you type into the dates beside them. Each preset counts back from today while the program is running. The range can never reach past the program's last session or last deadline, because there would be nothing to count there, so once a program is over its **Last week** is its final week. The table opens on the last two weeks, or on the whole term once the program is over.
 
 **The columns measure four things,** and in every column a higher percentage is better. **Attendance** and **On-time Arrivals** are the sessions attended and arrived at on time. **Deadlines Hit**, **Assignments Submitted** and one **Graded … Completed** column for each kind of work appear twice: once under **All courses**, which adds up every course shown, and again under each course. Each course also has **Understanding**, the average level of the checks for understanding the fellow answered in those dates. Understanding is never colored.
 
-**Every colored cell is a percentage read against the same two bars.** A cell is **red** under 75 percent, **yellow** under 90 percent, and **green** at 90 percent and over. A work cell is colored as soon as one assignment sits behind it, so a fellow's first project or assessment is read the day it is graded. An attendance cell has **no color** when fewer than 4 sessions sit behind it. Hover a cell to read its rule.
+**Every colored cell is a percentage read against the program's bar for that figure.** A cell is **red** under its bar and **green** at or over it. A work cell is colored as soon as one assignment sits behind it, so a fellow's first project or assessment is read the day it is graded. An attendance cell has **no color** when fewer than 4 sessions sit behind it. Hover a cell to read its rule.
 
-**The worst cell on a fellow's row decides their group:**
+**Any red cell on a fellow's row decides their group:**
 
 | Group                         | Rule                                                              |
 | ----------------------------- | ----------------------------------------------------------------- |
-| **Needs support**             | Any red cell                                                      |
-| **Meeting the bar**           | Any yellow cell, and no red cell                                  |
-| **Exceeding expectations**    | Every colored cell is green                                       |
+| **Not meeting the bar**       | Any red cell                                                      |
+| **Meeting the bar**           | Every colored cell is green                                       |
 | **Not enough to read**        | Fewer than 4 sessions, and nothing due or graded                  |
+
+**Each program sets its own bars**, in the **Bar for each figure** section of the program's Settings screen. There is one bar for each figure: Attendance, On-time Arrivals, Deadlines Hit, Assignments Submitted, and a Graded … Completed bar for each of assignments, projects and assessments. Every bar starts at 75 percent, except projects and assessments, which start at 100 percent, so a single incomplete project deliverable or assessment part is red. Any instructor of the program can change them. **A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does grouping work?** lists the program's bars.
+
+**The Performance Summary above the table** says, for each colored column, what share of the fellows with a figure in it are meeting the bar. It has one column for **All courses** and, when more than one course with released work is shown, one column for each course, so you can see whether fellows are doing better in one course than another. Attendance belongs to the whole program, so its rows have no course columns.
 
 **An arrow marks a fellow who has moved.** When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
 
-**Three filters narrow what the groups are read from.** The dates set the days counted. The measure filter leaves measures out, so you can ask who needs support for attendance and deadlines alone. The course filter reads only the courses you choose. The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
-
-The bars are the same for every program and cannot be changed, so a red cell means the same thing to every instructor who reads it.
+**Three filters narrow what the groups are read from.** The dates set the days counted. The measure filter leaves measures out, so you can ask who is under the bar for attendance and deadlines alone. The course filter reads only the courses you choose. The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
 
 ### Cohorts, and splitting the marking
 
@@ -463,7 +464,7 @@ Both edges are totalled: a **Completed** row under each assignment title says ho
 
 The **Overview** tab reads the whole course in one row per fellow: completed units per category, then three course-wide figures — completed assignments, handed in late, and missing — then what is waiting on you, the course verdict, and their best GCF. Every column header sorts, most-of-it first, and the late and missing totals are the same ones the CSV has always carried. The same three figures appear on each course row of a fellow's program record.
 
-The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which opens on the last two weeks and places in **Needs support** anybody whose share of deadlines hit, assignments submitted, or assignments completed in those weeks is under 75 percent, with an arrow beside each figure that has fallen well below their term. See [Performance: who needs support](#performance-who-needs-support).
+The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which opens on the last two weeks and places in **Not meeting the bar** anybody whose share of deadlines hit, assignments submitted, or work completed in those weeks is under the program's bar for it, with an arrow beside each figure that has fallen well below their term. See [Performance: who needs support](#performance-who-needs-support).
 
 **Download CSV** gives you the grid as a spreadsheet.
 

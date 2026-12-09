@@ -30,6 +30,7 @@ import {
   enrollmentsIn,
 } from "@/lib/courses/membership";
 import type { Prisma } from "@/lib/generated/prisma/client";
+import { barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
   dateColumnFor,
@@ -723,7 +724,7 @@ export const coachingRouter = createTRPCRouter({
       const session = await sessionOf(ctx, input.programId, input.sessionId);
 
       const now = new Date();
-      const [goals, topics, courses, attendance, gcf] = await Promise.all([
+      const [goals, topics, courses, attendance, gcf, program] = await Promise.all([
         /*
           The fellow's goals as they stand, for the instructor to talk through. The goal's own
           columns are written on the fellow's screen; what an instructor writes here is a comment
@@ -764,6 +765,11 @@ export const coachingRouter = createTRPCRouter({
             integrityFlagged: true,
           },
         }),
+        // The program's bars, which the form's Trends readings are colored against.
+        ctx.db.program.findUniqueOrThrow({
+          where: { id: input.programId },
+          select: { performanceBars: true },
+        }),
       ]);
 
       const answers = sessionAnswersSchema.safeParse(session.answers);
@@ -789,6 +795,7 @@ export const coachingRouter = createTRPCRouter({
           recentAttendance: attendance.recentAttendance,
           arrivals: attendance.arrivals,
           courses,
+          bars: barsOf(program.performanceBars),
         },
       };
     }),

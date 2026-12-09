@@ -35,8 +35,9 @@ const COVERS: Record<Measure, string> = {
  *
  * **It decides what is read, not what is drawn.** Every column stays on the grid. A column of a
  * measure left out is never coloured, and the groups, the worst-first order and the Performance
- * Summary read only the measures chosen, so an instructor can ask who needs support for attendance
- * and deadlines and get a Needs support group that holds nobody who is there for completion alone.
+ * Summary read only the measures chosen, so an instructor can ask who is under the bar for
+ * attendance and deadlines and get a Not meeting the bar group that holds nobody who is there for
+ * completion alone.
  *
  * **The choice lives in the query string**, as the course filter's does, so a narrowed grid can be
  * linked and survives a reload. It is forgotten between visits for the same reason the course

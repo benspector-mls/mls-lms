@@ -25,7 +25,7 @@ import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
 import { CATEGORY_LABEL, type CheckCategory } from "@/lib/checks/levels";
 import { UNIT_CATEGORIES } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
-import { gradebookHref, programStudentHref } from "@/lib/links";
+import { gradebookHref, programSettingsHref, programStudentHref } from "@/lib/links";
 import { initials } from "@/lib/people";
 import {
   attendedShare,
@@ -47,11 +47,13 @@ import {
   standingAcross,
   type Band as CellBand,
   type Measure,
+  type MeetingCount,
   type MeetingShare,
   type PerformanceBucket,
   type Standing,
   type WorkFigures,
 } from "@/lib/programs/performance";
+import type { Bars } from "@/lib/programs/bars";
 import { formatRecentWindow } from "@/lib/recent-window";
 import { formatPercent } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -65,8 +67,8 @@ type Fellow = Reading & { standing: Standing };
 type Course = Payload["courses"][number];
 
 /**
- * The Performance tab of the Fellows screen: every real fellow in one of three groups, and the few
- * there is not enough to say about, with the figures behind the group laid out across the row.
+ * The Performance tab of the Fellows screen: every real fellow either meeting the bar or not, and
+ * the few there is not enough to say about, with the figures behind the group laid out across the row.
  *
  * **Every figure is counted over the dates chosen in the filters**, the last two weeks unless
  * somebody chose others. One span for every column means a row answers one question, how the
@@ -87,8 +89,8 @@ type Course = Payload["courses"][number];
  * **A grid for the whole roster.** Attendance comes first, then the figures summed across the
  * shown courses — deadlines hit, assignments submitted, and the share of each kind of work
  * completed — then the same columns per course with the average understanding level beside them.
- * A cell is filled green, yellow or red by its own band, and the group is the worst band on the
- * row, so the reason a fellow is where they are is on the row rather than a click away.
+ * A cell is filled green or red against the program's bar for its figure, and any red cell decides
+ * the group, so the reason a fellow is where they are is on the row rather than a click away.
  * Understanding is a figure to look at and never coloured, and an attendance share with fewer
  * than `DRIFT_RULE.windowNeedsAtLeast` sessions behind it is printed in grey, since one miss of
  * one is not a pattern.
@@ -149,9 +151,9 @@ export function ProgramPerformance({
     () =>
       data.fellows.map((fellow): Fellow => ({
         ...fellow,
-        standing: standingAcross(fellow.attendance, courses, fellow.courses, measures),
+        standing: standingAcross(fellow.attendance, courses, fellow.courses, data.bars, measures),
       })),
-    [data.fellows, courses, measures],
+    [data.fellows, courses, data.bars, measures],
   );
 
   // The kinds of unit any shown course has released work in, in the gradebook's order.
@@ -169,14 +171,14 @@ export function ProgramPerformance({
   */
   const columns = React.useMemo(
     () =>
-      columnsFor(courses, categories, measures, wholeTerm, cohortParam).filter((column) =>
-        fellows.some((fellow) => column.render(fellow).value !== NO_FIGURE),
+      columnsFor(courses, categories, measures, data.bars, wholeTerm, cohortParam).filter(
+        (column) => fellows.some((fellow) => column.render(fellow).value !== NO_FIGURE),
       ),
-    [courses, categories, measures, wholeTerm, cohortParam, fellows],
+    [courses, categories, measures, data.bars, wholeTerm, cohortParam, fellows],
   );
   const shares = React.useMemo(
-    () => meetingShares(fellows, categories, measures),
-    [fellows, categories, measures],
+    () => meetingShares(fellows, categories, data.bars, measures, courses),
+    [fellows, categories, data.bars, measures, courses],
   );
 
   if (fellows.length === 0) {
@@ -214,13 +216,18 @@ export function ProgramPerformance({
 
   return (
     <div className="flex flex-col gap-6">
-      <MeetingSummary shares={shares} />
+      <MeetingSummary shares={shares} courses={courses} />
 
       <ExpandableFrame
         title="Performance"
         actions={
           <>
-            <GroupingHelp window={formatRecentWindow(data.window)} measures={measures} />
+            <GroupingHelp
+              window={formatRecentWindow(data.window)}
+              measures={measures}
+              bars={data.bars}
+              programId={programId}
+            />
             <GroupingToggle grouped={grouped} />
           </>
         }
@@ -281,10 +288,9 @@ function GroupingToggle({ grouped }: { grouped: boolean }) {
 type Section = { key: string; bucket: PerformanceBucket | null; fellows: Fellow[] };
 
 const BUCKET_DESCRIPTION: Record<PerformanceBucket, string> = {
-  "needs-support":
-    "At least one red cell: a figure under 75 percent over these dates. Worth a conversation.",
-  meeting: "No red cell, but at least one yellow: a figure under 90 percent.",
-  exceeding: "Every colored cell green: 90 percent or more on everything read.",
+  "not-meeting":
+    "At least one red cell: a figure under its bar over these dates. Worth a conversation.",
+  meeting: "Every colored cell green: every figure read is at or over its bar.",
   "not-enough": `No cell of the measures read has enough behind it to color: under ${DRIFT_RULE.windowNeedsAtLeast} sessions, and nothing due or graded, in these dates.`,
 };
 
@@ -296,8 +302,17 @@ const BUCKET_DESCRIPTION: Record<PerformanceBucket, string> = {
  * colors mean, and what to do with a row come first, and the calculation behind each column comes
  * last. Each calculation is one division with its exceptions listed beneath it.
  */
-function GroupingHelp({ window, measures }: { window: string; measures: ReadonlySet<Measure> }) {
-  const bars = PERFORMANCE_RULE.deadlines;
+function GroupingHelp({
+  window,
+  measures,
+  bars,
+  programId,
+}: {
+  window: string;
+  measures: ReadonlySet<Measure>;
+  bars: Bars;
+  programId: string;
+}) {
   const narrowed = measures.size < MEASURES.length;
 
   return (
@@ -319,31 +334,21 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
         className="flex max-h-[70vh] w-[min(30rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto text-xs"
       >
         <HelpSection title="Why a fellow is in a group">
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL["needs-support"]}>
-            At least one red cell.
-          </HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>
-            At least one yellow cell and no red cells.
-          </HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL.exceeding}>
-            Every colored cell is green.
-          </HelpRule>
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-meeting"]}>At least one red cell.</HelpRule>
+          <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>Every colored cell is green.</HelpRule>
           <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-enough"]}>
             No cell is colored: fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions were held and no
             assignments were due in these dates.
           </HelpRule>
           <p className="text-muted-foreground">
-            The red or yellow cell may be in one course’s columns, so scroll right if the All
-            courses columns are all green.
+            The red cell may be in one course’s columns, so scroll right if the All courses columns
+            are all green.
           </p>
         </HelpSection>
 
         <HelpSection title="What the colors mean">
-          <HelpRule name="Red">Under {percent(bars.meeting)}.</HelpRule>
-          <HelpRule name="Yellow">
-            {percent(bars.meeting)} to {percent(bars.exceeding - 0.01)}.
-          </HelpRule>
-          <HelpRule name="Green">{percent(bars.exceeding)} or more.</HelpRule>
+          <HelpRule name="Red">Under the figure’s bar.</HelpRule>
+          <HelpRule name="Green">At or over the figure’s bar.</HelpRule>
           <HelpRule name="No color">
             An attendance figure with fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions behind it,
             which is too few to judge. A column left out by the Measures filter also has no color.
@@ -359,6 +364,25 @@ function GroupingHelp({ window, measures }: { window: string; measures: Readonly
               a fellow’s group.
             </p>
           )}
+        </HelpSection>
+
+        <HelpSection title="Bar for each figure">
+          <HelpRule name="Attendance">{bars.attendance}% or more</HelpRule>
+          <HelpRule name="On-time Arrivals">{bars.arrivals}% or more</HelpRule>
+          <HelpRule name="Deadlines Hit">{bars.deadlines}% or more</HelpRule>
+          <HelpRule name="Assignments Submitted">{bars.submitted}% or more</HelpRule>
+          {UNIT_CATEGORIES.map((category) => (
+            <HelpRule key={category} name={completedTitle(category)}>
+              {bars.completion[category]}% or more
+            </HelpRule>
+          ))}
+          <p className="text-muted-foreground">
+            Change these in the program’s{" "}
+            <Link href={programSettingsHref(programId)} className="underline underline-offset-2">
+              Settings
+            </Link>
+            .
+          </p>
         </HelpSection>
 
         <HelpSection title="What to do with a row">
@@ -533,7 +557,7 @@ type Counted = { done: number; of: number };
 function shareCell({
   dates,
   term,
-  rule,
+  bar,
   describe,
   empty,
   detail,
@@ -541,7 +565,8 @@ function shareCell({
 }: {
   dates: Counted;
   term: Counted | null;
-  rule: { meeting: number; exceeding: number };
+  /** In whole percent. */
+  bar: number;
   describe: (under: number) => string;
   empty: string;
   detail?: string;
@@ -551,7 +576,7 @@ function shareCell({
   if (dates.of === 0) return { ...EMPTY(empty), term: whole };
 
   const share = read(dates.done, dates.of);
-  const band = shareBand(share, rule);
+  const band = shareBand(share, bar);
   const mark = term ? comparison(share, read(term.done, term.of)) : null;
 
   return {
@@ -561,10 +586,7 @@ function shareCell({
       ? {}
       : {
           band,
-          reason:
-            band === "green"
-              ? `${percent(rule.exceeding)} or over`
-              : describe(band === "red" ? rule.meeting : rule.exceeding),
+          reason: band === "green" ? `${bar} percent or over` : describe(bar),
         }),
     mark: mark ?? undefined,
     term: whole,
@@ -599,6 +621,7 @@ function workColumns(
   band: Band,
   categories: readonly CourseUnitCategory[],
   figuresOf: (fellow: Fellow) => { dates: WorkFigures; term: WorkFigures } | undefined,
+  bars: Bars,
   wholeTerm: boolean,
 ): Column[] {
   const column = (
@@ -606,7 +629,7 @@ function workColumns(
     measure: Measure,
     title: string,
     count: (figures: WorkFigures) => Counted | undefined,
-    rule: { meeting: number; exceeding: number },
+    bar: number,
     describe: (under: number) => string,
     empty: string,
   ): Column => {
@@ -630,7 +653,7 @@ function workColumns(
       render: (f) => {
         const counted = counts(f);
         if (!counted) return EMPTY(empty);
-        return shareCell({ ...counted, rule, describe, empty });
+        return shareCell({ ...counted, bar, describe, empty });
       },
     };
   };
@@ -641,8 +664,8 @@ function workColumns(
       "deadlines",
       "Deadlines Hit",
       (figures) => ({ done: figures.onTime.onTime, of: figures.onTime.due }),
-      PERFORMANCE_RULE.deadlines,
-      (under) => `Under ${percent(under)} of deadlines hit`,
+      bars.deadlines,
+      (under) => `Under ${under} percent of deadlines hit`,
       "nothing due in these dates",
     ),
     column(
@@ -650,8 +673,8 @@ function workColumns(
       "submissions",
       "Assignments Submitted",
       (figures) => ({ done: figures.onTime.submitted, of: figures.onTime.due }),
-      PERFORMANCE_RULE.submitted,
-      (under) => `Under ${percent(under)} of assignments submitted`,
+      bars.submitted,
+      (under) => `Under ${under} percent of assignments submitted`,
       "nothing due in these dates",
     ),
     ...categories.map((category) =>
@@ -663,8 +686,8 @@ function workColumns(
           const completion = figures.completion[category];
           return completion && { done: completion.complete, of: completion.possible };
         },
-        PERFORMANCE_RULE.completion,
-        (under) => `Under ${percent(under)} of ${completedTitle(category).toLowerCase()}`,
+        bars.completion[category],
+        (under) => `Under ${under} percent of ${completedTitle(category).toLowerCase()}`,
         "nothing graded yet",
       ),
     ),
@@ -675,6 +698,7 @@ function columnsFor(
   courses: Course[],
   categories: CourseUnitCategory[],
   measures: ReadonlySet<Measure>,
+  bars: Bars,
   wholeTerm: boolean,
   /** The cohort chosen in the address, carried to the gradebook so it opens on the same fellows. */
   cohortParam: string | null,
@@ -700,8 +724,8 @@ function columnsFor(
         return shareCell({
           dates,
           term: wholeTerm ? null : attended(f.attendance.term),
-          rule: PERFORMANCE_RULE.attendance,
-          describe: (under) => `Under ${percent(under)} of sessions attended`,
+          bar: bars.attendance,
+          describe: (under) => `Under ${under} percent of sessions attended`,
           empty: "no sessions in these dates",
           share: sessionShareOf,
           detail: excused > 0 ? `${dates.done} of ${dates.of} · ${excused} excused` : undefined,
@@ -718,13 +742,13 @@ function columnsFor(
         shareCell({
           dates: arrivedOnTime(f.attendance.dates),
           term: wholeTerm ? null : arrivedOnTime(f.attendance.term),
-          rule: PERFORMANCE_RULE.arrivals,
-          describe: (under) => `Under ${percent(under)} of sessions arrived at on time`,
+          bar: bars.arrivals,
+          describe: (under) => `Under ${under} percent of sessions arrived at on time`,
           empty: "no sessions in these dates",
           share: sessionShareOf,
         }),
     },
-    ...workColumns(allCourses, categories, (f) => f.standing, wholeTerm),
+    ...workColumns(allCourses, categories, (f) => f.standing, bars, wholeTerm),
   ];
 
   courses.forEach((course) => {
@@ -762,7 +786,7 @@ function columnsFor(
     const reading = (f: Fellow) => f.courses[course.id];
 
     if (course.hasWork) {
-      columns.push(...workColumns(band, course.categories, reading, wholeTerm));
+      columns.push(...workColumns(band, course.categories, reading, bars, wholeTerm));
     }
 
     if (course.hasChecks) {
@@ -808,45 +832,98 @@ function columnsFor(
 
 /**
  * One row per coloured column of the attendance and All courses bands: how much of the roster is
- * at or above the bar in it.
+ * at or above the bar in it, across the shown courses and in each course alone.
  *
- * **A share of the fellows with a figure**, and the row says how many that is, because "80
+ * **A share of the fellows with a figure**, and the cell says how many that is, because "80
  * percent" over three fellows and over thirty are different findings. A column nobody has a figure
  * in yet shows a dash rather than a percentage of nobody.
+ *
+ * **One column per shown course with released work, beside All courses**, so a row answers
+ * whether one course is going better than another. With one such course its column would repeat
+ * All courses, so it is not drawn. Attendance belongs to the program, so its rows sit under their own heading and leave
+ * the course columns empty.
  */
-function MeetingSummary({ shares }: { shares: MeetingShare[] }) {
+function MeetingSummary({ shares, courses }: { shares: MeetingShare[]; courses: Course[] }) {
+  const groups = [
+    { title: "Program", shares: shares.filter((share) => share.measure === "attendance") },
+    { title: "Coursework", shares: shares.filter((share) => share.measure !== "attendance") },
+  ].filter((group) => group.shares.length > 0);
+  /*
+    A course with no released work has no figure on any row, and the attendance rows have none in
+    any course, so neither is given columns that would stand empty from top to bottom.
+  */
+  const withWork = courses.filter((course) => course.hasWork);
+  const courseworkShown = groups.some((group) => group.title === "Coursework");
+  const courseColumns = courseworkShown && withWork.length > 1 ? withWork : [];
+
   return (
     <section className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
         <h2 className="text-sm font-medium">Performance Summary</h2>
+        <p className="text-xs text-muted-foreground">Share of fellows meeting the bar</p>
       </div>
       <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Column</TableHead>
-              <TableHead className="text-right">Meeting or higher</TableHead>
-              <TableHead className="text-right">Fellows</TableHead>
+              <TableHead className={stickyColumn}>
+                <span className="sr-only">Measure</span>
+              </TableHead>
+              <TableHead className="text-right">All courses</TableHead>
+              {courseColumns.map((course) => (
+                <TableHead key={course.id} className="text-right">
+                  {course.name}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {shares.map((share) => (
-              <TableRow key={share.key}>
-                <TableCell className="font-medium">{share.title}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {share.counted === 0 ? "—" : formatPercent(share.meeting / share.counted)}
-                </TableCell>
-                <TableCell className="text-right text-muted-foreground tabular-nums">
-                  {share.counted === 0
-                    ? "nobody to read yet"
-                    : `${share.meeting} of ${share.counted}`}
-                </TableCell>
+          {groups.map((group, index) => (
+            <TableBody key={group.title}>
+              <TableRow className={cn("hover:bg-transparent", index > 0 && "border-t")}>
+                <TableHead
+                  scope="rowgroup"
+                  colSpan={courseColumns.length + 2}
+                  className="h-auto bg-muted/40 py-1.5 text-xs"
+                >
+                  {/* Sticky so the heading stays readable while the course columns scroll sideways. */}
+                  <span className="sticky left-2">{group.title}</span>
+                </TableHead>
               </TableRow>
-            ))}
-          </TableBody>
+              {group.shares.map((share) => (
+                <TableRow key={share.key}>
+                  <TableHead
+                    scope="row"
+                    className={cn(stickyColumn, "font-medium text-foreground")}
+                  >
+                    {share.title}
+                  </TableHead>
+                  <MeetingCell count={share} />
+                  {courseColumns.map((course) => (
+                    <MeetingCell key={course.id} count={share.courses[course.id]} />
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
         </Table>
       </div>
     </section>
+  );
+}
+
+/** One figure of the summary: the share, and the count behind it. Empty where the row has no figure for the column. */
+function MeetingCell({ count }: { count: MeetingCount | undefined }) {
+  if (!count) return <TableCell />;
+  if (count.counted === 0) {
+    return <TableCell className="text-right text-muted-foreground">—</TableCell>;
+  }
+  return (
+    <TableCell className="text-right tabular-nums">
+      <div>{formatPercent(count.meeting / count.counted)}</div>
+      <div className="text-xs text-muted-foreground">
+        {count.meeting} of {count.counted}
+      </div>
+    </TableCell>
   );
 }
 
@@ -858,14 +935,12 @@ function MeetingSummary({ shares }: { shares: MeetingShare[] }) {
 type Sort = { key: string; direction: "asc" | "desc" };
 
 /**
- * More red cells first, then more yellow, then the lower share of deadlines hit, then the lower
- * attendance. Every coloured cell the group read is counted, so a fellow placed by one cell sorts
+ * More red cells first, then the lower share of deadlines hit, then the lower attendance. Every coloured cell the group read is counted, so a fellow placed by one cell sorts
  * by it as well.
  */
 function worstFirst(a: Fellow, b: Fellow): number {
   return (
     counted(b, "red") - counted(a, "red") ||
-    counted(b, "yellow") - counted(a, "yellow") ||
     deadlineShare(a) - deadlineShare(b) ||
     (attendedShare(a.attendance.dates) ?? 1) - (attendedShare(b.attendance.dates) ?? 1)
   );
@@ -1136,7 +1211,7 @@ function SortButton({
 }
 
 /**
- * One figure in the grid, with its cell filled green, yellow or red by its band, and an arrow
+ * One figure in the grid, with its cell filled green or red by its band, and an arrow
  * where the figure sits well above or below the fellow's whole term.
  *
  * **No rule text on the screen**, so a row of coloured cells stays as compact as a row of plain
@@ -1153,7 +1228,6 @@ function Cell({ edge, content }: { edge: string | null; content: CellContent }) 
       className={cn(
         edge,
         band === "red" && "bg-destructive/10 text-destructive",
-        band === "yellow" && "bg-amber-500/15 text-amber-800 dark:text-amber-200",
         band === "green" && "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
       )}
       title={tooltip}
@@ -1166,15 +1240,10 @@ function Cell({ edge, content }: { edge: string | null; content: CellContent }) 
         </span>
         <span className="truncate text-xs opacity-70">{detail}</span>
         {band === "red" && <span className="sr-only">Red: {reason}</span>}
-        {band === "yellow" && <span className="sr-only">Yellow: {reason}</span>}
         {band === "green" && <span className="sr-only">Green: {reason}</span>}
         {mark === "above" && <span className="sr-only">Above the whole term. {term}</span>}
         {mark === "below" && <span className="sr-only">Below the whole term. {term}</span>}
       </div>
     </TableCell>
   );
-}
-
-function percent(fraction: number): string {
-  return `${Math.round(fraction * 100)} percent`;
 }

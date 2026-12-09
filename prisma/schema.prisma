@@ -413,6 +413,15 @@ model Program {
   /// choice of voice is the organization's to make and a silent default would make it for them.
   ruleSetId String? @map("rule_set_id") @db.Uuid
 
+  /// The share of each Performance figure a fellow must reach to meet the bar, in whole percent,
+  /// keyed by figure. Read through `barsOf` in lib/programs/bars.ts.
+  ///
+  /// **JSON rather than a column per figure**, because the figures measured are expected to change.
+  /// A figure added later is a new key, and a program stored before it uses that figure's default;
+  /// a figure dropped later leaves its key in older programs, which keep a record of what they
+  /// measured. Empty until an instructor saves, which means every figure's default.
+  performanceBars Json @default("{}") @map("performance_bars")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
