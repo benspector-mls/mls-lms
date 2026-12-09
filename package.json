@@ -38,6 +38,7 @@
     "convert:rounds": "tsx --conditions=react-server scripts/convert-rounds.ts",
     "convert:rounds:deployment": "tsx scripts/with-deployment-env.ts npm run convert:rounds --",
     "calibrate": "tsx --conditions=react-server scripts/calibrate.ts",
+    "compare:grading": "tsx --conditions=react-server scripts/compare-grading.ts",
     "calibrate:checks": "tsx --conditions=react-server scripts/calibrate-checks.ts",
     "calibrate:tutor": "tsx --conditions=react-server scripts/calibrate-tutor.ts",
     "cost": "tsx --conditions=react-server scripts/cost.ts",
