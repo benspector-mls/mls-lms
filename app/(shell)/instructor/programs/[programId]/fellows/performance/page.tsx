@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { CourseFilter } from "@/components/instructor/course-filter";
@@ -6,7 +8,10 @@ import { MeasureFilter } from "@/components/instructor/measure-filter";
 import { ProgramPerformance } from "@/components/instructor/performance";
 import { WindowFilter } from "@/components/instructor/window-filter";
 import { PageFallback } from "@/components/list-states";
+import { fellowsHref } from "@/lib/links";
 import { cohortSelectionLabel, parseCohortSelection } from "@/lib/programs/cohorts";
+import { COURSES_PARAM, MEASURES_PARAM } from "@/lib/programs/performance";
+import { PERFORMANCE_MEMORY, rememberedDates } from "@/lib/programs/performance-memory";
 import { resolveCohort } from "@/lib/programs/resolve-cohort";
 import { windowPreset } from "@/lib/recent-window";
 import { getQueryClient, trpc } from "@/trpc/server";
@@ -25,17 +30,28 @@ import { getQueryClient, trpc } from "@/trpc/server";
  * weeks, or the whole term once the program is over, unless chosen; see `WindowFilter`. The cohort picker is the frame's, shared with
  * every tab.
  *
+ * **The three filters are remembered in the browser for each program**, and the memory fills in
+ * whichever of them the address leaves out; see `PERFORMANCE_MEMORY`.
+ *
  * The rule is `performanceBucket` in lib/programs/performance.ts, and the figures come from
  * `programs.performance`.
  *
  * `cacheComponents` is enabled, so `params` is passed down rather than awaited here.
  */
+type PerformanceQuery = {
+  cohort?: string;
+  from?: string;
+  to?: string;
+  courses?: string;
+  measures?: string;
+};
+
 export default function FellowsPerformancePage({
   params,
   searchParams,
 }: {
   params: Promise<{ programId: string }>;
-  searchParams: Promise<{ cohort?: string; from?: string; to?: string }>;
+  searchParams: Promise<PerformanceQuery>;
 }) {
   return (
     <Suspense fallback={<PageFallback rows={8} width="full" />}>
@@ -49,10 +65,44 @@ async function Performance({
   searchParams,
 }: {
   params: Promise<{ programId: string }>;
-  searchParams: Promise<{ cohort?: string; from?: string; to?: string }>;
+  searchParams: Promise<PerformanceQuery>;
 }) {
   const { programId } = await params;
   const query = await searchParams;
+  const memory = await cookies();
+
+  /*
+    The course and measure filters are read in the browser from the address, so a remembered one is
+    written back into the address before anything is counted. The redirect replaces the history
+    entry, so the back button does not return to the address without the filter.
+  */
+  const restored = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === "string") restored.set(key, value);
+  }
+  let restoredAny = false;
+  for (const [param, cookie] of [
+    [COURSES_PARAM, PERFORMANCE_MEMORY.courses],
+    [MEASURES_PARAM, PERFORMANCE_MEMORY.measures],
+  ] as const) {
+    const remembered = memory.get(cookie)?.value;
+    if (query[param] === undefined && remembered) {
+      restored.set(param, remembered);
+      restoredAny = true;
+    }
+  }
+  if (restoredAny) redirect(`${fellowsHref(programId, "performance")}?${restored.toString()}`);
+
+  /*
+    Remembered dates go to the query rather than into the address. A remembered preset is counted
+    back from the program's last day, which only the query knows, so "Last week" comes back as the
+    latest week rather than the week it was chosen in.
+  */
+  const dates =
+    query.from || query.to
+      ? { from: query.from, to: query.to }
+      : rememberedDates(memory.get(PERFORMANCE_MEMORY.dates)?.value);
+
   const cohorts = await resolveCohort(programId, query.cohort);
   const queryClient = getQueryClient();
 
@@ -60,8 +110,7 @@ async function Performance({
     trpc.programs.performance.queryOptions({
       programId,
       cohort: cohorts.cohort,
-      from: query.from,
-      to: query.to,
+      ...dates,
     }),
   );
 

@@ -1,10 +1,11 @@
 "use client";
 
 import { CalendarRange } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { datesMemory, rememberPerformanceFilter } from "@/lib/programs/performance-memory";
 import {
   presetWindow,
   WINDOW_PARAMS,
@@ -36,6 +37,10 @@ import type { SchoolDay } from "@/lib/school-time";
  * program, which the server reads that way. Otherwise the whole term is written as a start alone,
  * which the server reads to the last day, so a linked whole term stays the whole term, and every other
  * preset is written as both dates, so a linked "last week" shows the week the sender saw.
+ *
+ * **The choice is also remembered in the browser** for this program, and an address with no dates
+ * reads the memory: a preset by its name, so it counts back from the latest day, and a typed range
+ * as typed. See `PERFORMANCE_MEMORY`.
  */
 export function WindowFilter({
   window,
@@ -51,6 +56,7 @@ export function WindowFilter({
   defaultPreset: WindowPreset;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const chosen = windowPreset(window, lastDay, termStart);
 
@@ -60,13 +66,20 @@ export function WindowFilter({
   }
 
   function choose(next: Partial<RecentWindow>) {
+    const days = { from: next.from ?? window.from, to: next.to ?? window.to };
+    rememberPerformanceFilter("dates", datesMemory(days), pathname);
     const params = new URLSearchParams(searchParams.toString());
-    params.set(WINDOW_PARAMS.from, next.from ?? window.from);
-    params.set(WINDOW_PARAMS.to, next.to ?? window.to);
+    params.set(WINDOW_PARAMS.from, days.from);
+    params.set(WINDOW_PARAMS.to, days.to);
     go(params);
   }
 
   function choosePreset(preset: WindowPreset) {
+    rememberPerformanceFilter(
+      "dates",
+      preset === defaultPreset ? null : datesMemory(preset),
+      pathname,
+    );
     const params = new URLSearchParams(searchParams.toString());
     params.delete(WINDOW_PARAMS.from);
     params.delete(WINDOW_PARAMS.to);

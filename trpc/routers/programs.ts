@@ -9,7 +9,13 @@ import { recentChecks, type RecentChecks } from "@/lib/checks/trends";
 import { attendanceStandingFor, courseFiguresFor } from "@/lib/coaching/snapshot";
 import { enrollmentsIn } from "@/lib/courses/membership";
 import { allUnits, cellsFor, groupByUnit, published, workOf } from "@/lib/gradebook/categories";
-import { inRecentWindow, parseRecentWindow, type WindowPreset } from "@/lib/recent-window";
+import {
+  inRecentWindow,
+  parseRecentWindow,
+  presetWindow,
+  WINDOW_PRESETS,
+  type WindowPreset,
+} from "@/lib/recent-window";
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
@@ -494,6 +500,11 @@ export const programsRouter = createTRPCRouter({
          */
         from: z.string().optional(),
         to: z.string().optional(),
+        /**
+         * The preset remembered in the browser, read only when the address names no dates. It is
+         * counted back from the program's last day here, since only this query knows that day.
+         */
+        preset: z.enum(WINDOW_PRESETS).optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -636,8 +647,8 @@ export const programsRouter = createTRPCRouter({
       const over = program.archivedAt !== null || programEnd < today;
       const defaultPreset: WindowPreset = over ? "term" : "twoWeeks";
       const window =
-        !input.from && !input.to && defaultPreset === "term"
-          ? term
+        !input.from && !input.to
+          ? presetWindow(input.preset ?? defaultPreset, lastDay, termStart)
           : parseRecentWindow(input, lastDay);
 
       /** The work whose deadline fell inside the chosen dates. */

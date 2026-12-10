@@ -75,7 +75,12 @@ export function isDefaultRecentWindow(window: RecentWindow, today: SchoolDay): b
  */
 export type WindowPreset = "week" | "twoWeeks" | "month" | "term";
 
-export const WINDOW_PRESETS: readonly WindowPreset[] = ["week", "twoWeeks", "month", "term"];
+export const WINDOW_PRESETS = [
+  "week",
+  "twoWeeks",
+  "month",
+  "term",
+] as const satisfies readonly WindowPreset[];
 
 export const WINDOW_PRESET_LABEL: Record<WindowPreset, string> = {
   week: "Last week",

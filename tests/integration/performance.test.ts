@@ -328,6 +328,26 @@ describe("sorting a roster into the Performance groups", () => {
     expect(data.window).toEqual({ from: DAYS[0], to: "2026-09-10" });
   });
 
+  it("counts a remembered preset back from the program's last day", async () => {
+    const { window } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      preset: "week",
+    });
+    expect(window).toEqual({ from: "2026-09-04", to: "2026-09-10" });
+  });
+
+  it("reads dates in the address before a remembered preset", async () => {
+    const { window } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      preset: "week",
+      from: "2026-09-02",
+      to: "2026-09-08",
+    });
+    expect(window).toEqual({ from: "2026-09-02", to: "2026-09-08" });
+  });
+
   it("never reaches past the program's last day, whatever the address asks", async () => {
     const { window } = await asInstructor().programs.performance({
       programId: world.programId,

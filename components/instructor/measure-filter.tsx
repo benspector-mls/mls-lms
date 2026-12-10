@@ -1,7 +1,7 @@
 "use client";
 
 import { SlidersHorizontal } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,7 @@ import {
   MEASURES_PARAM,
   type Measure,
 } from "@/lib/programs/performance";
+import { rememberPerformanceFilter } from "@/lib/programs/performance-memory";
 
 /** The coloured columns each measure covers, so a reader can tell Submissions from Completion. */
 const COVERS: Record<Measure, string> = {
@@ -40,14 +41,15 @@ const COVERS: Record<Measure, string> = {
  * completion alone.
  *
  * **The choice lives in the query string**, as the course filter's does, so a narrowed grid can be
- * linked and survives a reload. It is forgotten between visits for the same reason the course
- * choice is: which measures to read is a question of the moment.
+ * linked and survives a reload. It is also remembered in the browser for this program, as the
+ * course choice is; see `PERFORMANCE_MEMORY`.
  *
  * **The last ticked measure cannot be unticked.** A grid reading no measure would file every
  * fellow under too early to say, which answers no question.
  */
 export function MeasureFilter() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const chosen = chosenMeasures(searchParams.get(MEASURES_PARAM));
   const narrowed = chosen.size < MEASURES.length;
@@ -57,6 +59,7 @@ export function MeasureFilter() {
     const params = new URLSearchParams(searchParams.toString());
     if (next.size === MEASURES.length) params.delete(MEASURES_PARAM);
     else params.set(MEASURES_PARAM, MEASURES.filter((measure) => next.has(measure)).join(","));
+    rememberPerformanceFilter("measures", params.get(MEASURES_PARAM), pathname);
     const query = params.toString();
     router.replace(query ? `?${query}` : "?", { scroll: false });
   }
