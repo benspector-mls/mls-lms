@@ -86,7 +86,8 @@ type Course = Payload["courses"][number];
  * coloured, and the groups, the worst-first order and the summary read only the chosen measures.
  * `standingAcross` in lib/programs/performance.ts is the computation.
  *
- * **A grid for the whole roster.** Attendance comes first, then the figures summed across the
+ * **A grid for the whole roster.** A count of the row's red cells comes first, under Flags, so
+ * how much is wrong with a row is read before which figures. Attendance follows, then the figures summed across the
  * shown courses — deadlines hit, assignments submitted, and the share of each kind of work
  * completed — then the same columns per course with the average understanding level beside them.
  * A cell is filled green or red against the program's bar for its figure, and any red cell decides
@@ -388,8 +389,8 @@ function GroupingHelp({
         <HelpSection title="What to do with a row">
           <ul className="flex list-disc flex-col gap-1 pl-4 text-muted-foreground">
             <li>
-              Find the red cells. Each red cell names the topic of the conversation: attendance,
-              deadlines, handing work in, or completing it.
+              Find the red cells; the Flags column counts them. Each red cell names the topic of the
+              conversation: attendance, deadlines, handing work in, or completing it.
             </li>
             <li>Hover over a cell to see the fellow’s figure for the whole term.</li>
             <li>
@@ -511,6 +512,8 @@ type Column = {
   band: Band;
   /** What a coloured column measures; absent on a column that is never coloured. */
   measure?: Measure;
+  /** A column holding a small whole number, drawn narrower than a figure column and centered. */
+  narrow?: boolean;
   title: string;
   sortValue: (fellow: Fellow) => SortValue;
   render: (fellow: Fellow) => CellContent;
@@ -703,10 +706,24 @@ function columnsFor(
   /** The cohort chosen in the address, carried to the gradebook so it opens on the same fellows. */
   cohortParam: string | null,
 ): Column[] {
+  const flags = { key: "flags", label: "Flags" };
   const attendance = { key: "attendance", label: "Attendance" };
   const allCourses = { key: "all", label: "All courses" };
 
   const columns: Column[] = [
+    /*
+      The red cells on the row, counted from the same bands that decided the group, so the count
+      follows the course and measure filters as the colors do. It has no measure, so it is never
+      colored itself.
+    */
+    {
+      key: "flags",
+      band: flags,
+      title: "Red Cells",
+      narrow: true,
+      sortValue: (f) => counted(f, "red"),
+      render: (f) => ({ value: String(counted(f, "red")), detail: "" }),
+    },
     {
       key: "attendance",
       band: attendance,
@@ -872,7 +889,10 @@ function MeetingSummary({ shares, courses }: { shares: MeetingShare[]; courses: 
               <TableHead className="text-right">All courses</TableHead>
               {courseColumns.map((course) => (
                 <TableHead key={course.id} className="text-right">
-                  {course.name}
+                  {/* Capped on a phone and wrapped as the row titles are; see the note there. */}
+                  <div className="no-scrollbar max-sm:ml-auto max-sm:max-w-32 max-sm:overflow-x-auto max-sm:whitespace-normal">
+                    <TwoLines label={course.name} />
+                  </div>
                 </TableHead>
               ))}
             </TableRow>
@@ -895,7 +915,16 @@ function MeetingSummary({ shares, courses }: { shares: MeetingShare[]; courses: 
                     scope="row"
                     className={cn(stickyColumn, "font-medium text-foreground")}
                   >
-                    {share.title}
+                    {/*
+                      On a phone the title is capped, so a long title cannot widen the column past
+                      the figures beside it. It may wrap at the one space `halves` chooses, and a
+                      half still too wide scrolls sideways inside its cell, as a fellow's name does
+                      in the grid. The cap sits on this block because a table cell's own max-width
+                      does not hold against text that cannot wrap.
+                    */}
+                    <div className="no-scrollbar max-sm:max-w-36 max-sm:overflow-x-auto max-sm:whitespace-normal">
+                      <TwoLines label={share.title} />
+                    </div>
                   </TableHead>
                   <MeetingCell count={share} />
                   {courseColumns.map((course) => (
@@ -976,16 +1005,57 @@ function fellowName(fellow: Fellow): string {
   return student.displayName ?? student.githubUsername ?? student.email ?? "Unnamed";
 }
 
+/**
+ * A label that can break at the one space `halves` chooses and nowhere else. The parent decides
+ * whether it breaks at all, through its own `white-space`.
+ */
+function TwoLines({ label }: { label: string }) {
+  return (
+    <>
+      {halves(label).map((half, index) => (
+        <React.Fragment key={`${index}:${half}`}>
+          {index > 0 && " "}
+          <span className="whitespace-nowrap">{half}</span>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * A label (a fellow's name, a title in the summary, or a course's name) cut in two at the space
+ * that leaves the longer part shortest, or the whole label when it has no space. Its longer line is
+ * the shortest, in characters, that any split into two lines allows, so a label that can fit its
+ * column in two lines almost always does.
+ */
+function halves(name: string): string[] {
+  const words = name.split(" ");
+  if (words.length < 2) return [name];
+
+  const longerPart = (cut: number) =>
+    Math.max(words.slice(0, cut).join(" ").length, words.slice(cut).join(" ").length);
+  let best = 1;
+  for (let cut = 2; cut < words.length; cut += 1) {
+    if (longerPart(cut) < longerPart(best)) best = cut;
+  }
+  return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+}
+
 // ===========================================================================
 // The table
 // ===========================================================================
 
 /**
- * The width of the fellow column and of every figure column, as variables the `<col>`s and the
- * table's own width read.
+ * The width of the fellow column, of every figure column, and of a count column, as variables the
+ * `<col>`s and the table's own width read.
  */
 const COLUMN_WIDTHS =
-  "[--fellow-w:7rem] [--figure-w:6.5rem] sm:[--fellow-w:13rem] sm:[--figure-w:8.5rem]";
+  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:13rem] sm:[--figure-w:8.5rem]";
+
+/** The width variable of one column. */
+function widthOf(column: Column): string {
+  return column.narrow ? "var(--narrow-w)" : "var(--figure-w)";
+}
 
 /**
  * A band's edge in the header, painted by the header cell itself.
@@ -1057,12 +1127,14 @@ function PerformanceGrid({
     <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
       <Table
         className={cn("table-fixed", COLUMN_WIDTHS)}
-        style={{ width: `calc(var(--fellow-w) + ${columns.length} * var(--figure-w))` }}
+        style={{
+          width: `calc(${["var(--fellow-w)", ...columns.map(widthOf)].join(" + ")})`,
+        }}
       >
         <colgroup>
           <col style={{ width: "var(--fellow-w)" }} />
           {columns.map((column) => (
-            <col key={column.key} style={{ width: "var(--figure-w)" }} />
+            <col key={column.key} style={{ width: widthOf(column) }} />
           ))}
         </colgroup>
         <TableHeader>
@@ -1132,9 +1204,10 @@ function PerformanceGrid({
                   row of figures without a name beside it is a row nobody can act on.
                 */}
                 {/*
-                  `wrap-anywhere` on the name, because a name with no spaces — an email address
-                  standing in for a missing display name — would otherwise push past the phone
-                  column's width; see `stickyColumnContent`.
+                  On a phone the name may wrap at one space only, the one `halves` chooses, so it
+                  takes at most two lines; a half too wide for the column scrolls sideways inside
+                  the link. A name with no spaces, such as an email address standing in for a
+                  missing display name, is one half and scrolls.
                 */}
                 <TableCell className={stickyColumn}>
                   <div className="flex items-center gap-3">
@@ -1146,9 +1219,9 @@ function PerformanceGrid({
                     <div className="flex min-w-0 flex-col">
                       <Link
                         href={programStudentHref(programId, fellow.student.id)}
-                        className="font-medium whitespace-normal wrap-anywhere hover:underline sm:truncate sm:wrap-normal"
+                        className="no-scrollbar font-medium whitespace-normal hover:underline max-sm:overflow-x-auto sm:truncate"
                       >
-                        {fellowName(fellow)}
+                        <TwoLines label={fellowName(fellow)} />
                       </Link>
                       <span className="truncate text-xs text-muted-foreground max-sm:hidden">
                         {fellow.cohortId === null
@@ -1159,7 +1232,12 @@ function PerformanceGrid({
                   </div>
                 </TableCell>
                 {columns.map((column) => (
-                  <Cell key={column.key} edge={edgeOf(column)} content={column.render(fellow)} />
+                  <Cell
+                    key={column.key}
+                    edge={edgeOf(column)}
+                    centered={column.narrow}
+                    content={column.render(fellow)}
+                  />
                 ))}
               </TableRow>
             ))}
@@ -1219,7 +1297,15 @@ function SortButton({
  * cell for a screen reader, and in the tooltip for anybody who hovers, so neither the colour nor
  * the arrow is the only way to know what it says.
  */
-function Cell({ edge, content }: { edge: string | null; content: CellContent }) {
+function Cell({
+  edge,
+  centered,
+  content,
+}: {
+  edge: string | null;
+  centered?: boolean;
+  content: CellContent;
+}) {
   const { value, detail, band, reason, mark, term, title } = content;
   const tooltip = [title ?? reason, term].filter(Boolean).join("\n") || undefined;
 
@@ -1232,7 +1318,7 @@ function Cell({ edge, content }: { edge: string | null; content: CellContent }) 
       )}
       title={tooltip}
     >
-      <div className="flex min-w-0 flex-col">
+      <div className={cn("flex min-w-0 flex-col", centered && "items-center")}>
         <span className="flex items-center gap-1 text-sm tabular-nums">
           {value}
           {mark === "above" && <ArrowUp className="size-3.5 shrink-0" aria-hidden />}
