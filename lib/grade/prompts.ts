@@ -309,8 +309,8 @@ export type PromptSection = {
   /** The heading it sits under in the README or the rubric, or null. */
   heading: string | null;
   pointValue: number;
-  /** The skill it is tagged with, by name, or null when the assignment names none. */
-  skill: string | null;
+  /** The skills it is tagged with, by name; empty when the assignment names none. */
+  skills: string[];
   /** The names of the tests that count toward this section alone, or null when none are named. */
   tests: string[] | null;
 };
@@ -460,7 +460,7 @@ export function sectionsBlock(sections: PromptSection[]): string[] {
   ];
   for (const section of sections) {
     const parts = [`${section.pointValue} point${section.pointValue === 1 ? "" : "s"}`];
-    if (section.skill) parts.push(`skill: ${section.skill}`);
+    if (section.skills.length > 0) parts.push(`skills: ${section.skills.join(", ")}`);
     if (section.tests && section.tests.length > 0) {
       parts.push(`tests: ${section.tests.map((name) => `"${name}"`).join(", ")}`);
     }

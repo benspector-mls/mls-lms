@@ -26,7 +26,7 @@ describe("adoptSuggestion", () => {
         {
           key: "kept",
           label: "Question 1: is_even",
-          skillId: "11111111-1111-4111-8111-111111111111",
+          skillIds: ["11111111-1111-4111-8111-111111111111"],
         },
       ],
       tests: null,
@@ -38,7 +38,7 @@ describe("adoptSuggestion", () => {
         label: "question 1:  is_even",
         heading: "From Scratch",
         pointValue: 3,
-        skillId: "11111111-1111-4111-8111-111111111111",
+        skillIds: ["11111111-1111-4111-8111-111111111111"],
       },
       { key: "new-1", label: "Question 2: add", pointValue: 3 },
     ]);

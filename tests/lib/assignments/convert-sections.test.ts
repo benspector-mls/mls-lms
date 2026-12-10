@@ -349,7 +349,7 @@ describe("toScoredColumns", () => {
           label: "Question 1",
           pointValue: 3,
           heading: "Short Response",
-          skillId: "skill-1",
+          skillIds: ["skill-1"],
           tests: [{ suite: null, name: "is_even" }],
         },
       ],

@@ -1012,7 +1012,15 @@ export const assignmentsRouter = createTRPCRouter({
       select: {
         id: true,
         name: true,
-        skills: { orderBy: { position: "asc" }, select: { id: true, name: true } },
+        skills: {
+          where: { parentSkillId: null },
+          orderBy: { position: "asc" },
+          select: {
+            id: true,
+            name: true,
+            subSkills: { orderBy: { position: "asc" }, select: { id: true, name: true } },
+          },
+        },
       },
     });
 
@@ -1309,7 +1317,13 @@ export const assignmentsRouter = createTRPCRouter({
       const skills = await ctx.db.skill.findMany({
         where: { taxonomy: { discipline: course.program.discipline } },
         orderBy: [{ group: { position: "asc" } }, { position: "asc" }],
-        select: { id: true, canonicalId: true, name: true, definition: true },
+        select: {
+          id: true,
+          canonicalId: true,
+          name: true,
+          definition: true,
+          parentSkillId: true,
+        },
       });
       try {
         return await suggestSkills({
@@ -1354,7 +1368,7 @@ export const assignmentsRouter = createTRPCRouter({
             z.object({
               key: z.string().min(1),
               label: z.string(),
-              skillId: z.string().uuid().optional(),
+              skillIds: z.array(z.string().uuid()).optional(),
             }),
           )
           .max(200),
@@ -1476,8 +1490,8 @@ export const assignmentsRouter = createTRPCRouter({
       );
       if (changes.length === 0) return [];
       const skillIds = [
-        ...new Set(changes.flatMap((change) => [change.skill!.from, change.skill!.to])),
-      ].filter((id): id is string => id !== null);
+        ...new Set(changes.flatMap((change) => [...change.skill!.from, ...change.skill!.to])),
+      ];
       const names = new Map(
         (
           await ctx.db.skill.findMany({
@@ -1486,7 +1500,9 @@ export const assignmentsRouter = createTRPCRouter({
           })
         ).map((skill) => [skill.id, skill.name]),
       );
-      const nameOf = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
+      // The names of a list of skills in one line, or null for an empty list.
+      const namesOf = (ids: string[]) =>
+        ids.length === 0 ? null : ids.map((id) => names.get(id) ?? "a deleted skill").join(", ");
 
       // One read of the assignment's round sections, counted per change in memory.
       const graded = await ctx.db.gradingDraftSection.findMany({
@@ -1518,8 +1534,8 @@ export const assignmentsRouter = createTRPCRouter({
         impact.push({
           key: change.key,
           label: change.label,
-          from: nameOf(change.skill!.from),
-          to: nameOf(change.skill!.to),
+          from: namesOf(change.skill!.from),
+          to: namesOf(change.skill!.to),
           gradedSections,
         });
       }
@@ -1658,7 +1674,7 @@ export const assignmentsRouter = createTRPCRouter({
           if (change.skill !== null && input.retagRounds === true) {
             await tx.gradingDraftSection.updateMany({
               where: rounds,
-              data: { skillId: change.skill.to },
+              data: { skillIds: change.skill.to },
             });
           }
         }
@@ -2242,7 +2258,7 @@ function retagsBetween(
   label: string;
   /** The label as the stored declaration had it, which an unconverted round stores as its type. */
   previousLabel: string;
-  skill: { from: string | null; to: string | null } | null;
+  skill: { from: string[]; to: string[] } | null;
   heading: { from: string | null; to: string | null } | null;
   /** The new label when it changed, for the copies earlier rounds hold. */
   renamed: { to: string } | null;
@@ -2254,7 +2270,11 @@ function retagsBetween(
   for (const unit of declaredUnits(after)) {
     const old = was.get(unit.key);
     if (!old) continue;
-    const skill = old.skillId !== unit.skillId ? { from: old.skillId, to: unit.skillId } : null;
+    // The same skills in another order are the same tags.
+    const sameSkills =
+      old.skillIds.length === unit.skillIds.length &&
+      old.skillIds.every((id) => unit.skillIds.includes(id));
+    const skill = sameSkills ? null : { from: old.skillIds, to: unit.skillIds };
     const heading = old.heading !== unit.heading ? { from: old.heading, to: unit.heading } : null;
     const renamed = old.label !== unit.label ? { to: unit.label } : null;
     if (skill === null && heading === null && renamed === null) continue;

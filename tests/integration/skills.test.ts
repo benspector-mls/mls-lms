@@ -56,8 +56,10 @@ async function approve(
     approvedAt: Date;
     sections: {
       sectionType: string;
-      /** What the section was graded as evidence of, as the round stores it. */
+      /** What the section was graded as evidence of, as the round stores it: one skill. */
       skillId?: string;
+      /** The same, for a section graded as evidence of several. */
+      skillIds?: string[];
       scoreEarned: number;
       scorePossible: number;
       editedScoreEarned?: number;
@@ -74,7 +76,7 @@ async function approve(
         create: params.sections.map((section) => ({
           sectionKey: section.sectionType.toLowerCase().replace(/_/g, "-"),
           sectionType: section.sectionType,
-          skillId: section.skillId ?? null,
+          skillIds: section.skillIds ?? (section.skillId ? [section.skillId] : []),
           rubricItems: [],
           summaryMarkdown: null,
           reportMarkdown: "Graded by hand.",
@@ -140,14 +142,14 @@ describe("what the Skills tabs read", () => {
           key: "reflection",
           label: "Reflection",
           pointValue: 10,
-          skillId: skillIds.reflection,
+          skillIds: [skillIds.reflection],
         },
         {
           grading: "manual",
           key: "writing",
           label: "Writing",
           pointValue: 5,
-          skillId: skillIds.writing,
+          skillIds: [skillIds.writing],
         },
         { grading: "manual", key: "effort", label: "Effort", pointValue: 5 },
       ],
@@ -166,7 +168,7 @@ describe("what the Skills tabs read", () => {
           key: "is-even",
           label: "is_even",
           pointValue: 3,
-          skillId: skillIds.python,
+          skillIds: [skillIds.python],
         },
       ],
     });
@@ -287,6 +289,109 @@ describe("what the Skills tabs read", () => {
     ).toBe("NOT_FOUND");
   });
   /*
+    The section scores page: every fellow's score in every section of one assignment. A review
+    waiting to be released is read in place of the released one and marked as a draft, and a
+    fellow outside the selected cohort is left out.
+  */
+  it("reads one assignment's scores by section, a waiting draft before the released review", async () => {
+    const read = (cohort: string) =>
+      asInstructor().submissions.sectionScores({ assignmentId: reflectionId, cohort });
+
+    const released = await read("all");
+    expect(released.sections.map((section) => [section.key, section.pointValue])).toEqual([
+      ["reflection", 10],
+      ["writing", 5],
+      ["effort", 5],
+    ]);
+    const rowOf = (data: typeof released, studentId: string) =>
+      data.fellows.find((row) => row.student.id === studentId)!;
+    // The instructor's edited score, not the zero the draft was opened with.
+    expect(rowOf(released, ids.fellow)).toMatchObject({
+      state: "released",
+      scores: { reflection: 8, writing: 4, effort: 5 },
+    });
+
+    const submission = await tx().submission.findFirstOrThrow({
+      where: { assignmentId: reflectionId, studentId: ids.other },
+      select: { id: true },
+    });
+    const waiting = await tx().gradingDraft.create({
+      data: {
+        submissionId: submission.id,
+        status: "READY",
+        sections: {
+          create: [
+            {
+              sectionKey: "reflection",
+              sectionType: "manual",
+              rubricItems: [],
+              reportMarkdown: "Graded by hand.",
+              scoreEarned: 3,
+              scorePossible: 10,
+              flags: [],
+            },
+            {
+              // A section the assignment no longer declares is not a column.
+              sectionKey: "gone",
+              sectionType: "manual",
+              rubricItems: [],
+              reportMarkdown: "Graded by hand.",
+              scoreEarned: 1,
+              scorePossible: 1,
+              flags: [],
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    const withDraft = await read("all");
+    expect(rowOf(withDraft, ids.other)).toMatchObject({
+      submissionId: submission.id,
+      state: "draft",
+      scores: { reflection: 3 },
+    });
+    expect(rowOf(withDraft, ids.other).scores).not.toHaveProperty("gone");
+    expect(rowOf(withDraft, ids.fellow).state).toBe("released");
+
+    const narrowed = await read(cohortId);
+    expect(narrowed.fellows.map((row) => row.student.id)).toEqual([ids.fellow]);
+
+    // A round opened with every score empty does not hide the released scores.
+    const fellowSubmission = await tx().submission.findFirstOrThrow({
+      where: { assignmentId: reflectionId, studentId: ids.fellow },
+      select: { id: true },
+    });
+    const blank = await tx().gradingDraft.create({
+      data: {
+        submissionId: fellowSubmission.id,
+        status: "READY",
+        sections: {
+          create: [
+            {
+              sectionKey: "reflection",
+              sectionType: "manual",
+              rubricItems: [],
+              reportMarkdown: null,
+              scoreEarned: null,
+              scorePossible: 10,
+              flags: [],
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    expect(rowOf(await read("all"), ids.fellow)).toMatchObject({
+      state: "released",
+      scores: { reflection: 8, writing: 4, effort: 5 },
+    });
+
+    // Removed so that the tests below read the fixture as it was.
+    await tx().gradingDraft.deleteMany({ where: { id: { in: [waiting.id, blank.id] } } });
+  });
+
+  /*
     A round section's skill is what its score was evidence of when it was graded, and re-tagging
     the declaration asks whether that reading should follow. The impact names each changed
     section with how many graded sections carry its key, and the save carries the answer.
@@ -296,7 +401,7 @@ describe("what the Skills tabs read", () => {
       assignmentId: reflectionId,
     })) as Record<string, unknown>;
     const retagged = (loaded.scoredSections as Record<string, unknown>[]).map((section) =>
-      section.label === "Reflection" ? { ...section, skillId: skillIds.python } : section,
+      section.label === "Reflection" ? { ...section, skillIds: [skillIds.python] } : section,
     );
     const draft = {
       kind: loaded.kind,
@@ -333,7 +438,7 @@ describe("what the Skills tabs read", () => {
       tx().gradingDraftSection.count({
         where: {
           sectionKey: "reflection",
-          skillId: skillIds.python,
+          skillIds: { equals: [skillIds.python] },
           gradingDraft: { submission: { assignmentId: reflectionId } },
         },
       });
@@ -353,7 +458,7 @@ describe("what the Skills tabs read", () => {
     });
     expect(again).toEqual([]);
     const back = retagged.map((section) =>
-      section.label === "Reflection" ? { ...section, skillId: skillIds.reflection } : section,
+      section.label === "Reflection" ? { ...section, skillIds: [skillIds.reflection] } : section,
     );
     await asInstructor().assignments.update({
       assignmentId: reflectionId,
@@ -364,7 +469,7 @@ describe("what the Skills tabs read", () => {
       await tx().gradingDraftSection.count({
         where: {
           sectionKey: "reflection",
-          skillId: skillIds.reflection,
+          skillIds: { equals: [skillIds.reflection] },
           gradingDraft: { submission: { assignmentId: reflectionId } },
         },
       }),
@@ -515,6 +620,62 @@ describe("what the Skills tabs read", () => {
     });
     expect(afterWaiting.scoredSections.some((section) => section.key === "replaced")).toBe(false);
   });
+
+  /*
+    A section tagged with two sub-skills of Python Programming adds its score to each sub-skill,
+    and once to Python Programming and once to the Implementation group. Adding the two
+    sub-skills' figures together would count the section twice.
+  */
+  it("counts a section tagged with two sub-skills once toward their skill and its group", async () => {
+    const subs = await seededSkills(tx(), ["writing-a-guard-clause", "writing-an-accumulator"]);
+    const guard = subs.get("writing-a-guard-clause")!;
+    const accumulator = subs.get("writing-an-accumulator")!;
+    const tags = [guard, accumulator];
+
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Sub-skills",
+      pointValue: 3,
+      dueAt: new Date("2026-09-21T23:00:00Z"),
+      sections: [
+        { grading: "manual", key: "total", label: "total", pointValue: 3, skillIds: tags },
+      ],
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: ids.other,
+      status: "GRADED",
+    });
+    await approve(tx(), {
+      submissionId: submission.id,
+      approvedById: world.instructorId,
+      approvedAt: new Date("2026-09-22T12:00:00Z"),
+      sections: [{ sectionType: "total", skillIds: tags, scoreEarned: 2, scorePossible: 3 }],
+    });
+
+    const data = await asInstructor().programs.studentSkills({
+      programId: world.programId,
+      studentId: ids.other,
+    });
+    const group = data.groups.find((candidate) =>
+      candidate.skills.some((skill) => skill.id === skillIds.python),
+    )!;
+    const python = group.skills.find((skill) => skill.id === skillIds.python)!;
+    expect(python.subSkills.map((sub) => sub.id)).toEqual(expect.arrayContaining(tags));
+
+    const once = { earned: 2, possible: 3, sections: 1 };
+    expect(data.figures[guard]).toMatchObject(once);
+    expect(data.figures[accumulator]).toMatchObject(once);
+    expect(data.figures[skillIds.python]).toMatchObject(once);
+    expect(data.groupFigures[group.id]).toMatchObject(once);
+    expect(
+      data.history
+        .filter((line) => line.assignmentTitle === "Integration Sub-skills")
+        .map((line) => line.skillId)
+        .sort(),
+    ).toEqual([guard, accumulator, skillIds.python].sort());
+  });
 });
 
 describe("who may write the taxonomies", () => {
@@ -614,6 +775,54 @@ describe("who may write the taxonomies", () => {
     ).toBe("BAD_REQUEST");
   });
 
+  it("an admin adds a sub-skill under a skill, one level deep, and deletes it before its skill", async () => {
+    const admin = createCaller(tx(), adminId);
+    const group = (await admin.skills.all()).find((t) => t.id === taxonomyId)!.groups[0]!;
+    const skill = await admin.skills.addSkill({
+      groupId: group.id,
+      canonicalId: "integration-parent",
+      name: "Integration Parent",
+      definition: "",
+    });
+    const sub = await admin.skills.addSkill({
+      groupId: group.id,
+      parentSkillId: skill.id,
+      canonicalId: "integration-child",
+      name: "Integration Child",
+      definition: "",
+    });
+
+    // Listed under its skill and not beside it.
+    const listed = (await admin.skills.all())
+      .find((t) => t.id === taxonomyId)!
+      .groups.find((g) => g.id === group.id)!.skills;
+    expect(listed.some((entry) => entry.id === sub.id)).toBe(false);
+    expect(listed.find((entry) => entry.id === skill.id)!.subSkills).toEqual([
+      expect.objectContaining({ id: sub.id, canonicalId: "integration-child" }),
+    ]);
+
+    // A sub-skill holds no sub-skills, and a parent has to sit in the group named.
+    const under = (parentSkillId: string, groupId: string) =>
+      refusal(() =>
+        admin.skills.addSkill({
+          groupId,
+          parentSkillId,
+          canonicalId: "integration-grandchild",
+          name: "Integration Grandchild",
+          definition: "",
+        }),
+      );
+    expect(await under(sub.id, group.id)).toBe("BAD_REQUEST");
+    const otherGroup = (await admin.skills.all()).find((t) => t.id === taxonomyId)!.groups[1]!;
+    expect(await under(skill.id, otherGroup.id)).toBe("NOT_FOUND");
+
+    expect(await refusal(() => admin.skills.removeSkill({ skillId: skill.id }))).toBe(
+      "PRECONDITION_FAILED",
+    );
+    await admin.skills.removeSkill({ skillId: sub.id });
+    await admin.skills.removeSkill({ skillId: skill.id });
+  });
+
   // Deleting it would drop every section tagged with it from the tabs without anybody deciding to.
   it("refuses to delete a skill an assignment's section names", async () => {
     const admin = createCaller(tx(), adminId);
@@ -625,7 +834,13 @@ describe("who may write the taxonomies", () => {
       title: "Integration Tagged",
       pointValue: 3,
       sections: [
-        { grading: "manual", key: "traceback", label: "Traceback", pointValue: 3, skillId },
+        {
+          grading: "manual",
+          key: "traceback",
+          label: "Traceback",
+          pointValue: 3,
+          skillIds: [skillId],
+        },
       ],
     });
     expect(await refusal(() => admin.skills.removeSkill({ skillId }))).toBe("PRECONDITION_FAILED");

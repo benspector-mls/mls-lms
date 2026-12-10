@@ -122,7 +122,7 @@ export type AdoptedSection = {
   label: string;
   heading?: string;
   pointValue: number;
-  skillId?: string;
+  skillIds?: string[];
   tests?: DeclaredTest[];
 };
 
@@ -131,7 +131,7 @@ export type AdoptedSection = {
  * at.
  *
  * **Keys and skills.** A suggestion whose label matches an existing section's, with case and
- * spacing set aside, takes that section's key and skill. Each existing section is matched once,
+ * spacing set aside, takes that section's key and skills. Each existing section is matched once,
  * so two suggestions with one label do not share a key. Every other suggestion gets a new key.
  *
  * **Tests.** Chosen only when `tests` is given, which the caller does for an assignment the
@@ -141,7 +141,7 @@ export type AdoptedSection = {
  */
 export function adoptSuggestion(params: {
   suggested: SuggestedSection[];
-  existing: { key: string; label: string; skillId?: string }[];
+  existing: { key: string; label: string; skillIds?: string[] }[];
   tests: TemplateTest[] | null;
   nextKey?: () => string;
 }): { sections: AdoptedSection[]; notes: string[] } {
@@ -162,7 +162,7 @@ export function adoptSuggestion(params: {
       pointValue: suggestion.pointValue,
     };
     if (suggestion.heading !== null) section.heading = suggestion.heading;
-    if (match?.skillId) section.skillId = match.skillId;
+    if (match?.skillIds && match.skillIds.length > 0) section.skillIds = match.skillIds;
 
     if (params.tests !== null) {
       const identifier = identifierOf(suggestion.label);

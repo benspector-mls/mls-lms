@@ -98,7 +98,7 @@ describe("declaredUnits", () => {
         heading: null,
         grading: "manual",
         pointValue: 10,
-        skillId: null,
+        skillIds: [],
         tests: [],
       },
     ]);
@@ -111,7 +111,7 @@ describe("declaredUnits", () => {
           ...ai,
           label: "Question 1: is_even",
           heading: "From Scratch",
-          skillId: "skill-1",
+          skillIds: ["skill-1", "skill-2", "skill-1", ""],
           tests: [{ suite: null, name: "is_even" }],
         },
       ]),
@@ -122,7 +122,8 @@ describe("declaredUnits", () => {
         heading: "From Scratch",
         grading: "ai",
         pointValue: 30,
-        skillId: "skill-1",
+        // Each skill once, and no empty id.
+        skillIds: ["skill-1", "skill-2"],
         tests: [{ suite: null, name: "is_even" }],
       },
     ]);

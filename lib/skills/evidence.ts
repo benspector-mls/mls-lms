@@ -11,7 +11,7 @@ import type { SkillEvidence } from "../skills";
  * wrote into `finalScore`; an earlier round of a resubmission is history, not standing. **The
  * instructor's rows where they edited and the model's where they did not**, by the same `??`
  * rule `effectiveSection` is written around, so a score corrected in the review screen is the
- * score read here. **A section carries its own skill**: the round section stores the skill its
+ * score read here. **A section carries its own skills**: the round section stores the skills its
  * declared section was tagged with when the round was created, and re-tagging offers to rewrite
  * it, so a section counts toward what it was graded as evidence of even after the declaration
  * changes or loses the key.
@@ -73,7 +73,7 @@ export async function loadSkillEvidence(
       flags: true,
       sections: {
         select: {
-          skillId: true,
+          skillIds: true,
           sectionType: true,
           scoreEarned: true,
           editedScoreEarned: true,
@@ -110,7 +110,7 @@ export async function loadSkillEvidence(
         // The round's flags, and the section's own on a round written before flags were the
         // round's.
         flags: [...draft.flags, ...section.flags],
-        skillId: section.skillId,
+        skillIds: section.skillIds,
       });
     }
   }

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { isManualOnly, taskIsSelfMarked } from "@/lib/assignments/spec";
+import { declaredUnits, isManualOnly, taskIsSelfMarked } from "@/lib/assignments/spec";
 import { auditActor, auditEventData } from "@/lib/audit/record";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { inTransaction, type Tx } from "@/lib/prisma";
@@ -2202,6 +2202,145 @@ export const submissionsRouter = createTRPCRouter({
           .map((row) => ({ row, reason: asideReason(row) }))
           .filter((entry) => entry.reason !== null)
           .map((entry) => ({ ...decorate(entry.row), asideReason: entry.reason! })),
+      };
+    }),
+
+  /**
+   * One assignment's scores by section: a row per fellow on the roster, a score per section.
+   *
+   * **The section scores page.** The gradebook shows one total per fellow, which cannot say which
+   * question a class did worst on. This reads each fellow's score in every section the assignment
+   * declares, so the page can average each section and name the weakest.
+   *
+   * **Which review is read.** A fellow's review that is waiting to be released where there is
+   * one with a score in it, and otherwise their latest released review. An instructor reading a class before
+   * releasing its feedback needs the scores that are on the review screen now. `state` says which
+   * of the two a row holds, so the page can mark a row that is not released yet. The instructor's
+   * edited score is read where there is one.
+   *
+   * **A team's review reaches every member**, as it does on the Skills tabs: a member who does
+   * not hold the team's row reads the row its `teamSubmissionId` names.
+   *
+   * The roster and the cohort filter are the queue's: active enrollments, narrowed by the
+   * selection. Retired sections are left out, as they are from every point total.
+   */
+  sectionScores: instructorProcedure
+    .input(z.object({ assignmentId: z.string().uuid(), cohort: cohortSelectionInput }))
+    .query(async ({ ctx, input }) => {
+      const assignment = await teachableAssignment(ctx, input.assignmentId, {
+        id: true,
+        title: true,
+        courseId: true,
+        scoredSections: true,
+        course: { select: { programId: true } },
+      });
+      const programId = assignment.course.programId;
+      const sections = declaredUnits(assignment.scoredSections).map((unit) => ({
+        key: unit.key,
+        label: unit.label,
+        heading: unit.heading,
+        pointValue: unit.pointValue,
+      }));
+
+      const inSelection = await selectedStudentIds(
+        ctx.db,
+        programId,
+        parseCohortSelection(input.cohort),
+      );
+      const students = (
+        await ctx.db.enrollment.findMany({
+          where: { programId, status: "ACTIVE" },
+          select: { student: { select: personSelect } },
+          orderBy: { student: { displayName: "asc" } },
+        })
+      )
+        .map((enrollment) => enrollment.student)
+        .filter((student) => !inSelection || inSelection.has(student.id));
+
+      const submissions = await ctx.db.submission.findMany({
+        where: { assignmentId: assignment.id, studentId: { in: students.map((s) => s.id) } },
+        select: { id: true, studentId: true, teamSubmissionId: true },
+      });
+      // The rows that hold reviews: a submission's own, or its team's.
+      const holders = [...new Set(submissions.map((row) => row.teamSubmissionId ?? row.id))];
+      const drafts =
+        holders.length === 0
+          ? []
+          : await ctx.db.gradingDraft.findMany({
+              where: {
+                submissionId: { in: holders },
+                status: { in: ["READY", "NEEDS_MANUAL_REVIEW", "APPROVED"] },
+              },
+              select: {
+                submissionId: true,
+                status: true,
+                approvedAt: true,
+                createdAt: true,
+                sections: {
+                  select: { sectionKey: true, scoreEarned: true, editedScoreEarned: true },
+                },
+              },
+            });
+
+      /*
+        Per holder: the newest review waiting to be released, else the latest released one. A
+        waiting review with no score in any declared section is passed over: a round opened for a
+        resubmission starts with every score empty, and reading it would blank a fellow's released
+        scores and drop them from every average.
+      */
+      const keys = new Set(sections.map((section) => section.key));
+      const hasScore = (draft: (typeof drafts)[number]) =>
+        draft.sections.some(
+          (section) =>
+            section.sectionKey !== null &&
+            keys.has(section.sectionKey) &&
+            (section.editedScoreEarned ?? section.scoreEarned) !== null,
+        );
+      const chosen = new Map<string, (typeof drafts)[number]>();
+      const newer = (a: (typeof drafts)[number], b: (typeof drafts)[number]) => {
+        const waitingA = a.status !== "APPROVED";
+        const waitingB = b.status !== "APPROVED";
+        if (waitingA !== waitingB) return waitingA;
+        if (waitingA) return a.createdAt > b.createdAt;
+        return (a.approvedAt ?? a.createdAt) > (b.approvedAt ?? b.createdAt);
+      };
+      for (const draft of drafts) {
+        if (draft.status !== "APPROVED" && !hasScore(draft)) continue;
+        const held = chosen.get(draft.submissionId);
+        if (!held || newer(draft, held)) chosen.set(draft.submissionId, draft);
+      }
+
+      const submissionOf = new Map(submissions.map((row) => [row.studentId, row]));
+
+      return {
+        assignment: { id: assignment.id, title: assignment.title, courseId: assignment.courseId },
+        /** The assignment's sections in declared order: the table's columns. */
+        sections,
+        fellows: students.map((student) => {
+          const submission = submissionOf.get(student.id) ?? null;
+          const draft = submission
+            ? (chosen.get(submission.teamSubmissionId ?? submission.id) ?? null)
+            : null;
+          const scores: Record<string, number | null> = {};
+          for (const section of draft?.sections ?? []) {
+            if (section.sectionKey === null || !keys.has(section.sectionKey)) continue;
+            scores[section.sectionKey] = section.editedScoreEarned ?? section.scoreEarned;
+          }
+          return {
+            student,
+            /** The fellow's own submission row, which the page links to, or null with none. */
+            submissionId: submission?.id ?? null,
+            /** Whether the scores are released, still a draft, or absent. */
+            state:
+              draft === null
+                ? null
+                : draft.status === "APPROVED"
+                  ? ("released" as const)
+                  : ("draft" as const),
+            /** By section key. A section with no score yet is null or absent. */
+            scores,
+          };
+        }),
       };
     }),
 

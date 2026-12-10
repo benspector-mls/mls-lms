@@ -3,7 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import * as React from "react";
-import { ChevronRight, FileText, Layers, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronRight,
+  FileText,
+  Layers,
+  Loader2,
+  Pencil,
+  Plus,
+  Table2,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -35,7 +44,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { CATEGORY_META, UNIT_CATEGORIES, partCount, unitSectionId } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
-import { checkAttemptsHref, gradingQueueHref, newAssignmentHref } from "@/lib/links";
+import {
+  checkAttemptsHref,
+  gradingQueueHref,
+  newAssignmentHref,
+  sectionScoresHref,
+} from "@/lib/links";
 import { formatDueDateShort } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -711,6 +725,16 @@ function UnitSection({
                       <span className="w-36 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
                         {assignment.dueAt ? formatDueDateShort(assignment.dueAt) : "No due date"}
                       </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        aria-label={`Section scores for ${assignment.title}`}
+                        title="Section scores"
+                        render={<Link href={sectionScoresHref(courseId, assignment.id)} />}
+                      >
+                        <Table2 />
+                      </Button>
                       <AssignmentActions
                         courseId={courseId}
                         assignment={assignment}

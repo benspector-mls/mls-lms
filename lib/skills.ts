@@ -2,8 +2,9 @@
  * Skills: what each graded section is evidence of, and the arithmetic over that evidence.
  *
  * **The taxonomies live in three tables**, one taxonomy per discipline, groups under it, skills
- * under the groups, which admins author on the Skills screen. A section of an assignment names
- * the skill it is evidence of by id in `assignments.sections`. This module holds the pure
+ * under the groups and sub-skills under some skills, which admins author on the Skills screen. A
+ * section of an assignment names the skills and sub-skills it is evidence of by id in
+ * `assignments.scored_sections`. This module holds the pure
  * functions the Skills tabs need over evidence they have been handed.
  *
  * **Evidence is read, never stored.** A fellow's figure for a skill is computed at request time
@@ -47,8 +48,8 @@ export type SkillEvidence = {
   scorePossible: number | null;
   /** The round's flags, which are what the run raised about the whole piece of work. */
   flags: string[];
-  /** The skill the section's declaration on the assignment names, or null when it names none. */
-  skillId: string | null;
+  /** The skills and sub-skills the section was graded as evidence of; empty when it names none. */
+  skillIds: string[];
 };
 
 export type SkillFigure = {
@@ -58,14 +59,25 @@ export type SkillFigure = {
   sections: number;
   /**
    * Of the assignments with a section counted toward this skill, how many raised a detail flag.
-   * Kept on the Technical Writing figure and zero on every other.
+   * Kept on the Technical Writing figure and on its group's, and zero on every other.
    */
   flagged: number;
   flaggable: number;
 };
 
-/** The columns of a skill row the arithmetic reads. */
-export type SkillRow = { id: string; canonicalId: string };
+/**
+ * The taxonomy as the arithmetic reads it: groups, each holding its skills, each holding its
+ * sub-skills. A sub-skill is a skill one level down, such as "Writing a guard clause" under
+ * Python Programming.
+ */
+export type SkillTree = readonly {
+  id: string;
+  skills: readonly {
+    id: string;
+    canonicalId: string;
+    subSkills: readonly { id: string; canonicalId: string }[];
+  }[];
+}[];
 
 /** The figure a fellow with no evidence has: nothing earned over nothing, so the tab says so. */
 export const EMPTY_FIGURE: SkillFigure = {
@@ -76,44 +88,88 @@ export const EMPTY_FIGURE: SkillFigure = {
   flaggable: 0,
 };
 
+/** Where each skill and sub-skill of a taxonomy sits: its parent skill, if any, and its group. */
+function placesIn(groups: SkillTree): Map<string, { parentId: string | null; groupId: string }> {
+  const places = new Map<string, { parentId: string | null; groupId: string }>();
+  for (const group of groups) {
+    for (const skill of group.skills) {
+      places.set(skill.id, { parentId: null, groupId: group.id });
+      for (const sub of skill.subSkills) {
+        places.set(sub.id, { parentId: skill.id, groupId: group.id });
+      }
+    }
+  }
+  return places;
+}
+
 /**
- * The skill one piece of evidence counts toward, or null.
+ * What one piece of evidence counts toward: skills and sub-skills in one set, groups in another.
  *
- * A section counts its effective score toward the skill its declaration names. A section that
- * names no skill, names one that is not in the taxonomy being read, or has no score counts toward
- * nothing.
+ * A section counts its effective score toward every skill and sub-skill its tags name, toward the
+ * parent of every sub-skill they name, and toward the group of each. Each of those receives the
+ * section's whole score once, however many of the section's tags lead to it: a section tagged
+ * with two sub-skills of Python Programming adds its score to Python Programming once, and to the
+ * Implementation group once. A tag that is not in the taxonomy being read counts toward nothing,
+ * and so does a section with no score.
  */
-function countsToward(evidence: SkillEvidence, known: ReadonlySet<string>): string | null {
-  if (evidence.skillId === null || !known.has(evidence.skillId)) return null;
-  if (evidence.scoreEarned === null || evidence.scorePossible === null) return null;
-  return evidence.skillId;
+function countsToward(
+  evidence: SkillEvidence,
+  places: ReadonlyMap<string, { parentId: string | null; groupId: string }>,
+): { skills: Set<string>; groups: Set<string> } {
+  const skills = new Set<string>();
+  const groups = new Set<string>();
+  if (evidence.scoreEarned === null || evidence.scorePossible === null) return { skills, groups };
+  for (const id of evidence.skillIds) {
+    const place = places.get(id);
+    if (!place) continue;
+    skills.add(id);
+    if (place.parentId !== null) skills.add(place.parentId);
+    groups.add(place.groupId);
+  }
+  return { skills, groups };
 }
 
 function hasDetailFlag(evidence: SkillEvidence): boolean {
   return evidence.flags.some((flag) => (DETAIL_FLAGS as readonly string[]).includes(flag));
 }
 
+/** The Technical Writing skill of a taxonomy, with the group it sits in, or null without one. */
+function writingSkillOf(groups: SkillTree): { id: string; groupId: string } | null {
+  for (const group of groups) {
+    for (const skill of group.skills) {
+      for (const candidate of [skill, ...skill.subSkills]) {
+        if (candidate.canonicalId === WRITING_SKILL) return { id: candidate.id, groupId: group.id };
+      }
+    }
+  }
+  return null;
+}
+
+function add(figure: SkillFigure, evidence: SkillEvidence): void {
+  figure.earned = roundPoints(figure.earned + evidence.scoreEarned!);
+  figure.possible = roundPoints(figure.possible + evidence.scorePossible!);
+  figure.sections += 1;
+}
+
 /**
- * One fellow's figure for every skill, keyed by skill id. Every skill gets an entry, so a column
- * with nothing behind it reads as empty rather than missing.
+ * One fellow's figure for every skill and sub-skill, keyed by its id, and for every group, keyed
+ * by the group's id. Every one gets an entry, so a column with nothing behind it reads as empty
+ * rather than missing.
+ *
+ * A group's figure is counted from the sections themselves. Adding its skills' figures together
+ * would count a section tagged with two of the group's skills twice.
  */
 export function skillFigures(
   evidence: readonly SkillEvidence[],
-  skills: readonly SkillRow[],
-): Map<string, SkillFigure> {
-  const known = new Set(skills.map((skill) => skill.id));
-  const figures = new Map<string, SkillFigure>(
-    skills.map((skill) => [skill.id, { ...EMPTY_FIGURE }]),
+  groups: SkillTree,
+): { skills: Map<string, SkillFigure>; groups: Map<string, SkillFigure> } {
+  const places = placesIn(groups);
+  const bySkill = new Map<string, SkillFigure>(
+    [...places.keys()].map((id) => [id, { ...EMPTY_FIGURE }]),
   );
-
-  for (const item of evidence) {
-    const skillId = countsToward(item, known);
-    if (skillId === null) continue;
-    const figure = figures.get(skillId)!;
-    figure.earned = roundPoints(figure.earned + item.scoreEarned!);
-    figure.possible = roundPoints(figure.possible + item.scorePossible!);
-    figure.sections += 1;
-  }
+  const byGroup = new Map<string, SkillFigure>(
+    groups.map((group) => [group.id, { ...EMPTY_FIGURE }]),
+  );
 
   /*
     Assignments flagged for proofreading, counted per assignment rather than per section: the
@@ -121,25 +177,34 @@ export function skillFigures(
     one thing to be flagged. Only assignments with a section counted toward Technical Writing are
     counted, since that is the figure the count sits beside.
   */
-  const writing = skills.find((skill) => skill.canonicalId === WRITING_SKILL);
-  if (writing !== undefined) {
-    const flaggedBy = new Map<string, boolean>();
-    for (const item of evidence) {
-      if (countsToward(item, known) !== writing.id) continue;
+  const writing = writingSkillOf(groups);
+  const flaggedBy = new Map<string, boolean>();
+
+  for (const item of evidence) {
+    const toward = countsToward(item, places);
+    for (const id of toward.skills) add(bySkill.get(id)!, item);
+    for (const id of toward.groups) add(byGroup.get(id)!, item);
+    if (writing !== null && toward.skills.has(writing.id)) {
       flaggedBy.set(
         item.assignmentId,
         (flaggedBy.get(item.assignmentId) ?? false) || hasDetailFlag(item),
       );
     }
-    const figure = figures.get(writing.id)!;
-    figure.flaggable = flaggedBy.size;
-    figure.flagged = [...flaggedBy.values()].filter(Boolean).length;
   }
 
-  return figures;
+  if (writing !== null) {
+    const flaggable = flaggedBy.size;
+    const flagged = [...flaggedBy.values()].filter(Boolean).length;
+    for (const figure of [bySkill.get(writing.id)!, byGroup.get(writing.groupId)!]) {
+      figure.flaggable = flaggable;
+      figure.flagged = flagged;
+    }
+  }
+
+  return { skills: bySkill, groups: byGroup };
 }
 
-/** One contributing section on the record's history, under the skill it counted toward. */
+/** One contributing section on the record's history, under a skill or sub-skill it counted toward. */
 export type SkillHistoryLine = {
   skillId: string;
   assignmentId: string;
@@ -153,58 +218,36 @@ export type SkillHistoryLine = {
   flagged: boolean;
 };
 
-/** Every contributing section, oldest due date first, for the reading of development over a term. */
+/**
+ * Every contributing section, oldest due date first, for the reading of development over a term.
+ * A section has one line under each skill and sub-skill it counted toward.
+ */
 export function skillHistory(
   evidence: readonly SkillEvidence[],
-  skills: readonly SkillRow[],
+  groups: SkillTree,
 ): SkillHistoryLine[] {
-  const known = new Set(skills.map((skill) => skill.id));
-  const writingId = skills.find((skill) => skill.canonicalId === WRITING_SKILL)?.id ?? null;
+  const places = placesIn(groups);
+  const writingId = writingSkillOf(groups)?.id ?? null;
   const lines: SkillHistoryLine[] = [];
   for (const item of evidence) {
-    const skillId = countsToward(item, known);
-    if (skillId === null) continue;
-    lines.push({
-      skillId,
-      assignmentId: item.assignmentId,
-      assignmentTitle: item.assignmentTitle,
-      courseId: item.courseId,
-      submissionId: item.submissionId,
-      dueAt: item.dueAt,
-      earned: roundPoints(item.scoreEarned!),
-      possible: roundPoints(item.scorePossible!),
-      flagged: skillId === writingId && hasDetailFlag(item),
-    });
+    for (const skillId of countsToward(item, places).skills) {
+      lines.push({
+        skillId,
+        assignmentId: item.assignmentId,
+        assignmentTitle: item.assignmentTitle,
+        courseId: item.courseId,
+        submissionId: item.submissionId,
+        dueAt: item.dueAt,
+        earned: roundPoints(item.scoreEarned!),
+        possible: roundPoints(item.scorePossible!),
+        flagged: skillId === writingId && hasDetailFlag(item),
+      });
+    }
   }
   return lines.sort(
     (a, b) =>
       a.dueAt.getTime() - b.dueAt.getTime() || a.assignmentTitle.localeCompare(b.assignmentTitle),
   );
-}
-
-/**
- * One figure per group: its skills' figures added together, which is what the Fellows grid draws
- * a column of. The flag counts are the Technical Writing skill's, carried onto its group alone.
- */
-export function groupFigures(
-  figures: ReadonlyMap<string, SkillFigure>,
-  groups: readonly { id: string; skills: readonly { id: string }[] }[],
-): Map<string, SkillFigure> {
-  const result = new Map<string, SkillFigure>();
-  for (const group of groups) {
-    const total: SkillFigure = { ...EMPTY_FIGURE };
-    for (const skill of group.skills) {
-      const figure = figures.get(skill.id);
-      if (!figure) continue;
-      total.earned = roundPoints(total.earned + figure.earned);
-      total.possible = roundPoints(total.possible + figure.possible);
-      total.sections += figure.sections;
-      total.flagged += figure.flagged;
-      total.flaggable += figure.flaggable;
-    }
-    result.set(group.id, total);
-  }
-  return result;
 }
 
 /** Earned over possible, or null with nothing behind it. */

@@ -343,7 +343,8 @@ export function toScoredColumns(entries: Entry[]): ScoredColumns {
       pointValue: entry.pointValue,
     };
     if (typeof entry.heading === "string" && entry.heading !== "") section.heading = entry.heading;
-    if (typeof entry.skillId === "string" && entry.skillId !== "") section.skillId = entry.skillId;
+    if (typeof entry.skillId === "string" && entry.skillId !== "")
+      section.skillIds = [entry.skillId];
     if (!manual && Array.isArray(entry.tests) && entry.tests.length > 0) {
       section.tests = entry.tests;
     }

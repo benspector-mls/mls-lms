@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
-import { CalendarClock, Inbox, Pencil, UserMinus, Users } from "lucide-react";
+import { CalendarClock, Inbox, Pencil, Table2, UserMinus, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AssignmentPicker } from "@/components/instructor/assignment-picker";
@@ -23,7 +23,7 @@ import { DraftStatusBadge, LatenessBadge, SubmissionStatusBadge } from "@/compon
 import { Button } from "@/components/ui/button";
 import type { BatchState } from "@/hooks/use-batch-generate";
 import { useReleaseGrade } from "@/hooks/use-release-grade";
-import { editAssignmentHref, gradingQueueHref, studentHref } from "@/lib/links";
+import { editAssignmentHref, gradingQueueHref, sectionScoresHref, studentHref } from "@/lib/links";
 import type { CohortChoice } from "@/lib/programs/cohorts";
 import { displayNameOf } from "@/lib/people";
 import { draftStatusAddsSomething, formatDueDateShort } from "@/lib/status";
@@ -561,6 +561,19 @@ export function GradingQueue({
                   render={<Link href={editAssignmentHref(courseId, assignment.id)} />}
                 >
                   <Pencil />
+                </Button>
+              )}
+              {/* A task has no sections to score, so the table of section scores has nothing in it. */}
+              {assignment && !isTask && (
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8 shrink-0"
+                  aria-label={`Section scores for ${assignment.title}`}
+                  title="Section scores"
+                  render={<Link href={sectionScoresHref(courseId, assignment.id)} />}
+                >
+                  <Table2 />
                 </Button>
               )}
             </div>

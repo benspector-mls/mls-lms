@@ -390,7 +390,7 @@ describe("how a section is graded", () => {
           {
             ...codingSection,
             heading: "From Scratch",
-            skillId: "e7c1a1d0-0000-4000-8000-000000000002",
+            skillIds: ["e7c1a1d0-0000-4000-8000-000000000002"],
           },
         ],
       }),

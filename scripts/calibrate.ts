@@ -256,7 +256,7 @@ async function main() {
         label: question.label,
         heading: null,
         pointValue: question.possible,
-        skill: null,
+        skills: [],
         tests: null,
       })),
       {
@@ -264,7 +264,7 @@ async function main() {
         label: "Writing Quality",
         heading: null,
         pointValue: expected.writing!.possible,
-        skill: null,
+        skills: [],
         tests: null,
       },
     ];

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table";
 import { programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
-import { groupFigures, skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
+import { skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -41,9 +41,11 @@ const SKILL_REM = 9;
  *
  * **Groups across the top, and each opens into its skills.** A taxonomy has fifty skills, and a
  * grid that wide reads as nothing, so the grid starts with one column per group. The chevron on a
- * group's heading adds a column per skill in that group beside the group's own column, which
- * stays as the total, and a second press puts them away. Which groups are open is held here and
- * forgotten when the page is left.
+ * group's heading opens the group: its name moves to a row of its own across the top, and
+ * beneath it sit a Total column and a column per skill. A skill that holds sub-skills opens the
+ * same way, into a third row holding its Total and a column per sub-skill, so a reader three
+ * columns into Python Programming's sub-skills still sees which skill and which group they are
+ * in. Which groups and skills are open is held here and forgotten when the page is left.
  *
  * **Every column sorts.** A heading pressed once orders the roster by that column's share,
  * lowest first; pressed again, highest first; pressed a third time, the roster returns to name
@@ -92,7 +94,8 @@ export function ProgramSkills({
   */
   const rows: Row[] = data.fellows.map((fellow) => {
     const bySkill = new Map(Object.entries(fellow.figures) as [string, SkillFigure][]);
-    return { fellow, bySkill, byGroup: groupFigures(bySkill, groups) };
+    const byGroup = new Map(Object.entries(fellow.groupFigures) as [string, SkillFigure][]);
+    return { fellow, bySkill, byGroup };
   });
 
   const columns: Column[] = groups.flatMap((group) => {
@@ -107,16 +110,40 @@ export function ProgramSkills({
     if (!open.has(group.id)) return [own];
     return [
       own,
-      ...group.skills.map((skill): Column => ({
-        key: `skill:${skill.id}`,
-        title: skill.name,
-        kind: "skill",
-        group,
-        detailFlags: skill.canonicalId === WRITING_SKILL,
-        figure: (row) => row.bySkill.get(skill.id),
-      })),
+      ...group.skills.flatMap((skill): Column[] => {
+        const column = (
+          item: { id: string; name: string; canonicalId: string },
+          kind: "skill" | "subSkill",
+        ): Column => ({
+          key: `${kind}:${item.id}`,
+          title: item.name,
+          kind,
+          group,
+          detailFlags: item.canonicalId === WRITING_SKILL,
+          figure: (row) => row.bySkill.get(item.id),
+        });
+        if (!open.has(skill.id)) return [column(skill, "skill")];
+        return [column(skill, "skill"), ...skill.subSkills.map((sub) => column(sub, "subSkill"))];
+      }),
     ];
   });
+
+  const columnByKey = new Map(columns.map((column) => [column.key, column]));
+  /** A skill's columns while its group is open: itself, and its sub-skills when it is open too. */
+  const skillLeaves = (skill: Group["skills"][number]) =>
+    open.has(skill.id) ? skill.subSkills.length + 1 : 1;
+  /** An open group's columns: its total, and every skill's. */
+  const leafCount = (group: Group) =>
+    1 + group.skills.reduce((sum, skill) => sum + skillLeaves(skill), 0);
+  const openGroups = groups.filter((group) => open.has(group.id));
+  /** How many rows the header has: one, two with a group open, three with a skill open in it. */
+  const depth = openGroups.some((group) =>
+    group.skills.some((skill) => open.has(skill.id) && skill.subSkills.length > 0),
+  )
+    ? 3
+    : openGroups.length > 0
+      ? 2
+      : 1;
 
   const sorted = [...rows].sort((a, b) => {
     const byName = nameOf(a.fellow).localeCompare(nameOf(b.fellow));
@@ -129,11 +156,12 @@ export function ProgramSkills({
     );
   });
 
-  function toggleGroup(groupId: string) {
+  /** Opens or closes a group's skill columns, or a skill's sub-skill columns, by its id. */
+  function toggle(id: string) {
     setOpen((current) => {
       const next = new Set(current);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }
@@ -157,60 +185,120 @@ export function ProgramSkills({
             ))}
           </colgroup>
           <TableHeader>
+            {/*
+              Up to three rows. A closed group is one cell the height of the whole header. An open
+              group's name spans its columns in the first row, with "Total" and its skills beneath
+              it; an open skill's name spans its columns in the second row, with "Total" and its
+              sub-skills in the third. A name that spans columns opens and closes them, and the
+              cells beneath it sort.
+            */}
             <TableRow>
               <TableHead
+                rowSpan={depth}
                 className={cn(stickyColumn, "align-middle")}
                 aria-sort={ariaSort(sort, "name")}
               >
                 <SortButton label="Fellow" sortKey="name" sort={sort} onSort={setSort} />
               </TableHead>
-              {columns.map((column) => (
-                <TableHead
-                  key={column.key}
-                  aria-sort={ariaSort(sort, column.key)}
-                  className={cn(
-                    "h-auto py-1.5 align-middle text-xs font-normal whitespace-normal",
-                    column.kind === "group" ? "border-l-2 border-border" : "bg-muted/30",
-                  )}
-                >
-                  {column.kind === "group" ? (
-                    <span className="flex items-center justify-between gap-1">
-                      <SortButton
-                        label={column.title}
-                        sortKey={column.key}
+              {groups.map((group) =>
+                open.has(group.id) ? (
+                  <SpanningHead
+                    key={group.id}
+                    title={group.name}
+                    span={leafCount(group)}
+                    what={`the skills in ${group.name}`}
+                    className="border-l-2 border-border"
+                    onToggle={() => toggle(group.id)}
+                  />
+                ) : (
+                  <LeafHead
+                    key={group.id}
+                    column={columnByKey.get(`group:${group.id}`)!}
+                    label={group.name}
+                    rowSpan={depth}
+                    sort={sort}
+                    onSort={setSort}
+                    expand={{
+                      what: `the skills in ${group.name}`,
+                      onToggle: () => toggle(group.id),
+                    }}
+                  />
+                ),
+              )}
+            </TableRow>
+            {depth >= 2 && (
+              <TableRow>
+                {groups
+                  .filter((group) => open.has(group.id))
+                  .flatMap((group) => [
+                    <LeafHead
+                      key={`group:${group.id}`}
+                      column={columnByKey.get(`group:${group.id}`)!}
+                      label="Total"
+                      rowSpan={depth - 1}
+                      sort={sort}
+                      onSort={setSort}
+                    />,
+                    ...group.skills.map((skill) =>
+                      open.has(skill.id) && skill.subSkills.length > 0 ? (
+                        <SpanningHead
+                          key={skill.id}
+                          title={skill.name}
+                          span={skill.subSkills.length + 1}
+                          what={`the sub-skills in ${skill.name}`}
+                          className="bg-muted/30"
+                          onToggle={() => toggle(skill.id)}
+                        />
+                      ) : (
+                        <LeafHead
+                          key={skill.id}
+                          column={columnByKey.get(`skill:${skill.id}`)!}
+                          label={skill.name}
+                          rowSpan={depth - 1}
+                          sort={sort}
+                          onSort={setSort}
+                          expand={
+                            skill.subSkills.length > 0
+                              ? {
+                                  what: `the sub-skills in ${skill.name}`,
+                                  onToggle: () => toggle(skill.id),
+                                }
+                              : undefined
+                          }
+                        />
+                      ),
+                    ),
+                  ])}
+              </TableRow>
+            )}
+            {depth === 3 && (
+              <TableRow>
+                {groups
+                  .filter((group) => open.has(group.id))
+                  .flatMap((group) => group.skills)
+                  .filter((skill) => open.has(skill.id) && skill.subSkills.length > 0)
+                  .flatMap((skill) => [
+                    <LeafHead
+                      key={`skill:${skill.id}`}
+                      column={columnByKey.get(`skill:${skill.id}`)!}
+                      label="Total"
+                      rowSpan={1}
+                      sort={sort}
+                      onSort={setSort}
+                    />,
+                    ...skill.subSkills.map((sub) => (
+                      <LeafHead
+                        key={sub.id}
+                        column={columnByKey.get(`subSkill:${sub.id}`)!}
+                        label={sub.name}
+                        rowSpan={1}
                         sort={sort}
                         onSort={setSort}
                       />
-                      {/*
-                        The name sorts and the button at the cell's right edge opens, two presses
-                        on one heading. The same button the attendance grid uses to bring in
-                        earlier dates: its chevrons point to where the skill columns will appear,
-                        to the right, and back the other way while they are showing.
-                      */}
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-7 shrink-0"
-                        onClick={() => toggleGroup(column.group.id)}
-                        aria-expanded={open.has(column.group.id)}
-                        aria-label={`${open.has(column.group.id) ? "Hide" : "Show"} the skills in ${column.title}`}
-                        title={`${open.has(column.group.id) ? "Hide" : "Show"} the skills in ${column.title}`}
-                      >
-                        {open.has(column.group.id) ? <ChevronsLeft /> : <ChevronsRight />}
-                      </Button>
-                    </span>
-                  ) : (
-                    <SortButton
-                      label={column.title}
-                      sortKey={column.key}
-                      sort={sort}
-                      onSort={setSort}
-                    />
-                  )}
-                </TableHead>
-              ))}
-            </TableRow>
+                    )),
+                  ])}
+              </TableRow>
+            )}
           </TableHeader>
           <TableBody>
             {sorted.map((row) => (
@@ -219,13 +307,7 @@ export function ProgramSkills({
                   <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
                 </TableCell>
                 {columns.map((column) => (
-                  <TableCell
-                    key={column.key}
-                    className={cn(
-                      "align-top",
-                      column.kind === "group" ? "border-l-2 border-border" : "bg-muted/30",
-                    )}
-                  >
+                  <TableCell key={column.key} className={cn("align-top", columnTone(column))}>
                     <SkillFigureCell figure={column.figure(row)} detailFlags={column.detailFlags} />
                   </TableCell>
                 ))}
@@ -246,19 +328,131 @@ type Row = {
 };
 
 /**
- * One column of the grid: a group's total, or one skill of a group that has been opened. The
+ * One column of the grid: a group's total, one skill of a group that has been opened, or one
+ * sub-skill of a skill that has been opened. The
  * header, the cells and the sort all read this one list, so a column cannot be drawn under one
  * heading and sorted by another's figure.
  */
 type Column = {
   key: string;
   title: string;
-  kind: "group" | "skill";
+  kind: "group" | "skill" | "subSkill";
   group: Group;
   /** Whether the cell prints the proofreading count: Technical Writing and its group only. */
   detailFlags: boolean;
   figure: (row: Row) => SkillFigure | undefined;
 };
+
+/** A group's column starts a block; skills and sub-skills are shaded in two steps beneath it. */
+function columnTone(column: Column): string {
+  if (column.kind === "group") return "border-l-2 border-border";
+  return column.kind === "skill" ? "bg-muted/30" : "bg-muted/60";
+}
+
+/**
+ * The heading of one column of figures: a name that sorts, and for a closed group or a closed
+ * skill with sub-skills, the button that opens it.
+ */
+function LeafHead({
+  column,
+  label,
+  rowSpan,
+  sort,
+  onSort,
+  expand,
+}: {
+  column: Column;
+  /** What the cell reads: the column's own name, or "Total" beneath a name that spans it. */
+  label: string;
+  rowSpan: number;
+  sort: Sort | null;
+  onSort: (sort: Sort | null) => void;
+  expand?: { what: string; onToggle: () => void };
+}) {
+  return (
+    <TableHead
+      rowSpan={rowSpan}
+      aria-sort={ariaSort(sort, column.key)}
+      className={cn(
+        "h-auto py-1.5 align-bottom text-xs font-normal whitespace-normal",
+        columnTone(column),
+      )}
+    >
+      <span className="flex items-center justify-between gap-1">
+        <SortButton
+          label={label}
+          sortLabel={column.title}
+          sortKey={column.key}
+          sort={sort}
+          onSort={onSort}
+        />
+        {expand && <ExpandButton open={false} what={expand.what} onToggle={expand.onToggle} />}
+      </span>
+    </TableHead>
+  );
+}
+
+/** The name of an open group or an open skill, across the columns beneath it, with the button that closes it. */
+function SpanningHead({
+  title,
+  span,
+  what,
+  className,
+  onToggle,
+}: {
+  title: string;
+  span: number;
+  what: string;
+  className?: string;
+  onToggle: () => void;
+}) {
+  return (
+    <TableHead
+      colSpan={span}
+      className={cn("h-auto py-1 align-middle text-xs font-medium text-foreground", className)}
+    >
+      {/*
+        Stuck just right of the frozen fellow column while the table scrolls sideways, so the name
+        stays readable for as long as any of its columns is on screen. The cell is the box the
+        name sticks inside, so the next group's or skill's name takes its place once this cell
+        has scrolled away.
+      */}
+      <span
+        className="sticky flex w-fit items-center gap-1"
+        style={{ left: `${FELLOW_REM + 0.5}rem` }}
+      >
+        {title}
+        <ExpandButton open what={what} onToggle={onToggle} />
+      </span>
+    </TableHead>
+  );
+}
+
+function ExpandButton({
+  open,
+  what,
+  onToggle,
+}: {
+  open: boolean;
+  /** What the button shows or hides, as the end of a sentence: "the skills in Implementation". */
+  what: string;
+  onToggle: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className="size-7 shrink-0"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`${open ? "Hide" : "Show"} ${what}`}
+      title={`${open ? "Hide" : "Show"} ${what}`}
+    >
+      {open ? <ChevronsLeft /> : <ChevronsRight />}
+    </Button>
+  );
+}
 
 // ===========================================================================
 // Sorting
@@ -298,11 +492,14 @@ function nameOf(fellow: Fellow): string {
 
 function SortButton({
   label,
+  sortLabel,
   sortKey,
   sort,
   onSort,
 }: {
   label: string;
+  /** What a screen reader hears the column called, where `label` is only "Total". */
+  sortLabel?: string;
   sortKey: string;
   sort: Sort | null;
   onSort: (sort: Sort | null) => void;
@@ -313,7 +510,7 @@ function SortButton({
     <button
       type="button"
       onClick={() => onSort(nextSort(sort, sortKey))}
-      aria-label={`Sort by ${label.toLowerCase()}`}
+      aria-label={`Sort by ${(sortLabel ?? label).toLowerCase()}`}
       className={cn(
         "flex min-w-0 items-center gap-1 rounded-sm text-left transition-colors hover:text-foreground",
         active ? "text-foreground" : "text-muted-foreground",

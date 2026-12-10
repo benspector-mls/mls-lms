@@ -1655,7 +1655,7 @@ model Assignment {
   gradesCreatedFiles    Boolean  @default(false) @map("grades_created_files")
   /// The declared sections, each one scored unit:
   /// [{ "key": "a1b2c3d4", "label": "Question 1", "heading": "Short Response",
-  ///    "pointValue": 3, "skillId": "...", "grading": "ai", "tests": [...] }]
+  ///    "pointValue": 3, "skillIds": ["..."], "grading": "ai", "tests": [...] }]
   /// Null until `convert:sections` has written it for an assignment saved before this column.
   scoredSections        Json?    @map("scored_sections")
 
@@ -2161,12 +2161,13 @@ model GradingDraftSection {
   /// The heading the declared section sat under when the round was created, so the comment and
   /// the review screen group it the same way after the declaration is edited or loses the key.
   heading        String?
-  /// The skill the declared section was tagged with when the round was created: what this score
+  /// The skills the declared section was tagged with when the round was created: what this score
   /// is evidence of, read by the Skills tabs. Copied rather than looked up so a round outlives
   /// the key it was graded under; re-tagging a section offers to rewrite it on every round
-  /// carrying the same key. Null where the section was untagged.
-  skillId        String? @map("skill_id") @db.Uuid
-  skill          Skill?  @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  /// carrying the same key. Empty where the section was untagged. A list of ids with no foreign
+  /// key, as the declaration's own list is; `skills.removeSkill` refuses to delete a skill that
+  /// any round section names.
+  skillIds       String[] @default([]) @map("skill_ids") @db.Uuid
   /// The instrument that filled this section — a type from lib/section-types.ts — or `manual`
   /// for a section an instructor scored. On a section written before keys it holds the type for
   /// a generated section and the declared label for a hand-graded one.
@@ -2236,7 +2237,7 @@ model GradingDraftSection {
   rubricVersion  RubricVersion?  @relation(fields: [rubricVersionId], references: [id], onDelete: Restrict)
   ruleSetVersion RuleSetVersion? @relation(fields: [ruleSetVersionId], references: [id], onDelete: Restrict)
 
-  @@index([skillId])
+  @@index([skillIds], type: Gin)
   @@index([rubricVersionId])
   @@index([ruleSetVersionId])
   @@map("grading_draft_sections")
@@ -3089,8 +3090,8 @@ model CompetencyEntry {
 // ---------------------------------------------------------------------------
 // Skills: one taxonomy per discipline, groups under it, skills under the groups.
 //
-// What a graded section is evidence of. Every section of an assignment names one skill by id in
-// `assignments.sections`, and the Skills tabs read a fellow's figures from the approved rounds at
+// What a graded section is evidence of. Every section of an assignment names its skills by id in
+// `assignments.scored_sections`, and the Skills tabs read a fellow's figures from the approved rounds at
 // request time (`lib/skills.ts`); nothing here holds evidence. Admins write the three levels on
 // the Skills screen. The seed is the taxonomy documents in the curriculum repository
 // (`skills-taxonomy-swe.csv`, `skills-taxonomy-da.csv`), and `canonicalId` is the identifier a
@@ -3142,6 +3143,11 @@ model SkillGroup {
 }
 
 /// One graded skill: what a section of an assignment is tagged with.
+///
+/// A skill may hold sub-skills, which are skill rows whose `parentSkillId` names it: "Writing a
+/// guard clause" under Python Programming. A sub-skill is tagged the same way a skill is, and a
+/// section tagged with a sub-skill also counts toward its parent. The levels stop there: a
+/// sub-skill has no sub-skills, and it sits in its parent's group. The router checks both on save.
 model Skill {
   id String @id @default(uuid()) @db.Uuid
 
@@ -3161,11 +3167,11 @@ model Skill {
   /// What the skill is, in one or two sentences: the definition the taxonomy document gives it.
   definition String
 
-  /// Where the skill sits in its group.
+  /// Where the skill sits in its group, or a sub-skill among its parent's sub-skills.
   position Int
 
-  /// The round sections graded as evidence of this skill. A skill with any cannot be deleted.
-  roundSections GradingDraftSection[]
+  /// The skill this is a sub-skill of, or null for a skill that sits directly in its group.
+  parentSkillId String? @map("parent_skill_id") @db.Uuid
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3174,8 +3180,12 @@ model Skill {
   /// a taxonomy is never removed while it has skills.
   taxonomy SkillTaxonomy @relation(fields: [taxonomyId], references: [id], onDelete: Restrict)
   group    SkillGroup    @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  /// `Restrict`: a skill is emptied of its sub-skills before it is removed.
+  parent   Skill?        @relation("SubSkills", fields: [parentSkillId], references: [id], onDelete: Restrict)
+  subSkills Skill[]      @relation("SubSkills")
 
   @@unique([taxonomyId, canonicalId])
+  @@index([parentSkillId])
   @@index([groupId, position])
   @@map("skills")
   @@schema("public")

@@ -269,28 +269,31 @@ export function repositorySource(assignment: {
 const pointValue = z.number().int().positive();
 
 /**
- * What every section has, however it is graded: a key, a label, a point value, and the skill it
- * is evidence of.
+ * What every section has, however it is graded: a key, a label, a point value, and the skills
+ * it is evidence of.
  *
  * **A section is one scored unit** — a question of a short response, an exercise of a coding
  * assignment, a criterion of a rubric — and the same shape whether the model or an instructor
  * scores it. `key` is what a grading round's section remembers, so renaming a label or
  * re-tagging a section never orphans a round already graded; the form writes one when the
  * section is created and nothing shows it. `heading` is the heading the section sits under, for
- * the report and the editor to group by. `skillId` names the skill the score counts toward on
- * the Skills tabs, which is a reading of the grade rather than a way of producing it; absent
- * means the score counts toward nothing there.
+ * the report and the editor to group by. `skillIds` names the skills and sub-skills the score
+ * counts toward on the Skills tabs, which is a reading of the grade rather than a way of
+ * producing it; absent means the score counts toward nothing there.
  *
  * **A key is any text.** `newSectionKey` writes eight hexadecimal characters for a new section,
  * and a section converted from an earlier shape keeps the value its reviews already store, such
  * as `coding_algorithm` or `Total Score`, so the schema checks only that a key is there.
  */
+/** The most skills one section names: more than a section is evidence of, and a bound on the list. */
+export const MAX_SECTION_SKILLS = 12;
+
 const sectionCore = {
   key: z.string().min(1).max(160),
   label: z.string().min(1).max(160),
   heading: z.string().min(1).max(160).optional(),
   pointValue,
-  skillId: z.string().uuid().optional(),
+  skillIds: z.array(z.string().uuid()).min(1).max(MAX_SECTION_SKILLS).optional(),
 };
 
 /**
@@ -421,7 +424,8 @@ export type DeclaredUnit = {
   /** Whether the model or an instructor scores it. */
   grading: "ai" | "manual";
   pointValue: number;
-  skillId: string | null;
+  /** The skills and sub-skills the section is tagged with; empty means it is tagged with none. */
+  skillIds: string[];
   /** The tests that count toward this section alone; empty means it chose none. */
   tests: DeclaredTest[];
 };
@@ -465,11 +469,17 @@ function unitsOf(entries: Record<string, unknown>[]): DeclaredUnit[] {
         heading: typeof entry.heading === "string" && entry.heading !== "" ? entry.heading : null,
         grading: entry.grading === "manual" ? ("manual" as const) : ("ai" as const),
         pointValue: entry.pointValue,
-        skillId: typeof entry.skillId === "string" && entry.skillId !== "" ? entry.skillId : null,
+        skillIds: readSkillIds(entry.skillIds),
         tests: readDeclaredTests(entry.tests),
       },
     ];
   });
+}
+
+/** The skill ids of one stored section: every text entry of its list, each once. */
+export function readSkillIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((id): id is string => typeof id === "string" && id !== ""))];
 }
 
 /** How each section of a stored `scored_sections` column is graded, leaving out retired ones. */

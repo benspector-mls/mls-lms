@@ -69,7 +69,7 @@ export type KeptSection = {
   sectionKey: string;
   label: string;
   heading: string | null;
-  skillId: string | null;
+  skillIds: string[];
   sectionType: string;
   reportMarkdown: string | null;
   editedReportMarkdown: string | null;
@@ -79,7 +79,7 @@ export type NewSection = {
   sectionKey: string;
   label: string;
   heading: string | null;
-  skillId: string | null;
+  skillIds: string[];
   sectionType: string;
   reportMarkdown: string | null;
   scoreEarned: number | null;
@@ -223,7 +223,7 @@ export function planRound(
         sectionKey: unit.key,
         label: unit.label,
         heading: unit.heading,
-        skillId: unit.skillId,
+        skillIds: unit.skillIds,
         sectionType: "manual",
         reportMarkdown:
           section.reportMarkdown === null ? null : withoutStatedScoreLines(section.reportMarkdown),
@@ -257,7 +257,7 @@ export function planRound(
           sectionKey: unit.key,
           label: unit.label,
           heading: unit.heading,
-          skillId: unit.skillId,
+          skillIds: unit.skillIds,
           // The stored section's own type, which the report's title is read from. The writing
           // row keeps the type the writing score had.
           sectionType: row.criterion.toLowerCase().includes("writing")
@@ -385,7 +385,7 @@ async function main() {
               sectionKey: kept.sectionKey,
               label: kept.label,
               heading: kept.heading,
-              skillId: kept.skillId,
+              skillIds: kept.skillIds,
               sectionType: kept.sectionType,
               reportMarkdown: kept.reportMarkdown,
               editedReportMarkdown: kept.editedReportMarkdown,

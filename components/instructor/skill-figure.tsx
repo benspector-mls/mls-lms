@@ -57,9 +57,10 @@ export function SkillRuleNote() {
   return (
     <p className="text-xs text-muted-foreground">
       Points earned over points possible on every approved section tagged with each skill, so far
-      this term. A section counts toward the skill its assignment tags it with, and toward nothing
-      when it is tagged with none. Proofreading flagged counts the assignments with a section tagged
-      Technical Writing whose report raised a spelling, grammar or rendering flag.
+      this term. A section counts its whole score toward every skill its assignment tags it with,
+      toward the skill a tagged sub-skill belongs to, and once toward each group. A section tagged
+      with nothing counts toward nothing. Proofreading flagged counts the assignments with a section
+      tagged Technical Writing whose report raised a spelling, grammar or rendering flag.
     </p>
   );
 }

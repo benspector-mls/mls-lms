@@ -1,6 +1,5 @@
 import {
   DETAIL_FLAGS,
-  groupFigures,
   skillFigures,
   skillHistory,
   skillShare,
@@ -12,18 +11,38 @@ import {
  * What a graded section is evidence of, and how the evidence adds up.
  *
  * The rule is small and every clause of it is a decision somebody could reasonably have made the
- * other way, so each is held here: a section counts toward the skill its declaration names and
- * toward nothing when it names none or names one outside the taxonomy, the proofreading count is
+ * other way, so each is held here: a section counts toward every skill its declaration names,
+ * toward the parent of a sub-skill it names and once toward each group, and toward nothing when
+ * it names none or names one outside the taxonomy, the proofreading count is
  * per short response and sits on Technical Writing alone, and nothing is colored, banded, or held
  * back under a minimum.
  */
 
-const skills = [
-  { id: "py", canonicalId: "python-programming" },
-  { id: "tw", canonicalId: WRITING_SKILL },
-  { id: "rt", canonicalId: "reading-a-traceback" },
-  { id: "sr", canonicalId: "self-reflection" },
+/** Two groups. Python Programming holds two sub-skills; no other skill holds any. */
+const groups = [
+  {
+    id: "g1",
+    skills: [
+      {
+        id: "py",
+        canonicalId: "python-programming",
+        subSkills: [
+          { id: "guard", canonicalId: "writing-a-guard-clause" },
+          { id: "acc", canonicalId: "writing-an-accumulator" },
+        ],
+      },
+      { id: "rt", canonicalId: "reading-a-traceback", subSkills: [] },
+    ],
+  },
+  {
+    id: "g2",
+    skills: [
+      { id: "tw", canonicalId: WRITING_SKILL, subSkills: [] },
+      { id: "sr", canonicalId: "self-reflection", subSkills: [] },
+    ],
+  },
 ];
+const everyId = ["py", "guard", "acc", "rt", "tw", "sr"];
 
 const base = {
   studentId: "s",
@@ -36,9 +55,14 @@ const base = {
   flags: [] as string[],
 };
 
-const section = (skillId: string | null, earned: number | null, possible = 3): SkillEvidence => ({
+/** One section tagged with one skill, with several, or with none. */
+const section = (
+  tags: string | string[] | null,
+  earned: number | null,
+  possible = 3,
+): SkillEvidence => ({
   ...base,
-  skillId,
+  skillIds: tags === null ? [] : typeof tags === "string" ? [tags] : tags,
   scoreEarned: earned,
   scorePossible: possible,
 });
@@ -46,7 +70,7 @@ const section = (skillId: string | null, earned: number | null, possible = 3): S
 describe("skillFigures", () => {
   it("counts each section toward the skill its declaration names", () => {
     const evidence = [section("py", 3), section("py", 2), section("tw", 2)];
-    const figures = skillFigures(evidence, skills);
+    const figures = skillFigures(evidence, groups).skills;
     expect(figures.get("py")).toEqual({
       earned: 5,
       possible: 6,
@@ -59,13 +83,13 @@ describe("skillFigures", () => {
 
   it("counts a section that names no skill, or a skill outside the taxonomy, toward nothing", () => {
     const evidence = [section(null, 9, 10), section("other-discipline", 9, 10)];
-    const figures = skillFigures(evidence, skills);
+    const figures = skillFigures(evidence, groups).skills;
     for (const figure of figures.values()) expect(figure.sections).toBe(0);
   });
 
   it("skips a section with no score and keeps the rest", () => {
     const evidence = [section("rt", null), section("rt", 1)];
-    expect(skillFigures(evidence, skills).get("rt")).toMatchObject({
+    expect(skillFigures(evidence, groups).skills.get("rt")).toMatchObject({
       earned: 1,
       possible: 3,
       sections: 1,
@@ -78,38 +102,74 @@ describe("skillFigures", () => {
       // The round's flags sit on every section of the round; one assignment is one thing flagged.
       { ...section("rt", 3), flags: ["UNDERSTANDING", "MECHANICAL"] },
       { ...section("tw", 1), flags: ["UNDERSTANDING", "MECHANICAL"] },
-      { ...second, skillId: "rt", scoreEarned: 3, scorePossible: 3 },
-      { ...second, skillId: "tw", scoreEarned: 3, scorePossible: 3 },
+      { ...second, skillIds: ["rt"], scoreEarned: 3, scorePossible: 3 },
+      { ...second, skillIds: ["tw"], scoreEarned: 3, scorePossible: 3 },
       // Flagged, but with no section toward Technical Writing: not counted either way.
       { ...section("py", 3), assignmentId: "a3", flags: ["MARKDOWN"] },
     ];
-    const figures = skillFigures(evidence, skills);
+    const figures = skillFigures(evidence, groups).skills;
     expect(figures.get("tw")).toMatchObject({ flagged: 1, flaggable: 2 });
     expect(figures.get("rt")).toMatchObject({ flagged: 0, flaggable: 0 });
     expect(figures.get("py")).toMatchObject({ flagged: 0, flaggable: 0 });
   });
 
-  it("sums a group's skills into one figure, carrying the flag counts", () => {
+  it("counts a group's sections into one figure, carrying the flag counts", () => {
     const figures = skillFigures(
       [section("py", 2), section("rt", 1), { ...section("tw", 3), flags: ["MARKDOWN"] }],
-      skills,
-    );
-    const groups = groupFigures(figures, [
-      { id: "g1", skills: [{ id: "py" }, { id: "rt" }] },
-      { id: "g2", skills: [{ id: "tw" }, { id: "sr" }] },
-    ]);
-    expect(groups.get("g1")).toEqual({ earned: 3, possible: 6, sections: 2, flagged: 0, flaggable: 0 });
-    expect(groups.get("g2")).toEqual({ earned: 3, possible: 3, sections: 1, flagged: 1, flaggable: 1 });
+      groups,
+    ).groups;
+    expect(figures.get("g1")).toEqual({
+      earned: 3,
+      possible: 6,
+      sections: 2,
+      flagged: 0,
+      flaggable: 0,
+    });
+    expect(figures.get("g2")).toEqual({
+      earned: 3,
+      possible: 3,
+      sections: 1,
+      flagged: 1,
+      flaggable: 1,
+    });
+  });
+
+  it("counts a section's whole score toward every skill it names", () => {
+    const figures = skillFigures([section(["rt", "sr"], 2)], groups);
+    expect(figures.skills.get("rt")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.skills.get("sr")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.groups.get("g1")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.groups.get("g2")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+  });
+
+  it("counts a sub-skill's section toward its parent skill as well", () => {
+    const figures = skillFigures([section("guard", 2), section("py", 3)], groups).skills;
+    expect(figures.get("guard")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.get("acc")).toMatchObject({ sections: 0 });
+    expect(figures.get("py")).toMatchObject({ earned: 5, possible: 6, sections: 2 });
+  });
+
+  it("counts a section once toward a skill and a group, however many of its tags lead there", () => {
+    // Two sub-skills of one skill, the skill itself, and a second skill of the same group.
+    const figures = skillFigures([section(["guard", "acc", "py", "rt"], 2)], groups);
+    expect(figures.skills.get("guard")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.skills.get("acc")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.skills.get("py")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
+    expect(figures.groups.get("g1")).toMatchObject({ earned: 2, possible: 3, sections: 1 });
   });
 
   it("gives every skill an entry, with nothing behind it when nothing counts", () => {
-    const figures = skillFigures([], skills);
-    expect([...figures.keys()].sort()).toEqual(skills.map((skill) => skill.id).sort());
+    const figures = skillFigures([], groups);
+    expect([...figures.skills.keys()].sort()).toEqual([...everyId].sort());
+    expect([...figures.groups.keys()]).toEqual(["g1", "g2"]);
   });
 
   it("rounds half points added in floating point", () => {
     const evidence = [section("py", 0.1, 1), section("py", 0.2, 1)];
-    expect(skillFigures(evidence, skills).get("py")).toMatchObject({ earned: 0.3, possible: 2 });
+    expect(skillFigures(evidence, groups).skills.get("py")).toMatchObject({
+      earned: 0.3,
+      possible: 2,
+    });
   });
 });
 
@@ -127,14 +187,21 @@ describe("skillHistory", () => {
       section("rt", 1),
       section(null, 5, 5),
     ];
-    const lines = skillHistory(evidence, skills);
-    expect(lines.map((line) => [line.assignmentTitle, line.skillId, line.earned, line.flagged])).toEqual([
+    const lines = skillHistory(evidence, groups);
+    expect(
+      lines.map((line) => [line.assignmentTitle, line.skillId, line.earned, line.flagged]),
+    ).toEqual([
       ["Loops", "tw", 2, true],
       ["Loops", "rt", 1, false],
       ["Scope", "py", 3, false],
     ]);
     expect(lines[0]).toMatchObject({ courseId: "course", submissionId: "sub-1", possible: 3 });
     expect(lines[2]).toMatchObject({ submissionId: "sub-2" });
+  });
+
+  it("lists a sub-skill's section under the sub-skill and under its parent", () => {
+    const lines = skillHistory([section(["guard", "acc"], 2)], groups);
+    expect(lines.map((line) => line.skillId).sort()).toEqual(["acc", "guard", "py"]);
   });
 });
 

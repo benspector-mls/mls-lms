@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -17,12 +18,13 @@ type Taxonomies = RouterOutputs["skills"]["all"];
 type Taxonomy = Taxonomies[number];
 type Group = Taxonomy["groups"][number];
 type Skill = Group["skills"][number];
+type SubSkill = Skill["subSkills"][number];
 
 /**
  * Writing the skills taxonomies: one tab per discipline, and under it the groups with their
- * skills.
+ * skills, and each skill's sub-skills beneath it.
  *
- * **Editing this changes no grade.** A section of an assignment names its skill by id, and the
+ * **Editing this changes no grade.** A section of an assignment names its skills by id, and the
  * Skills tabs read a fellow's figures from approved rounds at request time, so renaming a skill
  * renames it on every tab at once and nothing else moves. The two things that could lose data are
  * refused by the procedures and not offered here: a skill that an assignment's section names
@@ -45,10 +47,10 @@ export function SkillTaxonomyAdmin({ taxonomies }: { taxonomies: Taxonomies }) {
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border border-border bg-muted/30 p-4">
         <p className="text-sm">
-          One taxonomy per fellowship. Every section of an assignment is tagged with one skill from
-          its program&apos;s taxonomy, and the Skills tabs add up the tagged sections. Renaming a
-          skill changes no grade. A skill that an assignment names cannot be deleted until the
-          assignment is re-tagged.
+          One taxonomy per fellowship. Every section of an assignment is tagged with skills from its
+          program&apos;s taxonomy, and the Skills tabs add up the tagged sections. Renaming a skill
+          changes no grade. A skill that an assignment names cannot be deleted until the assignment
+          is re-tagged.
         </p>
       </div>
 
@@ -127,7 +129,15 @@ function GroupCard({ group }: { group: Group }) {
 
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap items-center gap-2">
+      {/*
+        Stuck under the shell's header while the group is being read, with the current skill's
+        heading stuck beneath it, so an admin far down Python Programming's sub-skills still sees
+        "Implementation" and "Python Programming". One line of a fixed height, because the
+        skill heading's offset is that height. The negative margins let the opaque background
+        reach the card's edges, so rows passing behind are covered. `--outline-chrome` is the
+        height of everything the shell sticks above a page.
+      */}
+      <div className="sticky top-(--outline-chrome) z-2 -mx-4 -mt-4 flex h-12 items-center gap-2 rounded-t-lg border-b border-border bg-background px-4">
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
@@ -174,13 +184,18 @@ function GroupCard({ group }: { group: Group }) {
           {held > 0 && (
             <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
               {group.skills.map((skill) => (
-                <SkillRow key={skill.id} skill={skill} />
+                <SkillRow key={skill.id} skill={skill} subSkills={skill.subSkills} />
               ))}
             </ul>
           )}
 
           {adding ? (
-            <SkillForm groupId={group.id} skill={null} onDone={() => setAdding(false)} />
+            <SkillForm
+              groupId={group.id}
+              parent={null}
+              skill={null}
+              onDone={() => setAdding(false)}
+            />
           ) : (
             <Button
               type="button"
@@ -200,12 +215,17 @@ function GroupCard({ group }: { group: Group }) {
   );
 }
 
-/** One skill: name, canonical id, definition, and the way to change or delete it. */
-function SkillRow({ skill }: { skill: Skill }) {
+/**
+ * One skill or sub-skill: name, canonical id, definition, and the way to change or delete it. A
+ * skill also lists its sub-skills beneath it and offers to add one; `subSkills` is null on a
+ * sub-skill's own row, because a sub-skill holds none.
+ */
+function SkillRow({ skill, subSkills }: { skill: SubSkill; subSkills: SubSkill[] | null }) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 
   const [editing, setEditing] = React.useState(false);
+  const [adding, setAdding] = React.useState(false);
 
   const remove = useMutation(
     trpc.skills.removeSkill.mutationOptions(
@@ -215,35 +235,81 @@ function SkillRow({ skill }: { skill: Skill }) {
 
   return (
     <li className="flex flex-col gap-2 px-3 py-2">
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-sm">
-            <span className="font-medium">{skill.name}</span>
-            <span className="ml-2 font-mono text-xs text-muted-foreground">
-              {skill.canonicalId}
-            </span>
-          </span>
-          {skill.definition !== "" && (
-            <span className="text-xs text-muted-foreground">{skill.definition}</span>
-          )}
-        </div>
+      {/*
+        A skill's name line sticks beneath its group's heading until the next skill's pushes it
+        away. A sub-skill's does not: it is a few lines tall, and three stuck headings would
+        leave little of the screen for the list. The definition sits beneath the line and stays
+        in the page, since a stuck definition would cover the sub-skills it introduces.
+      */}
+      <div
+        className={cn(
+          "flex items-center gap-2",
+          subSkills !== null &&
+            "sticky top-[calc(var(--outline-chrome)+3rem)] z-1 -mx-3 -mt-2 border-b border-border bg-background px-3 py-1.5",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate text-sm">
+          <span className="font-medium">{skill.name}</span>
+          <span className="ml-2 font-mono text-xs text-muted-foreground">{skill.canonicalId}</span>
+        </span>
 
         <Button type="button" variant="ghost" size="xs" onClick={() => setEditing(true)}>
           Edit
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          disabled={remove.isPending}
-          onClick={() => remove.mutate({ skillId: skill.id })}
-          className="text-destructive hover:text-destructive"
-        >
-          Delete
-        </Button>
+        {/* Only offered on a skill with no sub-skills, as a group's Delete is on an empty group. */}
+        {(subSkills === null || subSkills.length === 0) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ skillId: skill.id })}
+            className="text-destructive hover:text-destructive"
+          >
+            Delete
+          </Button>
+        )}
       </div>
 
-      {editing && <SkillForm groupId={null} skill={skill} onDone={() => setEditing(false)} />}
+      {skill.definition !== "" && (
+        <span className="text-xs text-muted-foreground">{skill.definition}</span>
+      )}
+
+      {editing && (
+        <SkillForm groupId={null} parent={null} skill={skill} onDone={() => setEditing(false)} />
+      )}
+
+      {subSkills !== null && (
+        <div className="flex flex-col gap-2 pl-4">
+          {subSkills.length > 0 && (
+            <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+              {subSkills.map((sub) => (
+                <SkillRow key={sub.id} skill={sub} subSkills={null} />
+              ))}
+            </ul>
+          )}
+          {adding ? (
+            <SkillForm
+              groupId={skill.groupId}
+              parent={skill}
+              skill={null}
+              onDone={() => setAdding(false)}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="self-start"
+              onClick={() => setAdding(true)}
+              data-icon="inline-start"
+            >
+              <Plus aria-hidden />
+              Add a sub-skill
+            </Button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -324,15 +390,18 @@ function slugOf(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** Adding a skill to a group, or changing one. */
+/** Adding a skill to a group, adding a sub-skill to a skill, or changing either. */
 function SkillForm({
   groupId,
+  parent,
   skill,
   onDone,
 }: {
   /** The group a new skill is added to; null when editing, since a skill stays in its group. */
   groupId: string | null;
-  skill: Skill | null;
+  /** The skill a new sub-skill is added under; null for a new skill and when editing. */
+  parent: SubSkill | null;
+  skill: SubSkill | null;
   onDone: () => void;
 }) {
   const trpc = useTRPC();
@@ -348,7 +417,7 @@ function SkillForm({
     trpc.skills.addSkill.mutationOptions(
       settled({
         onSuccess: () => {
-          toast.success("Skill added.");
+          toast.success(parent === null ? "Skill added." : "Sub-skill added.");
           onDone();
         },
       }),
@@ -379,7 +448,9 @@ function SkillForm({
           definition: definition.trim(),
         };
         if (skill !== null) save.mutate({ skillId: skill.id, ...fields });
-        else if (groupId !== null) add.mutate({ groupId, ...fields });
+        else if (groupId !== null) {
+          add.mutate({ groupId, ...(parent ? { parentSkillId: parent.id } : {}), ...fields });
+        }
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
@@ -421,7 +492,7 @@ function SkillForm({
 
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm" disabled={!complete || pending}>
-          {skill === null ? "Add skill" : "Save"}
+          {skill !== null ? "Save" : parent === null ? "Add skill" : "Add sub-skill"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>
           Cancel

@@ -328,6 +328,11 @@ export function gradingQueueHref(
   return submissionId ? `${base}?submission=${submissionId}` : base;
 }
 
+/** One assignment's scores by section, a row per fellow. Beside the assignment's grading queue. */
+export function sectionScoresHref(courseId: string, assignmentId: string): string {
+  return `/instructor/courses/${courseId}/curriculum/${assignmentId}/sections`;
+}
+
 /**
  * The grading queue opened on every ungraded submission in the course rather than on one
  * assignment. Under `curriculum/` beside the assignment ids, so the sidebar keeps Curriculum lit

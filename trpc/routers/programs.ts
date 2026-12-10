@@ -840,7 +840,6 @@ export const programsRouter = createTRPCRouter({
         loadTaxonomy(ctx.db, program.discipline),
         loadSkillEvidence(ctx.db, { programId, studentIds }),
       ]);
-      const skills = groups.flatMap((group) => group.skills);
       // Grouped once, since a term's evidence is read for every fellow of the roster.
       const byStudent = new Map<string, typeof evidence>();
       for (const item of evidence) {
@@ -853,13 +852,15 @@ export const programsRouter = createTRPCRouter({
         /** This program's taxonomy: the groups in order, each holding its skills in order. */
         groups,
         fellows: enrollments.map((enrollment) => {
-          const own = byStudent.get(enrollment.student.id) ?? [];
+          const figures = skillFigures(byStudent.get(enrollment.student.id) ?? [], groups);
           return {
             enrollmentId: enrollment.id,
             cohortId: enrollment.cohortId,
             student: enrollment.student,
-            /** Keyed by skill id, one entry for every skill in `groups`. */
-            figures: Object.fromEntries(skillFigures(own, skills)),
+            /** Keyed by skill id, one entry for every skill and sub-skill in `groups`. */
+            figures: Object.fromEntries(figures.skills),
+            /** Keyed by group id. Each section is counted once, whatever it is tagged with. */
+            groupFigures: Object.fromEntries(figures.groups),
           };
         }),
       };
@@ -898,12 +899,13 @@ export const programsRouter = createTRPCRouter({
           studentIds: [input.studentId],
         }),
       ]);
-      const skills = groups.flatMap((group) => group.skills);
+      const figures = skillFigures(evidence, groups);
 
       return {
         groups,
-        figures: Object.fromEntries(skillFigures(evidence, skills)),
-        history: skillHistory(evidence, skills),
+        figures: Object.fromEntries(figures.skills),
+        groupFigures: Object.fromEntries(figures.groups),
+        history: skillHistory(evidence, groups),
       };
     }),
 
@@ -2064,7 +2066,8 @@ export const programsRouter = createTRPCRouter({
  */
 /**
  * A discipline's taxonomy as the Skills tabs read it: the groups in order, each holding its skills
- * in order. A discipline with no taxonomy reads as no groups, and the tabs say so.
+ * in order, each skill holding its sub-skills in order. A discipline with no taxonomy reads as no
+ * groups, and the tabs say so.
  */
 function loadTaxonomy(db: Tx, discipline: Discipline) {
   return db.skillGroup.findMany({
@@ -2074,8 +2077,18 @@ function loadTaxonomy(db: Tx, discipline: Discipline) {
       id: true,
       name: true,
       skills: {
+        where: { parentSkillId: null },
         orderBy: { position: "asc" },
-        select: { id: true, canonicalId: true, name: true, definition: true },
+        select: {
+          id: true,
+          canonicalId: true,
+          name: true,
+          definition: true,
+          subSkills: {
+            orderBy: { position: "asc" },
+            select: { id: true, canonicalId: true, name: true, definition: true },
+          },
+        },
       },
     },
   });

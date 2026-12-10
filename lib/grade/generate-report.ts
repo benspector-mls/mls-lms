@@ -465,9 +465,9 @@ export async function generateReportForSubmission(submissionId: string): Promise
     const generator = await getReportGenerator();
     let answerKeyCommitSha: string | null = null;
 
-    // The skill each section is tagged with, by name, so the prompt can say what a section is
+    // The skills each section is tagged with, by name, so the prompt can say what a section is
     // evidence of. One read for the whole round.
-    const skillIds = [...new Set(units.flatMap((unit) => (unit.skillId ? [unit.skillId] : [])))];
+    const skillIds = [...new Set(units.flatMap((unit) => unit.skillIds))];
     const skillName = new Map(
       skillIds.length === 0
         ? []
@@ -525,7 +525,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
         label: unit.label,
         heading: unit.heading,
         pointValue: unit.pointValue,
-        skill: unit.skillId ? (skillName.get(unit.skillId) ?? null) : null,
+        skills: unit.skillIds.flatMap((id) => skillName.get(id) ?? []),
         tests: own,
       };
     });
@@ -684,7 +684,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
           sectionKey: unit.key,
           label: unit.label,
           heading: unit.heading,
-          skillId: unit.skillId,
+          skillIds: unit.skillIds,
           sectionType: unit.grading,
           reportMarkdown: entry?.feedbackMarkdown ?? null,
           scoreEarned: entry?.scoreEarned ?? null,
@@ -808,9 +808,10 @@ export async function generateReportForSubmission(submissionId: string): Promise
   `2026-12-08.1` sends only the changed files the assignment checks under Files graded, and reads
   the instructions from the template at the commit the assignment recorded, in place of the
   README in the fellow's repository. `2026-12-09.1` tells the model that the application writes each
-  section as a bold line holding its label and score, in place of a heading.
+  section as a bold line holding its label and score, in place of a heading. `2026-12-10.1` names
+  every skill a section is tagged with, in place of one.
 */
-const PROMPT_VERSION = "2026-12-09.1";
+const PROMPT_VERSION = "2026-12-10.1";
 
 /**
  * The names of the run's tests that one section chose, or null for a section that chose none

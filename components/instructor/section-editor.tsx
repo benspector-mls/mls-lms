@@ -17,6 +17,7 @@ import {
   type DeclaredTest,
   type TemplateTest,
 } from "@/lib/assignments/test-names";
+import { MAX_SECTION_SKILLS } from "@/lib/assignments/spec";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 
@@ -24,12 +25,12 @@ import { useTRPC } from "@/trpc/client";
  * The sections of an assignment being authored: one line per scored unit.
  *
  * **A section is one scored unit** — a question, an exercise, a rubric criterion — and every
- * section has a label, points and the skill it is evidence of, whether the model or an
+ * section has a label, points and the skills it is evidence of, whether the model or an
  * instructor scores it. A section the model grades may also choose, for an assignment with a
  * suite, the tests that count toward it alone. The rubric is chosen once for the assignment,
  * above this list.
  *
- * **A skill can be suggested.** "Suggest skills" asks the model for a skill per section, which
+ * **Skills can be suggested.** "Suggest skills" asks the model for the skills of each section, which
  * the instructor confirms: a suggestion is shown beside the picker until it is taken or replaced.
  *
  * **A heading is written once, above the sections under it.** Each section still stores its
@@ -49,7 +50,7 @@ export type SectionDraft =
       label: string;
       heading?: string;
       pointValue: number;
-      skillId?: string;
+      skillIds?: string[];
       /** The template's tests that count toward this section alone; absent means it chose none. */
       tests?: DeclaredTest[];
     }
@@ -59,12 +60,15 @@ export type SectionDraft =
       label: string;
       heading?: string;
       pointValue: number;
-      skillId?: string;
+      skillIds?: string[];
     };
 
-export type SkillGroups = { id: string; name: string; skills: { id: string; name: string }[] }[];
-
-const NO_SKILL = "none";
+/** The taxonomy as the pickers read it: groups, their skills, and each skill's sub-skills. */
+export type SkillGroups = {
+  id: string;
+  name: string;
+  skills: { id: string; name: string; subSkills: { id: string; name: string }[] }[];
+}[];
 
 /** A section's heading as the list reads it: null for none or for whitespace. */
 function headingOf(section: SectionDraft): string | null {
@@ -93,7 +97,8 @@ function runsOf(sections: SectionDraft[]): Run[] {
   return runs;
 }
 
-type Suggestion = { skillId: string | null; reason: string };
+/** `skillIds` is empty when the model judged the section to be evidence of no skill. */
+type Suggestion = { skillIds: string[]; reason: string };
 
 /** What "Suggest sections" reads: the template's documents, or the chosen rubric's text. */
 export type SuggestSource =
@@ -145,7 +150,7 @@ export function SectionList({
   const [proposal, setProposal] = React.useState<Proposal | null>(null);
 
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
-  const [bulkSkill, setBulkSkill] = React.useState<string>(NO_SKILL);
+  const [bulkSkills, setBulkSkills] = React.useState<string[]>([]);
   const [suggestions, setSuggestions] = React.useState<ReadonlyMap<string, Suggestion>>(new Map());
   /** The list as it stands, readable when a request answers rather than as it was when sent. */
   const current = React.useRef(sections);
@@ -153,8 +158,12 @@ export function SectionList({
 
   const skillName = React.useMemo(() => {
     const names = new Map<string, string>();
-    for (const group of skillGroups)
-      for (const skill of group.skills) names.set(skill.id, skill.name);
+    for (const group of skillGroups) {
+      for (const skill of group.skills) {
+        names.set(skill.id, skill.name);
+        for (const sub of skill.subSkills) names.set(sub.id, sub.name);
+      }
+    }
     return names;
   }, [skillGroups]);
 
@@ -171,7 +180,7 @@ export function SectionList({
         const kept = result.filter((entry) => keys.has(entry.key));
         setSuggestions(
           new Map(
-            kept.map((entry) => [entry.key, { skillId: entry.skillId, reason: entry.reason }]),
+            kept.map((entry) => [entry.key, { skillIds: entry.skillIds, reason: entry.reason }]),
           ),
         );
         if (kept.length === 0) {
@@ -310,17 +319,19 @@ export function SectionList({
     );
   };
 
-  const setSkill = (section: SectionDraft, skillId: string | null): SectionDraft => {
+  // Absent rather than empty when nothing is chosen, which is what the schema holds.
+  const setSkills = (section: SectionDraft, skillIds: string[]): SectionDraft => {
     const next = { ...section };
-    delete next.skillId;
-    return skillId ? { ...next, skillId } : next;
+    delete next.skillIds;
+    return skillIds.length > 0 ? { ...next, skillIds } : next;
   };
 
   const sectionFindings = findings.filter((finding) => finding.path === "sections");
   const applyToSelected = () => {
-    const skillId = bulkSkill === NO_SKILL ? null : bulkSkill;
     onChange(
-      sections.map((section) => (selected.has(section.key) ? setSkill(section, skillId) : section)),
+      sections.map((section) =>
+        selected.has(section.key) ? setSkills(section, bulkSkills) : section,
+      ),
     );
     setSelected(new Set());
   };
@@ -328,7 +339,7 @@ export function SectionList({
     onChange(
       sections.map((section) => {
         const suggestion = suggestions.get(section.key);
-        return suggestion ? setSkill(section, suggestion.skillId) : section;
+        return suggestion ? setSkills(section, suggestion.skillIds) : section;
       }),
     );
     setSuggestions(new Map());
@@ -353,7 +364,7 @@ export function SectionList({
                 existing: [...sections, ...retired].map((section) => ({
                   key: section.key,
                   label: section.label,
-                  ...(section.skillId ? { skillId: section.skillId } : {}),
+                  ...(section.skillIds ? { skillIds: section.skillIds } : {}),
                 })),
               })
             }
@@ -452,10 +463,11 @@ export function SectionList({
                       })
                     }
                     onChange={(next) => update(index, next)}
+                    onSkills={(skillIds) => update(index, setSkills(section, skillIds))}
                     onTakeSuggestion={() => {
                       const suggestion = suggestions.get(section.key);
                       if (!suggestion) return;
-                      update(index, setSkill(section, suggestion.skillId));
+                      update(index, setSkills(section, suggestion.skillIds));
                       setSuggestions((current) => {
                         const copy = new Map(current);
                         copy.delete(section.key);
@@ -475,12 +487,13 @@ export function SectionList({
       {selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
           <span className="text-xs text-muted-foreground">
-            Skill for the {selected.size === 1 ? "selected section" : `${selected.size} selected`}
+            Skills for the {selected.size === 1 ? "selected section" : `${selected.size} selected`}
           </span>
-          <SkillSelect
-            value={bulkSkill}
+          <SkillPicker
+            chosen={bulkSkills}
             skillGroups={skillGroups}
-            onChange={setBulkSkill}
+            ariaLabel="Skills for the selected sections"
+            onChange={setBulkSkills}
             className="w-64"
           />
           <Button type="button" size="sm" onClick={applyToSelected}>
@@ -520,6 +533,7 @@ function SectionRow({
   onAddHeading,
   onSelect,
   onChange,
+  onSkills,
   onTakeSuggestion,
   reviewedSubmissions,
   onRemove,
@@ -545,6 +559,7 @@ function SectionRow({
   onAddHeading: () => void;
   onSelect: (checked: boolean) => void;
   onChange: (next: SectionDraft) => void;
+  onSkills: (skillIds: string[]) => void;
   onTakeSuggestion: () => void;
   /** How many submissions have a review, released or waiting, that scored this section. */
   reviewedSubmissions: number;
@@ -635,17 +650,12 @@ function SectionRow({
       </div>
 
       <div className="grid gap-2 pl-7 sm:grid-cols-2 xl:grid-cols-3">
-        <Captioned caption="Skill">
-          <SkillSelect
-            value={section.skillId ?? NO_SKILL}
+        <Captioned caption="Skills">
+          <SkillPicker
+            chosen={section.skillIds ?? []}
             skillGroups={skillGroups}
-            ariaLabel={`Section ${index + 1} skill`}
-            onChange={(value) => {
-              // Absent rather than empty when nothing is chosen, which is what the schema holds.
-              const next = { ...section };
-              delete next.skillId;
-              onChange(value !== NO_SKILL ? { ...next, skillId: value } : next);
-            }}
+            ariaLabel={`Section ${index + 1} skills`}
+            onChange={onSkills}
           />
         </Captioned>
         {testsApply && section.grading === "ai" && (
@@ -673,9 +683,11 @@ function SectionRow({
           <span className="text-muted-foreground">
             Suggested:{" "}
             <span className="font-medium text-foreground">
-              {suggestion.skillId === null
+              {suggestion.skillIds.length === 0
                 ? "nothing"
-                : (skillName.get(suggestion.skillId) ?? "a skill no longer in the taxonomy")}
+                : suggestion.skillIds
+                    .map((id) => skillName.get(id) ?? "a skill no longer in the taxonomy")
+                    .join(", ")}
             </span>
             {suggestion.reason !== "" && <> — {suggestion.reason}</>}
           </span>
@@ -824,46 +836,164 @@ export function RetiredSections({
 
 type SkillChoice = { id: string; name: string };
 
-const NOTHING: SkillChoice = { id: NO_SKILL, name: "Nothing" };
-
 /**
- * The "Skill Assessed" picker: a search box over the taxonomy's groups, each holding its
- * skills, and Nothing.
+ * The "Skill Assessed" picker: every skill of the taxonomy under its group, with each skill's
+ * sub-skills beneath it, each with a box to tick.
+ *
+ * A list to tick rather than one choice, because a section can be evidence of several skills: an
+ * exercise that asks for a guard clause and an accumulator is tagged with both sub-skills. A
+ * search box narrows the list by name. A skill is shown when its own name matches or one of its
+ * sub-skills' does, and a matching skill keeps all of its sub-skills beneath it. A chosen skill
+ * the taxonomy no longer holds is listed last so it can be unticked.
  */
-function SkillSelect({
-  value,
+function SkillPicker({
+  chosen,
   skillGroups,
   ariaLabel,
   className,
   onChange,
 }: {
-  value: string;
+  chosen: string[];
   skillGroups: SkillGroups;
-  ariaLabel?: string;
+  ariaLabel: string;
   className?: string;
-  onChange: (value: string) => void;
+  onChange: (skillIds: string[]) => void;
 }) {
-  const groups = React.useMemo(
-    () => [
-      { value: "", items: [NOTHING] },
-      ...skillGroups.map((group) => ({
-        value: group.name,
-        items: group.skills.map((skill): SkillChoice => ({ id: skill.id, name: skill.name })),
-      })),
-    ],
-    [skillGroups],
+  const [search, setSearch] = React.useState("");
+  const chosenIds = new Set(chosen);
+
+  const names = new Map<string, string>();
+  for (const group of skillGroups) {
+    for (const skill of group.skills) {
+      names.set(skill.id, skill.name);
+      for (const sub of skill.subSkills) names.set(sub.id, sub.name);
+    }
+  }
+  const gone = chosen.filter((id) => !names.has(id));
+
+  const needle = search.trim().toLowerCase();
+  const matches = (name: string) => needle === "" || name.toLowerCase().includes(needle);
+  const shown = skillGroups
+    .map((group) => ({
+      ...group,
+      skills: group.skills.flatMap((skill) => {
+        if (matches(skill.name)) return [skill];
+        const subSkills = skill.subSkills.filter((sub) => matches(sub.name));
+        return subSkills.length > 0 ? [{ ...skill, subSkills }] : [];
+      }),
+    }))
+    .filter((group) => group.skills.length > 0);
+
+  const full = chosen.length >= MAX_SECTION_SKILLS;
+  const toggle = (id: string, on: boolean) =>
+    onChange(
+      on ? [...chosen.filter((other) => other !== id), id] : chosen.filter((other) => other !== id),
+    );
+
+  const summary =
+    chosen.length === 0
+      ? "Nothing"
+      : chosen.length === 1
+        ? (names.get(chosen[0]!) ?? "1 skill")
+        : `${chosen.length} skills`;
+
+  const row = (skill: { id: string; name: string }, indented: boolean) => (
+    <label
+      key={skill.id}
+      className={cn(
+        "flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/50",
+        indented && "pl-6",
+      )}
+    >
+      <Checkbox
+        checked={chosenIds.has(skill.id)}
+        disabled={full && !chosenIds.has(skill.id)}
+        onCheckedChange={(checked) => toggle(skill.id, checked === true)}
+      />
+      <span className={cn("min-w-0 flex-1", !indented && "font-medium")}>{skill.name}</span>
+    </label>
   );
+
   return (
-    <SearchablePicker
-      value={value}
-      groups={groups}
-      ariaLabel={ariaLabel ?? "Skill Assessed"}
-      searchLabel="Search skills"
-      emptyText="No skill matches."
-      placeholder="Nothing"
-      className={className}
-      onChange={(next) => onChange(next ?? NO_SKILL)}
-    />
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className={cn("h-8 w-full min-w-0 justify-between px-2.5 font-normal", className)}
+            aria-label={ariaLabel}
+            title={chosen
+              .map((id) => names.get(id) ?? "A skill no longer in the taxonomy")
+              .join(", ")}
+          />
+        }
+      >
+        <span className={cn("min-w-0 truncate", chosen.length === 0 && "text-muted-foreground")}>
+          {summary}
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="flex w-96 max-w-(--available-width) flex-col gap-2 p-2"
+      >
+        <div className="flex items-center gap-2 border-b border-border px-1 pb-2">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search skills"
+            aria-label="Search skills"
+            className="h-7 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          {chosen.length > 0 && (
+            <Button type="button" size="xs" variant="ghost" onClick={() => onChange([])}>
+              Clear
+            </Button>
+          )}
+        </div>
+
+        {shown.length === 0 ? (
+          <p className="px-1 py-2 text-sm text-muted-foreground">No skill matches.</p>
+        ) : (
+          <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+            {shown.map((group) => (
+              <div key={group.id} className="flex flex-col">
+                <span className="px-1 py-1 text-xs text-muted-foreground">{group.name}</span>
+                {group.skills.map((skill) => (
+                  <React.Fragment key={skill.id}>
+                    {row(skill, false)}
+                    {skill.subSkills.map((sub) => row(sub, true))}
+                  </React.Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {full && (
+          <p className="px-1 text-xs text-muted-foreground">
+            A section holds at most {MAX_SECTION_SKILLS} skills. Untick one to choose another.
+          </p>
+        )}
+
+        {gone.length > 0 && (
+          <div className="flex flex-col gap-1 border-t border-border pt-2">
+            <span className="px-1 text-xs text-muted-foreground">Not in the taxonomy now</span>
+            {gone.map((id) => (
+              <label
+                key={id}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/50"
+              >
+                <Checkbox checked onCheckedChange={() => toggle(id, false)} />
+                <span className="min-w-0 flex-1 truncate">A deleted skill</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 

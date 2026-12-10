@@ -269,7 +269,7 @@ export async function validateAssignmentDraft(
   // The taxonomy is the one for the course's program's discipline. A skill from the other
   // discipline's taxonomy is refused like a deleted one, because the Skills tabs read one
   // taxonomy per program and a section tagged outside it would count toward nothing.
-  const skillIds = spec.sections.flatMap((section) => (section.skillId ? [section.skillId] : []));
+  const skillIds = spec.sections.flatMap((section) => section.skillIds ?? []);
   if (skillIds.length > 0) {
     const skills = await db.skill.findMany({
       where: { id: { in: skillIds }, taxonomy: { discipline: course.program.discipline } },
@@ -277,9 +277,12 @@ export async function validateAssignmentDraft(
     });
     const known = new Set(skills.map((skill) => skill.id));
     spec.sections.forEach((section, index) => {
-      if (section.skillId && !known.has(section.skillId)) {
+      if ((section.skillIds ?? []).some((id) => !known.has(id))) {
         // An admin deleted it since the form was opened; the picker shows the current list.
-        error(`sections.${index}.skillId`, "That skill is not in this program's taxonomy.");
+        error(
+          `sections.${index}.skillIds`,
+          "One of these skills is not in this program's taxonomy.",
+        );
       }
     });
   }

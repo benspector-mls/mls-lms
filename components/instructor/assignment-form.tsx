@@ -1750,7 +1750,7 @@ function Editor({
                       setSections([...state.sections, { ...section, grading: "ai" }]);
                       return;
                     }
-                    const { key, label, heading, pointValue, skillId } = section;
+                    const { key, label, heading, pointValue, skillIds } = section;
                     setSections([
                       ...state.sections,
                       {
@@ -1759,7 +1759,7 @@ function Editor({
                         label,
                         pointValue,
                         ...(heading ? { heading } : {}),
-                        ...(skillId ? { skillId } : {}),
+                        ...(skillIds ? { skillIds } : {}),
                       },
                     ]);
                   }}
@@ -1962,7 +1962,7 @@ function Editor({
             <DialogDescription>
               These sections are tagged differently from when their rounds were graded. Applying
               changes what those rounds count toward on the Skills tabs. Keeping leaves each round
-              under the skill it was graded as evidence of, and only new rounds take the new tag.
+              under the skills it was graded as evidence of, and only new rounds take the new tag.
             </DialogDescription>
           </DialogHeader>
           <ul className="flex flex-col gap-1 text-sm">
