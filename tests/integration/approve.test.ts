@@ -412,11 +412,11 @@ describe("a round edited section by section", () => {
         "",
         "---",
         "",
-        "## Question 1: Scope: 2/3",
+        "**Question 1: Scope: 2/3**",
         "",
         "- Accuracy: block scope is never named.",
         "",
-        "## Writing Quality: 3/3",
+        "**Writing Quality: 3/3**",
         "",
         "- Praise: clear throughout.",
       ].join("\n"),
@@ -759,7 +759,7 @@ describe("a hand-graded assignment, from authoring to a released grade", () => {
       });
       expect(released.feedbackMarkdown).toContain("# Score Report: 19/20 = 95%");
       expect(released.feedbackMarkdown).toContain(
-        "## Reflection: 19/20\n\nBetter than I first credited.",
+        "**Reflection: 19/20**\n\nBetter than I first credited.",
       );
     });
 

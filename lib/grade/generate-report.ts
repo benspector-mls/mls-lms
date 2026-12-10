@@ -807,9 +807,10 @@ export async function generateReportForSubmission(submissionId: string): Promise
   assignment's one rubric, with every changed file and the whole test run in view.
   `2026-12-08.1` sends only the changed files the assignment checks under Files graded, and reads
   the instructions from the template at the commit the assignment recorded, in place of the
-  README in the fellow's repository.
+  README in the fellow's repository. `2026-12-09.1` tells the model that the application writes each
+  section as a bold line holding its label and score, in place of a heading.
 */
-const PROMPT_VERSION = "2026-12-08.1";
+const PROMPT_VERSION = "2026-12-09.1";
 
 /**
  * The names of the run's tests that one section chose, or null for a section that chose none

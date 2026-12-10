@@ -46,22 +46,27 @@ describe("composeRound", () => {
         "",
         "---",
         "",
-        "## Question 1: calculate_area: 3/3",
+        "**Question 1: calculate_area: 3/3**",
         "",
-        "## Question 2: is_even: 1/3",
+        "**Question 2: is_even: 1/3**",
         "",
         "- Accuracy: `3` is reported as even.",
       ].join("\n"),
     );
   });
 
-  it("lists sections under their heading with the heading's subtotal, as sub-headings", () => {
+  it("lists sections under their heading with the heading's subtotal, as bold lines", () => {
     const text = composeRound({
       summaryMarkdown: "",
       sections: [
         section({ heading: "From Scratch" }),
         section({ label: "Question 2: is_even", heading: "From Scratch", scoreEarned: 2 }),
-        section({ label: "Question 3: greet", heading: "Modify", scoreEarned: 0, feedbackMarkdown: "- Note: not attempted" }),
+        section({
+          label: "Question 3: greet",
+          heading: "Modify",
+          scoreEarned: 0,
+          feedbackMarkdown: "- Note: not attempted",
+        }),
       ],
     });
     expect(text).toBe(
@@ -70,22 +75,64 @@ describe("composeRound", () => {
         "",
         "## From Scratch: 5/6",
         "",
-        "### Question 1: calculate_area: 3/3",
+        "**Question 1: calculate_area: 3/3**",
         "",
-        "### Question 2: is_even: 2/3",
+        "**Question 2: is_even: 2/3**",
         "",
         "## Modify: 0/3",
         "",
-        "### Question 3: greet: 0/3",
+        "**Question 3: greet: 0/3**",
         "",
         "- Note: not attempted",
       ].join("\n"),
     );
   });
 
+  it("writes a rule before a section with no heading that follows a headed group", () => {
+    const text = composeRound({
+      summaryMarkdown: "",
+      sections: [
+        section({ label: "Setup", scorePossible: 1, scoreEarned: 1 }),
+        section({ heading: "From Scratch" }),
+        section({ label: "Writing Quality", scoreEarned: 2 }),
+        section({ label: "Question 2: is_even", heading: "From Scratch", scoreEarned: 2 }),
+        section({ label: "Reflection", scoreEarned: 1 }),
+      ],
+    });
+    expect(text).toBe(
+      [
+        "# Score Report: 9/13 = 69%",
+        "",
+        "**Setup: 1/1**",
+        "",
+        "## From Scratch: 5/6",
+        "",
+        "**Question 1: calculate_area: 3/3**",
+        "",
+        "**Question 2: is_even: 2/3**",
+        "",
+        "---",
+        "",
+        "**Writing Quality: 2/3**",
+        "",
+        "**Reflection: 1/3**",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps a label's code spans inside the bold line and trims the label", () => {
+    const text = composeRound({
+      summaryMarkdown: "",
+      sections: [
+        section({ label: " `getAll()` returns a copy ", scorePossible: 1, scoreEarned: 0.5 }),
+      ],
+    });
+    expect(text).toContain("**`getAll()` returns a copy: 0.5/1**");
+  });
+
   it("treats a blank heading as none", () => {
     const text = composeRound({ summaryMarkdown: "", sections: [section({ heading: "  " })] });
-    expect(text).toContain("## Question 1: calculate_area: 3/3");
+    expect(text).toBe("# Score Report: 3/3 = 100%\n\n**Question 1: calculate_area: 3/3**");
   });
 
   it("adds half points without floating-point noise", () => {
@@ -103,7 +150,7 @@ describe("composeRound", () => {
       sections: [section({ scoreEarned: null })],
     });
     expect(text).toMatch(/^# Score Report: \?\/3\n/);
-    expect(text).toContain("## Question 1: calculate_area: ?/3");
+    expect(text).toContain("**Question 1: calculate_area: ?/3**");
   });
 });
 

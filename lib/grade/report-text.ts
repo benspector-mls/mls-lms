@@ -1,4 +1,3 @@
-
 /**
  * Building a round's report from its parts, and reading facts back out of a report's prose.
  *
@@ -66,6 +65,17 @@ function scoreText(earned: number | null, possible: number, withPercentage: bool
   return `${fraction} = ${Math.round((earned / possible) * 100)}%`;
 }
 
+/**
+ * One section as the report shows it: a bold line holding the label and the score, then the
+ * feedback. The label is trimmed because bold text that begins or ends with a space is not
+ * drawn as bold.
+ */
+function sectionBlock(section: ReportSection): string {
+  const line = `**${section.label.trim()}: ${scoreText(section.scoreEarned, section.scorePossible, false)}**`;
+  const feedback = section.feedbackMarkdown.trim();
+  return feedback ? `${line}\n\n${feedback}` : line;
+}
+
 /** The title every report carries, whatever the assignment. */
 const REPORT_TITLE = "Score Report";
 
@@ -83,14 +93,19 @@ const REPORT_TITLE = "Score Report";
  *
  * ---
  *
- * ## Question 1: calculate_area: 3/3
+ * **Question 1: calculate_area: 3/3**
  *
  * <feedback>
  * ```
  *
- * A section with a heading is listed under it: the heading is written once, as `## heading:
- * subtotal`, and each section beneath it as a `###` heading with its score. Sections sharing a
- * heading are listed under the heading's first appearance.
+ * Every section is one bold line holding its label and score, with its feedback beneath, whether
+ * or not it has a heading. A section with a heading is listed under it: the heading is written
+ * once, as `## heading: subtotal`, and sections sharing a heading are listed under the heading's
+ * first appearance.
+ *
+ * A section with no heading that follows a headed group is written after a `---` rule. Without
+ * the rule a reader would take the section for the last member of the group above it, whose
+ * subtotal does not include it.
  */
 export function composeRound(params: {
   summaryMarkdown: string;
@@ -100,9 +115,7 @@ export function composeRound(params: {
     section.heading?.trim() ? section : { ...section, heading: null },
   );
   const total = rowTotals(sections);
-  const blocks: string[] = [
-    `# ${REPORT_TITLE}: ${scoreText(total.earned, total.possible, true)}`,
-  ];
+  const blocks: string[] = [`# ${REPORT_TITLE}: ${scoreText(total.earned, total.possible, true)}`];
 
   const summary = params.summaryMarkdown.trim();
   if (summary) blocks.push(summary, "---");
@@ -115,26 +128,23 @@ export function composeRound(params: {
   }
 
   const written = new Set<string>();
+  let underHeading = false;
   for (const section of sections) {
     if (section.heading === null) {
-      const heading = `## ${section.label}: ${scoreText(section.scoreEarned, section.scorePossible, false)}`;
-      const feedback = section.feedbackMarkdown.trim();
-      blocks.push(feedback ? `${heading}\n\n${feedback}` : heading);
+      if (underHeading) blocks.push("---");
+      underHeading = false;
+      blocks.push(sectionBlock(section));
       continue;
     }
 
     if (written.has(section.heading)) continue;
     written.add(section.heading);
+    underHeading = true;
     const members = groups.get(section.heading) ?? [];
     const subtotal = rowTotals(members);
-    const lines = members.map((member) => {
-      const feedback = member.feedbackMarkdown.trim();
-      const heading = `### ${member.label}: ${scoreText(member.scoreEarned, member.scorePossible, false)}`;
-      return feedback ? `${heading}\n\n${feedback}` : heading;
-    });
     blocks.push(
       `## ${section.heading}: ${scoreText(subtotal.earned, subtotal.possible, false)}\n\n` +
-        lines.join("\n\n"),
+        members.map(sectionBlock).join("\n\n"),
     );
   }
 
