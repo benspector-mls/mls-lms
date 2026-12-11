@@ -1,4 +1,5 @@
 import type { AttendanceStatus } from "@/lib/generated/prisma/enums";
+import { underBar, type Bars } from "@/lib/programs/bars";
 import { inRecentWindow, type RecentWindow } from "@/lib/recent-window";
 import { addSchoolDays, type SchoolDay } from "@/lib/school-time";
 
@@ -235,11 +236,14 @@ export function recentOnTimeArrivalShare(recent: RecentAttendance): number | nul
  * Which clause of the rule this fellow trips, or null. Missing outranks late, because absence and
  * lateness are different conversations and the first is the more urgent one.
  */
-export function attendanceDriftReason(recent: RecentAttendance): AttendanceDriftReason | null {
+export function attendanceDriftReason(
+  recent: RecentAttendance,
+  bars: Pick<Bars, "attendance" | "arrivals">,
+): AttendanceDriftReason | null {
   const attended = recentAttendedShare(recent);
   const onTime = recentOnTimeArrivalShare(recent);
-  if (attended !== null && attended < DRIFT_RULE.attendedAtLeast) return "missing";
-  if (onTime !== null && onTime < DRIFT_RULE.onTimeAtLeast) return "late";
+  if (attended !== null && underBar(attended, bars.attendance)) return "missing";
+  if (onTime !== null && underBar(onTime, bars.arrivals)) return "late";
   return null;
 }
 
@@ -255,17 +259,10 @@ export function attendanceDriftReason(recent: RecentAttendance): AttendanceDrift
  * instructor chose otherwise — so a fellow's recent absences and recent lateness are two counts over
  * one stretch of days and can be read side by side. **Shares rather than counts**, because the
  * window holds however many mornings fell in it, and "three absences" means something different
- * over a holiday week than over a full one. The bar is the one every percentage on the Performance
- * tab is read against, so a reader learns one rule.
- *
- * The thresholds are deliberately not configurable. They are a starting point to be argued with
- * after a term of use, and a setting would freeze the first guess as though it had been reasoned.
+ * over a holiday week than over a full one. The shares are read against the program's bars; see
+ * lib/programs/bars.ts.
  */
 export const DRIFT_RULE = {
-  /** Flagged as missing below this share of the window's mornings attended. */
-  attendedAtLeast: 0.75,
-  /** Flagged as late below this share of the window's mornings not arrived at late. */
-  onTimeAtLeast: 0.75,
   /** Below this many settled sessions in the term, a fellow is too new to be judged by either clause. */
   needsAtLeast: 5,
   /** Below this many settled sessions in the window, neither clause is read: one miss of one is not a pattern. */

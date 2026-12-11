@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpen } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { COURSES_PARAM, defaultCourseIds, shownCourseIds } from "@/lib/programs/performance";
+import { rememberPerformanceFilter } from "@/lib/programs/performance-memory";
 
 /**
  * Which courses the Performance grid draws a band for.
@@ -29,8 +30,8 @@ import { COURSES_PARAM, defaultCourseIds, shownCourseIds } from "@/lib/programs/
  * course is read by default. See `defaultCourseIds`.
  *
  * **The choice lives in the query string**, as the cohort picker's does, so a filtered grid can be
- * linked and survives a reload. Unlike the cohort, it is not remembered across visits: which
- * courses are worth comparing is a question of the moment rather than a way of working.
+ * linked and survives a reload. It is also remembered in the browser for this program, and an
+ * address that names no courses reads the memory; see `PERFORMANCE_MEMORY`.
  */
 export function CourseFilter({
   courses,
@@ -41,6 +42,7 @@ export function CourseFilter({
   programArchived: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const shown = shownCourseIds(searchParams.get(COURSES_PARAM), courses, programArchived);
   const fallback = defaultCourseIds(courses, programArchived);
@@ -61,6 +63,7 @@ export function CourseFilter({
           .map((course) => course.id)
           .join(","),
       );
+    rememberPerformanceFilter("courses", params.get(COURSES_PARAM), pathname);
     const query = params.toString();
     router.replace(query ? `?${query}` : "?", { scroll: false });
   }

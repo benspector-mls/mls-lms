@@ -14,7 +14,7 @@
  * wrapper keeps its classes.
  */
 
-import type { ChangedRange, Deletion, PreviewChanges } from "@/lib/diff/patch";
+import type { ChangedRange, Deletion, PreviewChanges, RemovedPassage } from "@/lib/diff/patch";
 
 /** The parts of a rendered markdown node that the two plugins here read and write. */
 type RenderedNode = {
@@ -123,6 +123,90 @@ export function rehypeMarkChanged(
 
       return marked([block], TOP_LEVEL_SPACING, classes);
     });
+  };
+}
+
+/**
+ * A removed passage. `whitespace-pre-wrap` keeps the line breaks of the text, which is placed as
+ * written rather than parsed as Markdown.
+ */
+const REMOVED_CLASSES = [
+  "rounded-sm px-2 py-1 whitespace-pre-wrap text-foreground/70",
+  "bg-destructive/[0.07] dark:bg-destructive/[0.10]",
+  "sm:rounded-none sm:border-l-2 sm:border-destructive/70 sm:pl-3",
+];
+
+/**
+ * The position of a block, or of the block a `rehypeMarkChanged` wrapper holds, which has none of
+ * its own.
+ */
+function positionOf(node: RenderedNode): RenderedNode["position"] {
+  return node.position ?? node.children?.[0]?.position;
+}
+
+/**
+ * Puts each removed passage back into the rendered file, shaded red, where it stood.
+ *
+ * **The problem it solves.** A fellow who replaces an answer after a review leaves the new answer
+ * shaded green and the old one nowhere, so an instructor reading the preview cannot see what the
+ * feedback was answered with in place of what. Showing the old answer above the new one lets the
+ * two be compared without switching to Diff.
+ *
+ * **Plain text rather than Markdown.** A run of removed lines can be part of a larger structure,
+ * such as half a code block or one row of a table, and parsed alone it could draw something the
+ * fellow never wrote. So the passage is shown as it was typed, line breaks included.
+ *
+ * **Where a passage goes.** Before the first block that begins after the line it stood after.
+ * When that line is inside a list, the passage goes at the end of the list item it is in, because
+ * a `div` between a list and its items is not valid markup. When that line is inside any other
+ * block, such as a paragraph or a code block, the passage goes after the block.
+ *
+ * Runs after `rehypeMarkChanged`, so a passage placed in a list item sits outside the shading of
+ * that item rather than inside it.
+ */
+export function rehypeShowRemoved(passages: readonly RemovedPassage[]) {
+  return (tree: RenderedNode) => {
+    if (!tree.children || passages.length === 0) return;
+    const blocks = tree.children;
+
+    for (const passage of passages) {
+      const text: RenderedNode[] = [{ type: "text", value: passage.text }];
+
+      let insertAt = blocks.length;
+      let previous: RenderedNode | null = null;
+      for (const [index, block] of blocks.entries()) {
+        const position = block.type === "element" ? positionOf(block) : undefined;
+        if (!position) continue;
+        if (position.start.line > passage.after) {
+          insertAt = index;
+          break;
+        }
+        previous = block;
+      }
+
+      const previousEnd = previous ? positionOf(previous)?.end.line : undefined;
+      if (
+        previous &&
+        (previous.tagName === "ul" || previous.tagName === "ol") &&
+        previousEnd !== undefined &&
+        previousEnd > passage.after
+      ) {
+        const items = (previous.children ?? []).filter(
+          (item) =>
+            item.type === "element" &&
+            item.tagName === "li" &&
+            item.position !== undefined &&
+            item.position.start.line <= passage.after,
+        );
+        const item = items[items.length - 1];
+        if (item) {
+          item.children = [...(item.children ?? []), marked(text, [], REMOVED_CLASSES)];
+          continue;
+        }
+      }
+
+      blocks.splice(insertAt, 0, marked(text, ["my-2"], REMOVED_CLASSES));
+    }
   };
 }
 

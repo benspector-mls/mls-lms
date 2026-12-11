@@ -16,6 +16,8 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   Link,
   List,
@@ -445,134 +447,205 @@ function Toolbar({
 }) {
   const state = useEditorState({
     editor,
-    selector: ({ editor: current }) => ({
-      bold: current.isActive("bold"),
-      italic: current.isActive("italic"),
-      code: current.isActive("code"),
-      link: current.isActive("link"),
-      // False inside inline code and code blocks, which hold no other formatting.
-      canLink: current.can().setLink({ href: "https://example.com" }),
-      heading1: current.isActive("heading", { level: 1 }),
-      heading2: current.isActive("heading", { level: 2 }),
-      heading3: current.isActive("heading", { level: 3 }),
-      bulletList: current.isActive("bulletList"),
-      orderedList: current.isActive("orderedList"),
-      taskList: current.isActive("taskList"),
-      codeBlock: current.isActive("codeBlock"),
-      inTable: current.isActive("table"),
-      canUndo: current.can().undo(),
-      canRedo: current.can().redo(),
-    }),
+    selector: ({ editor: current }) => {
+      const item = listItemAtCaret(current);
+      return {
+        bold: current.isActive("bold"),
+        italic: current.isActive("italic"),
+        code: current.isActive("code"),
+        link: current.isActive("link"),
+        // False inside inline code and code blocks, which hold no other formatting.
+        canLink: current.can().setLink({ href: "https://example.com" }),
+        heading1: current.isActive("heading", { level: 1 }),
+        heading2: current.isActive("heading", { level: 2 }),
+        heading3: current.isActive("heading", { level: 3 }),
+        bulletList: current.isActive("bulletList"),
+        orderedList: current.isActive("orderedList"),
+        taskList: current.isActive("taskList"),
+        item,
+        // False on the first item of a list, which has no item above it to be nested under.
+        canIndent: item !== null && current.can().sinkListItem(item),
+        canUnindent: item !== null && current.can().liftListItem(item),
+        codeBlock: current.isActive("codeBlock"),
+        inTable: current.isActive("table"),
+        canUndo: current.can().undo(),
+        canRedo: current.can().redo(),
+      };
+    },
   });
 
   const run = (command: (chain: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) =>
     command(editor.chain().focus()).run();
+  const { item } = state;
+
+  /*
+    Which ends of the button row are scrolled out of sight. A Mac hides the scrollbar until the row
+    is scrolled, so without a sign at the edge, an instructor in a narrow box would see no Undo or
+    Insert table and conclude the editor has none. The row fades out at each end with buttons past
+    it. Measured again on every scroll and whenever the row changes width.
+  */
+  const scroller = React.useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = React.useState({ left: false, right: false });
+  React.useEffect(() => {
+    const row = scroller.current;
+    if (!row) return;
+    const measure = () => {
+      // One pixel of slack, because a zoomed page reports scroll positions in fractions of one.
+      const left = row.scrollLeft > 1;
+      const right = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+      setHidden((previous) =>
+        previous.left === left && previous.right === right ? previous : { left, right },
+      );
+    };
+    measure();
+    row.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => {
+      row.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, []);
+  const fade =
+    hidden.left || hidden.right
+      ? `linear-gradient(to right, ${hidden.left ? "transparent" : "black"}, black 1.5rem, black calc(100% - 1.5rem), ${hidden.right ? "transparent" : "black"})`
+      : undefined;
 
   return (
-    <div className="@container flex flex-wrap items-center gap-0.5 border-b border-border bg-muted/30 px-1 py-1">
-      <Mark
-        label="Bold"
-        icon={<Bold />}
-        pressed={state.bold}
-        onPress={() => run((c) => c.toggleBold())}
-      />
-      <Mark
-        label="Italic"
-        icon={<Italic />}
-        pressed={state.italic}
-        onPress={() => run((c) => c.toggleItalic())}
-      />
-      <Mark
-        label="Code"
-        icon={<Code />}
-        pressed={state.code}
-        onPress={() => run((c) => c.toggleCode())}
-      />
-      <LinkButton editor={editor} active={state.link} allowed={state.canLink} ref={linkBox} />
-      <Divider />
-      <Mark
-        label="Heading 1"
-        icon={<Heading1 />}
-        pressed={state.heading1}
-        onPress={() => run((c) => c.toggleHeading({ level: 1 }))}
-      />
-      <Mark
-        label="Heading 2"
-        icon={<Heading2 />}
-        pressed={state.heading2}
-        onPress={() => run((c) => c.toggleHeading({ level: 2 }))}
-      />
-      <Mark
-        label="Heading 3"
-        icon={<Heading3 />}
-        pressed={state.heading3}
-        onPress={() => run((c) => c.toggleHeading({ level: 3 }))}
-      />
-      <Divider />
-      <Mark
-        label="Bulleted list"
-        icon={<List />}
-        pressed={state.bulletList}
-        onPress={() => run((c) => c.toggleBulletList())}
-      />
-      <Mark
-        label="Numbered list"
-        icon={<ListOrdered />}
-        pressed={state.orderedList}
-        onPress={() => run((c) => c.toggleOrderedList())}
-      />
-      <Mark
-        label="Checklist"
-        icon={<ListChecks />}
-        pressed={state.taskList}
-        onPress={() => run((c) => c.toggleTaskList())}
-      />
-      <Divider />
-      <Mark
-        label="Code block"
-        icon={<SquareCode />}
-        pressed={state.codeBlock}
-        onPress={() => run((c) => c.toggleCodeBlock())}
-      />
-      <Action
-        label="Insert table"
-        icon={<Table />}
-        disabled={state.inTable}
-        onPress={() => run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}
-      />
-      <Divider />
-      <Action
-        label="Undo"
-        icon={<Undo2 />}
-        disabled={!state.canUndo}
-        onPress={() => run((c) => c.undo())}
-      />
-      <Action
-        label="Redo"
-        icon={<Redo2 />}
-        disabled={!state.canRedo}
-        onPress={() => run((c) => c.redo())}
-      />
+    <div className="@container flex items-center border-b border-border bg-muted/30">
       {/*
-        The button with its name fits beside the others only when the toolbar is about 42rem wide;
-        below that it would wrap onto a second row of its own and push the text down. So below
-        43rem, which leaves room for differences in font rendering, the icon form shows instead,
+        The formatting buttons stay on one row and scroll sideways when the box is too narrow for
+        all of them, while Edit as Markdown stays at the right end, outside the scrolling part.
+        Wrapping them onto a second row instead would push the text down.
+
+        The padding sits inside the scrolling part because a scrolling element clips whatever is
+        drawn past its edge, and a focused button's ring is drawn 3px outside the button.
+      */}
+      <div
+        ref={scroller}
+        style={{ maskImage: fade }}
+        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:thin]"
+      >
+        <Mark
+          label="Bold"
+          icon={<Bold />}
+          pressed={state.bold}
+          onPress={() => run((c) => c.toggleBold())}
+        />
+        <Mark
+          label="Italic"
+          icon={<Italic />}
+          pressed={state.italic}
+          onPress={() => run((c) => c.toggleItalic())}
+        />
+        <Mark
+          label="Code"
+          icon={<Code />}
+          pressed={state.code}
+          onPress={() => run((c) => c.toggleCode())}
+        />
+        <LinkButton editor={editor} active={state.link} allowed={state.canLink} ref={linkBox} />
+        <Divider />
+        <Mark
+          label="Heading 1"
+          icon={<Heading1 />}
+          pressed={state.heading1}
+          onPress={() => run((c) => c.toggleHeading({ level: 1 }))}
+        />
+        <Mark
+          label="Heading 2"
+          icon={<Heading2 />}
+          pressed={state.heading2}
+          onPress={() => run((c) => c.toggleHeading({ level: 2 }))}
+        />
+        <Mark
+          label="Heading 3"
+          icon={<Heading3 />}
+          pressed={state.heading3}
+          onPress={() => run((c) => c.toggleHeading({ level: 3 }))}
+        />
+        <Divider />
+        <Mark
+          label="Bulleted list"
+          icon={<List />}
+          pressed={state.bulletList}
+          onPress={() => run((c) => c.toggleBulletList())}
+        />
+        <Mark
+          label="Numbered list"
+          icon={<ListOrdered />}
+          pressed={state.orderedList}
+          onPress={() => run((c) => c.toggleOrderedList())}
+        />
+        <Mark
+          label="Checklist"
+          icon={<ListChecks />}
+          pressed={state.taskList}
+          onPress={() => run((c) => c.toggleTaskList())}
+        />
+        {/*
+          These move the innermost list item the caret is in, as Tab and Shift+Tab do in an
+          ordinary list. Unindenting an item that is not nested takes it out of the list.
+        */}
+        <Action
+          label="Indent"
+          icon={<IndentIncrease />}
+          disabled={!state.canIndent}
+          onPress={() => item && run((c) => c.sinkListItem(item))}
+        />
+        <Action
+          label="Unindent"
+          icon={<IndentDecrease />}
+          disabled={!state.canUnindent}
+          onPress={() => item && run((c) => c.liftListItem(item))}
+        />
+        <Divider />
+        <Mark
+          label="Code block"
+          icon={<SquareCode />}
+          pressed={state.codeBlock}
+          onPress={() => run((c) => c.toggleCodeBlock())}
+        />
+        <Action
+          label="Insert table"
+          icon={<Table />}
+          disabled={state.inTable}
+          onPress={() => run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}
+        />
+        <Divider />
+        <Action
+          label="Undo"
+          icon={<Undo2 />}
+          disabled={!state.canUndo}
+          onPress={() => run((c) => c.undo())}
+        />
+        <Action
+          label="Redo"
+          icon={<Redo2 />}
+          disabled={!state.canRedo}
+          onPress={() => run((c) => c.redo())}
+        />
+      </div>
+      {/*
+        The button with its name fits beside all the others only when the toolbar is about 46rem
+        wide; below that it would hide the last formatting buttons behind the scroll. So below
+        47rem, which leaves room for differences in font rendering, the icon form shows instead,
         and its name moves into a tooltip. Adding a toolbar button raises that width.
       */}
       {onEditAsMarkdown && (
-        <>
+        <div className="shrink-0 py-1 pr-1">
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            className="ml-auto hidden @min-[43rem]:inline-flex"
+            className="hidden @min-[47rem]:inline-flex"
             onMouseDown={(event) => event.preventDefault()}
             onClick={onEditAsMarkdown}
           >
             <FileCode data-icon="inline-start" />
             Edit as Markdown
           </Button>
-          <span className="ml-auto @min-[43rem]:hidden">
+          <span className="@min-[47rem]:hidden">
             <Action
               label="Edit as Markdown"
               icon={<FileCode />}
@@ -580,10 +653,27 @@ function Toolbar({
               onPress={onEditAsMarkdown}
             />
           </span>
-        </>
+        </div>
       )}
     </div>
   );
+}
+
+/**
+ * The kind of list item the caret is in, `listItem` for a bulleted or numbered list and `taskItem`
+ * for a checklist, or null outside a list.
+ *
+ * The innermost item decides, because a checklist item can hold a bulleted list. The indent
+ * commands are given the kind of item to move, and given the outer kind they would move the outer
+ * item, so a caret in a bullet under a checklist item would indent the checklist item.
+ */
+function listItemAtCaret(editor: Editor): "listItem" | "taskItem" | null {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const name = $from.node(depth).type.name;
+    if (name === "listItem" || name === "taskItem") return name;
+  }
+  return null;
 }
 
 /**

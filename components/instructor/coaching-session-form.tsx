@@ -271,6 +271,7 @@ export function CoachingSessionForm({
           recentAttendance={data.trends.recentAttendance}
           arrivals={data.trends.arrivals}
           courses={data.trends.courses}
+          bars={data.trends.bars}
           note={
             completed
               ? "As of today, not of this session. Staff only; not recorded and not shown to the fellow."

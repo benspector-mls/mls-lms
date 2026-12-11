@@ -15,8 +15,10 @@ import {
   missingByStudent,
   recentWorkByStudent,
   type Completion,
+  type RecentCompletion,
   type RecentWork,
 } from "@/lib/gradebook/summary";
+import { UNIT_CATEGORIES } from "@/lib/course-units";
 import { recentChecks, type RecentChecks } from "@/lib/checks/trends";
 import type { Tx } from "@/lib/prisma";
 
@@ -67,6 +69,11 @@ export type CourseFigures = {
    * record prints them whether or not the rule trips.
    */
   recent: RecentWork;
+  /**
+   * The same window's graded work split by kind of work, for each kind the course has released,
+   * because each kind is read against its own bar.
+   */
+  recentCompletion: RecentCompletion;
   /**
    * Their last few checks for understanding in this course: how many they answered, how many ended
    * Blocked, and whether they asked for help on those. Trends prints it; the snapshot does not
@@ -156,6 +163,7 @@ export async function courseFiguresFor(
     */
     const released = published(workOf(allUnits(grouped)));
     const own_cells = cellsFor(cells, released);
+    const window = defaultRecentWindow(schoolDayOf(at));
 
     return {
       id: course.id,
@@ -175,13 +183,23 @@ export async function courseFiguresFor(
         ) ?? 0,
       late: lateByStudent(own_cells, released).get(enrollment.studentId) ?? 0,
       // Never absent: the map holds an entry for every id it was asked about.
-      recent: recentWorkByStudent(
-        [enrollment.studentId],
-        released,
-        own_cells,
-        defaultRecentWindow(schoolDayOf(at)),
-        at,
-      ).get(enrollment.studentId)!,
+      recent: recentWorkByStudent([enrollment.studentId], released, own_cells, window, at).get(
+        enrollment.studentId,
+      )!,
+      recentCompletion: Object.fromEntries(
+        UNIT_CATEGORIES.flatMap((category) => {
+          const ofKind = published(workOf(grouped[category]));
+          if (ofKind.length === 0) return [];
+          const { graded, incomplete } = recentWorkByStudent(
+            [enrollment.studentId],
+            ofKind,
+            cellsFor(cells, ofKind),
+            window,
+            at,
+          ).get(enrollment.studentId)!;
+          return [[category, { graded, incomplete }]];
+        }),
+      ),
       checks: recentChecks(
         checks.filter((check) => check.resource.courseUnit.courseId === course.id),
       ),

@@ -9,8 +9,9 @@
  * counts, that closed mornings count, that work and mornings outside the chosen dates count in the
  * whole term and not in the dates, that a test student is not measured, that the cohort picker
  * narrows the list, and that a fellow with full attendance who has been late three mornings
- * running is in needs support rather than exceeding.
+ * running is not meeting the bar. It also covers saving a program's bars, which every figure reads.
  */
+import { DEFAULT_BARS } from "@/lib/programs/bars";
 import { standingAcross } from "@/lib/programs/performance";
 import { dateColumnFor } from "@/lib/school-time";
 import { createCallerFactory } from "@/trpc/init";
@@ -78,10 +79,10 @@ describe("sorting a roster into the Performance groups", () => {
     await tx().enrollment.update({ where: { id: clean!.id }, data: { cohortId } });
 
     /*
-      Four assignments, all past due: the fewest due items the rule reads a band from, so a fellow
-      who handed in none of them is red rather than unread. Everybody but the missing fellow and the
-      newcomer hands each one in on time. One of the clean fellow's is graded, as incomplete, so the
-      completion figure has something to count; the rest wait on a grade and are left out of it.
+      Four assignments, all past due. Everybody but the missing fellow and the newcomer hands each
+      one in on time. One of the clean fellow's is graded, as complete, so the completion figure has
+      something to count and the one graded item is read as green. One of the late fellow's is
+      graded as incomplete. The rest wait on a grade and are left out of it.
     */
     for (const index of [0, 1, 2, 3]) {
       const assignment = await makeAssignment(tx(), {
@@ -95,9 +96,13 @@ describe("sorting a roster into the Performance groups", () => {
           studentId,
           submittedAt: new Date("2026-09-09T12:00:00Z"),
           graded:
-            index === 0 && studentId === ids.clean
-              ? { score: 2, possible: 10, isComplete: false }
-              : undefined,
+            index !== 0
+              ? undefined
+              : studentId === ids.clean
+                ? { score: 9, possible: 10, isComplete: true }
+                : studentId === ids.lateLately
+                  ? { score: 2, possible: 10, isComplete: false }
+                  : undefined,
         });
       }
     }
@@ -157,12 +162,18 @@ describe("sorting a roster into the Performance groups", () => {
       ...WINDOW,
     });
     const row = data.fellows.find((candidate) => candidate.student.id === studentId);
-    return row && { ...row, standing: standingAcross(row.attendance, data.courses, row.courses) };
+    return (
+      row && {
+        ...row,
+        bars: data.bars,
+        standing: standingAcross(row.attendance, data.courses, row.courses, data.bars),
+      }
+    );
   };
 
-  it("a fellow on time and here every morning exceeds", async () => {
+  it("a fellow on time and here every morning meets the bar", async () => {
     const row = await fellow(ids.clean);
-    expect(row?.standing.bucket).toBe("exceeding");
+    expect(row?.standing.bucket).toBe("meeting");
     expect(row?.standing.dates.onTime).toEqual({ onTime: 4, submitted: 4, due: 4 });
     expect(row?.attendance.dates).toMatchObject({ missed: 0, missedOf: 5, late: 0 });
   });
@@ -235,13 +246,26 @@ describe("sorting a roster into the Performance groups", () => {
 
   it("completion counts graded work only, and leaves out work waiting on a grade", async () => {
     const row = await fellow(ids.clean);
+    expect(row?.standing.dates.completion.MODULE).toEqual({ complete: 1, possible: 1 });
+  });
+
+  it("counts one item graded incomplete, and reads it as under the bar", async () => {
+    const row = await fellow(ids.lateLately);
     expect(row?.standing.dates.completion.MODULE).toEqual({ complete: 0, possible: 1 });
+    const completionOnly = standingAcross(
+      row!.attendance,
+      [{ id: world.courseId }],
+      row!.courses,
+      row!.bars,
+      new Set(["completion"] as const),
+    );
+    expect(completionOnly.bucket).toBe("not-meeting");
   });
 
   it("each fellow carries that course's completion, by kind of unit", async () => {
     const row = await fellow(ids.clean);
     expect(row?.courses[world.courseId]?.dates.completion).toEqual({
-      MODULE: { complete: 0, possible: 1 },
+      MODULE: { complete: 1, possible: 1 },
     });
   });
 
@@ -250,16 +274,16 @@ describe("sorting a roster into the Performance groups", () => {
     expect(row?.attendance.dates).toMatchObject({ late: 3, lateOf: 5, excused: 0 });
   });
 
-  it("a fellow who never handed in the work needs support", async () => {
+  it("a fellow who never handed in the work is not meeting the bar", async () => {
     const row = await fellow(ids.missing);
-    expect(row?.standing.bucket).toBe("needs-support");
+    expect(row?.standing.bucket).toBe("not-meeting");
     expect(row?.standing.dates.onTime).toEqual({ onTime: 0, submitted: 0, due: 4 });
   });
 
-  it("a fellow late three mornings running needs support, at full attendance", async () => {
+  it("a fellow late three mornings running is not meeting the bar, at full attendance", async () => {
     const row = await fellow(ids.lateLately);
     expect(row?.attendance.dates).toMatchObject({ missed: 0, late: 3, lateOf: 5 });
-    expect(row?.standing.bucket).toBe("needs-support");
+    expect(row?.standing.bucket).toBe("not-meeting");
   });
 
   /*
@@ -271,7 +295,7 @@ describe("sorting a roster into the Performance groups", () => {
     const row = await fellow(ids.newcomer);
     expect(row?.attendance.dates.missedOf).toBe(0);
     expect(row?.attendance.dates.excused).toBe(5);
-    expect(row?.standing.bucket).toBe("needs-support");
+    expect(row?.standing.bucket).toBe("not-meeting");
   });
 
   it("a test student is not measured", async () => {
@@ -304,6 +328,26 @@ describe("sorting a roster into the Performance groups", () => {
     expect(data.window).toEqual({ from: DAYS[0], to: "2026-09-10" });
   });
 
+  it("counts a remembered preset back from the program's last day", async () => {
+    const { window } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      preset: "week",
+    });
+    expect(window).toEqual({ from: "2026-09-04", to: "2026-09-10" });
+  });
+
+  it("reads dates in the address before a remembered preset", async () => {
+    const { window } = await asInstructor().programs.performance({
+      programId: world.programId,
+      cohort: "all",
+      preset: "week",
+      from: "2026-09-02",
+      to: "2026-09-08",
+    });
+    expect(window).toEqual({ from: "2026-09-02", to: "2026-09-08" });
+  });
+
   it("never reaches past the program's last day, whatever the address asks", async () => {
     const { window } = await asInstructor().programs.performance({
       programId: world.programId,
@@ -320,5 +364,77 @@ describe("sorting a roster into the Performance groups", () => {
     await expect(
       stranger.programs.performance({ programId: world.programId, cohort: "all" }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  /*
+    Last, because saving changes the program every test above reads. A program that has never been
+    saved reads every figure's default.
+  */
+  describe("the program's bars", () => {
+    const strict = {
+      attendance: 80,
+      arrivals: 70,
+      deadlines: 90,
+      submitted: 85,
+      completion: { MODULE: 60, PROJECT: 100, ASSESSMENT: 95 },
+    };
+
+    it("reads the defaults before any are saved", async () => {
+      const data = await asInstructor().programs.performance({
+        programId: world.programId,
+        cohort: "all",
+        ...WINDOW,
+      });
+      expect(data.bars).toEqual(DEFAULT_BARS);
+    });
+
+    it("an instructor saves them, and the tab and the settings read them back", async () => {
+      const saved = await asInstructor().programs.setBars({
+        programId: world.programId,
+        bars: strict,
+      });
+      expect(saved.bars).toEqual(strict);
+      const data = await asInstructor().programs.performance({
+        programId: world.programId,
+        cohort: "all",
+        ...WINDOW,
+      });
+      expect(data.bars).toEqual(strict);
+      const settings = await asInstructor().programs.settings({ programId: world.programId });
+      expect(settings.bars).toEqual(strict);
+    });
+
+    // A figure a later release stops measuring stays in the program as a record of what it measured.
+    it("keeps a stored key that saving no longer names", async () => {
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { ...strict, retiredFigure: 50 } },
+      });
+      await asInstructor().programs.setBars({ programId: world.programId, bars: strict });
+      const program = await tx().program.findUniqueOrThrow({
+        where: { id: world.programId },
+        select: { performanceBars: true },
+      });
+      expect(program.performanceBars).toMatchObject({ retiredFigure: 50, attendance: 80 });
+    });
+
+    it("refuses a bar outside 1 to 100", async () => {
+      for (const attendance of [0, 101]) {
+        await expect(
+          asInstructor().programs.setBars({
+            programId: world.programId,
+            bars: { ...strict, attendance },
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+    });
+
+    it("an instructor of another program cannot change them", async () => {
+      const strangerId = await makeAccount(tx(), { role: "INSTRUCTOR" });
+      const stranger = factory({ db: tx(), user: { id: strangerId }, viewingAs: null } as never);
+      await expect(
+        stranger.programs.setBars({ programId: world.programId, bars: strict }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
   });
 });

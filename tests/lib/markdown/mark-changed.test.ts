@@ -1,4 +1,4 @@
-import { rehypeMarkChanged, rehypeMarkEdits } from "@/lib/markdown/mark-changed";
+import { rehypeMarkChanged, rehypeMarkEdits, rehypeShowRemoved } from "@/lib/markdown/mark-changed";
 
 /**
  * Which blocks of a rendered Markdown file are shaded as the fellow's writing.
@@ -132,6 +132,79 @@ describe("rehypeMarkChanged on edited lines", () => {
     expect((tree.children?.[0].properties?.className as string[]).join(" ")).toContain(
       "bg-emerald",
     );
+  });
+});
+
+/** The text of a removed passage's wrapper, or null for any other node. */
+function removedText(node: Node | undefined): string | null {
+  const classes = (node?.properties?.className as string[] | undefined)?.join(" ") ?? "";
+  if (node?.tagName !== "div" || !classes.includes("bg-destructive")) return null;
+  return node.children?.[0]?.value ?? null;
+}
+
+describe("rehypeShowRemoved", () => {
+  it("puts an old answer between the question and the new answer", () => {
+    const question = element("h3", [76, 76]);
+    const answer = element("p", [78, 79]);
+    const tree: Node = { type: "root", children: [question, text("\n"), answer] };
+    rehypeShowRemoved([{ after: 77, text: "The old answer.\nIts second line." }])(tree);
+
+    expect(tree.children?.[0]).toBe(question);
+    expect(removedText(tree.children?.[2])).toBe("The old answer.\nIts second line.");
+    expect(tree.children?.[3]).toBe(answer);
+  });
+
+  it("puts a passage that stood inside a paragraph after the paragraph", () => {
+    const first = element("p", [1, 3]);
+    const second = element("p", [5, 5]);
+    const tree: Node = { type: "root", children: [first, second] };
+    rehypeShowRemoved([{ after: 2, text: "Gone." }])(tree);
+
+    expect(tree.children?.[0]).toBe(first);
+    expect(removedText(tree.children?.[1])).toBe("Gone.");
+    expect(tree.children?.[2]).toBe(second);
+  });
+
+  it("puts a passage at the end of the file when nothing begins after it", () => {
+    const only = element("p", [1, 1]);
+    const tree: Node = { type: "root", children: [only] };
+    rehypeShowRemoved([{ after: 1, text: "Gone." }])(tree);
+    expect(removedText(tree.children?.[1])).toBe("Gone.");
+  });
+
+  it("puts a passage that stood inside a list at the end of its item, not between items", () => {
+    const first = element("li", [1, 2]);
+    const second = element("li", [3, 3]);
+    const list = element("ul", [1, 3], [first, second]);
+    const tree: Node = { type: "root", children: [list] };
+    rehypeShowRemoved([{ after: 2, text: "An old item." }])(tree);
+
+    expect(tree.children).toEqual([list]);
+    expect(list.children).toEqual([first, second]);
+    expect(removedText(first.children?.[0])).toBe("An old item.");
+    expect(removedText(tree.children?.[0])).toBeNull();
+  });
+
+  it("finds the position of a block that rehypeMarkChanged has wrapped", () => {
+    const question = element("h3", [1, 1]);
+    const answer = element("p", [3, 3]);
+    const tree: Node = { type: "root", children: [question, answer] };
+    rehypeMarkChanged(new Set([3]))(tree);
+    const wrapper = tree.children?.[1];
+    rehypeShowRemoved([{ after: 2, text: "Gone." }])(tree);
+
+    expect(removedText(tree.children?.[1])).toBe("Gone.");
+    expect(tree.children?.[2]).toBe(wrapper);
+  });
+
+  it("keeps two passages at the same place in their order", () => {
+    const answer = element("p", [3, 3]);
+    const tree: Node = { type: "root", children: [answer] };
+    rehypeShowRemoved([
+      { after: 2, text: "First." },
+      { after: 2, text: "Second." },
+    ])(tree);
+    expect(tree.children?.map(removedText)).toEqual(["First.", "Second.", null]);
   });
 });
 

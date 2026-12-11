@@ -407,4 +407,97 @@ describe("previewChanges", () => {
     const changes = changesOf('@@ -1,1 +1,1 @@\n-said "Hello".  Then\n+said "Hello". Then');
     expect(changes.editedLines.get(1)?.deletions).toEqual([]);
   });
+
+  it("keeps an answer replaced by a different one as a removed passage before the new answer", () => {
+    const changes = changesOf(
+      [
+        "@@ -75,5 +75,6 @@",
+        " ",
+        " ### Response 1",
+        " ",
+        "-The assertion reviews if a condition is true or false.",
+        "-Red green refactor is creating something which will fail.",
+        "+`assert get_monthly_fee(3) == 15` checks that the condition is True.",
+        "+",
+        "+Devon should have written tests like these:",
+        " ",
+        " ### Response 2",
+      ].join("\n"),
+    );
+    expect(changes.removedPassages).toEqual([
+      {
+        after: 77,
+        text:
+          "The assertion reviews if a condition is true or false.\n" +
+          "Red green refactor is creating something which will fail.",
+      },
+    ]);
+    expect([...changes.addedLines]).toEqual([78, 79, 80]);
+  });
+
+  it("does not keep a removed line that an added line edits", () => {
+    const changes = changesOf(`@@ -33,1 +33,1 @@\n-${ANSWER_BEFORE}\n+${ANSWER_AFTER}`);
+    expect(changes.removedPassages).toEqual([]);
+  });
+
+  it("places a passage removed from the top of the file after line 0", () => {
+    const changes = changesOf("@@ -1,2 +1,1 @@\n-An old first line.\n # Title");
+    expect(changes.removedPassages).toEqual([{ after: 0, text: "An old first line." }]);
+  });
+
+  it("places a passage removed from the end of the file after the last line kept", () => {
+    // Git names the line before an empty hunk: old line 5 is gone, and new line 4 is the last.
+    const changes = changesOf("@@ -5,1 +4,0 @@\n-A last line.");
+    expect(changes.removedPassages).toEqual([{ after: 4, text: "A last line." }]);
+  });
+
+  it("trims blank lines from the ends of a passage and leaves out a passage of only blank lines", () => {
+    const changes = changesOf("@@ -1,7 +1,2 @@\n one\n-\n-Gone.\n-\n two\n-\n-\r");
+    expect(changes.removedPassages).toEqual([{ after: 1, text: "Gone." }]);
+  });
+
+  it("places a removed line between the edits it stood between, after the first one's new line", () => {
+    const changes = changesOf(
+      [
+        "@@ -1,3 +1,2 @@",
+        "-A function returns a value to its caller.",
+        "-Completely unrelated sentence about pizza.",
+        "-A loop repeats a block of code many times.",
+        "+A function returns one value to its caller.",
+        "+A loop repeats a block of code several times.",
+      ].join("\n"),
+    );
+    expect(changes.editedLines.size).toBe(2);
+    expect(changes.removedPassages).toEqual([
+      { after: 1, text: "Completely unrelated sentence about pizza." },
+    ]);
+  });
+
+  it("keeps nothing when only the newline at the end of the file was added or removed", () => {
+    const added = changesOf(
+      "@@ -3,1 +3,1 @@\n-Final answer.\n\\ No newline at end of file\n+Final answer.",
+    );
+    const removed = changesOf(
+      "@@ -3,1 +3,1 @@\n-Final answer.\n+Final answer.\n\\ No newline at end of file",
+    );
+    expect(added.removedPassages).toEqual([]);
+    expect(removed.removedPassages).toEqual([]);
+  });
+
+  it("keeps a removed line that repeats the new last line when it was not the old last line", () => {
+    const changes = changesOf(
+      [
+        "@@ -1,4 +1,4 @@",
+        "-```",
+        "-old code",
+        "-```",
+        " intro",
+        "+```",
+        "+new",
+        "+```",
+        "\\ No newline at end of file",
+      ].join("\n"),
+    );
+    expect(changes.removedPassages).toEqual([{ after: 0, text: "```\nold code\n```" }]);
+  });
 });

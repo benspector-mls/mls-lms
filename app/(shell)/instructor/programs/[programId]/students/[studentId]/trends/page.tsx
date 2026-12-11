@@ -66,6 +66,7 @@ async function StudentTrends({
         recentAttendance={data.recentAttendance}
         arrivals={data.arrivals}
         courses={data.courses}
+        bars={data.bars}
         note="Every coaching session opens with this same card."
       />
       <PreparationSummary
