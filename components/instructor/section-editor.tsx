@@ -680,9 +680,9 @@ function SectionRow({
 
       {suggestion !== null && (
         <div className="flex flex-wrap items-center gap-2 pl-7 text-xs">
-          <span className="text-muted-foreground">
-            Suggested:{" "}
-            <span className="font-medium text-foreground">
+          <span className="text-amber-800 dark:text-amber-200">
+            <span className="font-medium text-amber-700 dark:text-amber-300">Suggested: </span>
+            <span className="font-medium">
               {suggestion.skillIds.length === 0
                 ? "nothing"
                 : suggestion.skillIds
@@ -843,8 +843,12 @@ type SkillChoice = { id: string; name: string };
  * A list to tick rather than one choice, because a section can be evidence of several skills: an
  * exercise that asks for a guard clause and an accumulator is tagged with both sub-skills. A
  * search box narrows the list by name. A skill is shown when its own name matches or one of its
- * sub-skills' does, and a matching skill keeps all of its sub-skills beneath it. A chosen skill
- * the taxonomy no longer holds is listed last so it can be unticked.
+ * sub-skills' does, and a matching skill keeps all of its sub-skills beneath it.
+ *
+ * Every chosen skill is listed once more at the top, together, so the whole choice can be read
+ * without scrolling through a hundred entries to find the ticked ones. A box unticked in either
+ * place unticks the skill in both, since both read the same list. A chosen skill the taxonomy no
+ * longer holds appears only at the top, where it can be unticked.
  */
 function SkillPicker({
   chosen,
@@ -869,7 +873,6 @@ function SkillPicker({
       for (const sub of skill.subSkills) names.set(sub.id, sub.name);
     }
   }
-  const gone = chosen.filter((id) => !names.has(id));
 
   const needle = search.trim().toLowerCase();
   const matches = (name: string) => needle === "" || name.toLowerCase().includes(needle);
@@ -893,9 +896,7 @@ function SkillPicker({
   const summary =
     chosen.length === 0
       ? "Nothing"
-      : chosen.length === 1
-        ? (names.get(chosen[0]!) ?? "1 skill")
-        : `${chosen.length} skills`;
+      : chosen.map((id) => names.get(id) ?? "A deleted skill").join(", ");
 
   const row = (skill: { id: string; name: string }, indented: boolean) => (
     <label
@@ -954,6 +955,15 @@ function SkillPicker({
           )}
         </div>
 
+        <SelectedChoices
+          choices={chosen.map((id) => ({
+            key: id,
+            label: names.get(id) ?? "A deleted skill",
+            note: names.has(id) ? null : "not in the taxonomy now",
+          }))}
+          onRemove={(id) => toggle(id, false)}
+        />
+
         {shown.length === 0 ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">No skill matches.</p>
         ) : (
@@ -976,21 +986,6 @@ function SkillPicker({
           <p className="px-1 text-xs text-muted-foreground">
             A section holds at most {MAX_SECTION_SKILLS} skills. Untick one to choose another.
           </p>
-        )}
-
-        {gone.length > 0 && (
-          <div className="flex flex-col gap-1 border-t border-border pt-2">
-            <span className="px-1 text-xs text-muted-foreground">Not in the taxonomy now</span>
-            {gone.map((id) => (
-              <label
-                key={id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/50"
-              >
-                <Checkbox checked onCheckedChange={() => toggle(id, false)} />
-                <span className="min-w-0 flex-1 truncate">A deleted skill</span>
-              </label>
-            ))}
-          </div>
         )}
       </PopoverContent>
     </Popover>
@@ -1117,8 +1112,9 @@ export function SearchablePicker({
  * test the template declares is offered under its file and its describe block, a search box
  * narrows them by name, and a block's own box ticks every test under it. A test another section
  * has chosen says so beside its name and stays tickable, since two sections may share a test
- * on purpose. A chosen test the template no longer declares is listed last so it can be
- * unticked.
+ * on purpose. Every chosen test is listed once more at the top, together, and a box unticked in
+ * either place unticks the test in both. A chosen test the template no longer declares appears
+ * only at the top, where it can be unticked.
  */
 function TestPicker({
   chosen,
@@ -1137,7 +1133,6 @@ function TestPicker({
   const chosenKeys = React.useMemo(() => new Set(chosen.map(testKey)), [chosen]);
   const available = React.useMemo(() => suite.data ?? [], [suite.data]);
   const availableKeys = React.useMemo(() => new Set(available.map(testKey)), [available]);
-  const gone = chosen.filter((test) => !availableKeys.has(testKey(test)));
 
   const needle = search.trim().toLowerCase();
   const shown = available.filter(
@@ -1166,6 +1161,8 @@ function TestPicker({
     onChange(on ? [...kept, ...tests.map(({ suite: s, name }) => ({ suite: s, name }))] : kept);
   };
 
+  // Every chosen skill by name. The trigger cuts the line short with an ellipsis where it is
+  // wider than the box, and its tooltip holds the whole list.
   const summary =
     chosen.length === 0
       ? "No tests"
@@ -1202,6 +1199,19 @@ function TestPicker({
             className="h-7 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
+
+        <SelectedChoices
+          choices={chosen.map((test) => ({
+            key: testKey(test),
+            label: testDisplay(test),
+            // Said only once the suite has been read, so a loading list does not call every test missing.
+            note:
+              suite.data !== undefined && !availableKeys.has(testKey(test))
+                ? "not in the template now"
+                : null,
+          }))}
+          onRemove={(key) => onChange(chosen.filter((test) => testKey(test) !== key))}
+        />
 
         {suite.isPending ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">Reading the template…</p>
@@ -1262,23 +1272,42 @@ function TestPicker({
             ))}
           </div>
         )}
-
-        {gone.length > 0 && (
-          <div className="flex flex-col gap-1 border-t border-border pt-2">
-            <span className="px-1 text-xs text-muted-foreground">Not in the template now</span>
-            {gone.map((test) => (
-              <label
-                key={testKey(test)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/50"
-              >
-                <Checkbox checked onCheckedChange={() => setChosen([test], false)} />
-                <span className="min-w-0 flex-1 truncate">{testDisplay(test)}</span>
-              </label>
-            ))}
-          </div>
-        )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Everything ticked in a picker, in one short list at its top, each with a box that unticks it.
+ * Nothing is drawn while nothing is chosen. The list scrolls on its own past a few lines, so a
+ * long selection never pushes the options beneath it out of the box.
+ */
+function SelectedChoices({
+  choices,
+  onRemove,
+}: {
+  choices: { key: string; label: string; note: string | null }[];
+  onRemove: (key: string) => void;
+}) {
+  if (choices.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-border pb-2">
+      <span className="px-1 text-xs text-muted-foreground">Selected · {choices.length}</span>
+      <div className="flex max-h-32 flex-col overflow-y-auto">
+        {choices.map((choice) => (
+          <label
+            key={choice.key}
+            className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-xs hover:bg-muted/50"
+          >
+            <Checkbox checked onCheckedChange={() => onRemove(choice.key)} />
+            <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+            {choice.note !== null && (
+              <span className="shrink-0 text-muted-foreground">{choice.note}</span>
+            )}
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 
