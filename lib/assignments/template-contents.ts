@@ -99,6 +99,18 @@ export async function readTemplateTests(params: {
   templateRepo: string;
   templateRef: string | null;
 }): Promise<TemplateTest[]> {
-  const files = await readTestFiles(await openTemplate(params));
+  const files = await readTemplateTestFiles(params);
   return files.flatMap((file) => testsInFile(file.path, file.content));
+}
+
+/**
+ * The template's test files with their text, for the reader that needs more than the tests'
+ * names: "Suggest structure" hands the text to the model when a test's name does not say which
+ * section it checks.
+ */
+export async function readTemplateTestFiles(params: {
+  templateRepo: string;
+  templateRef: string | null;
+}): Promise<{ path: string; content: string }[]> {
+  return readTestFiles(await openTemplate(params));
 }

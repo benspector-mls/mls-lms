@@ -1,7 +1,11 @@
 import {
   adoptSuggestion,
+  cleanGradedPaths,
   cleanSuggestion,
+  fillTestGaps,
   MAX_DOCUMENT_CHARACTERS,
+  readPlacements,
+  unplacedTests,
   withinSizeLimit,
 } from "@/lib/assignments/suggest-sections";
 
@@ -97,10 +101,189 @@ describe("adoptSuggestion", () => {
       tests: [{ path: "tests/test_a.py", suite: null, name: "test_add" }],
       nextKey: keys(),
     });
-    expect(adopted.notes).toHaveLength(3);
-    expect(adopted.notes[0]).toContain("names no function");
-    expect(adopted.notes[1]).toContain("no test is named after `subtract`");
-    expect(adopted.notes[2]).toContain("named after both");
+    expect(adopted.notes).toHaveLength(1);
+    expect(adopted.notes[0]).toContain("named after both");
+    // The two sections left with no tests carry their reason, for `fillTestGaps` to report.
+    expect(adopted.untested.map((entry) => entry.key)).toEqual(["new-1", "new-2"]);
+    expect(adopted.untested[0]!.note).toContain("names no function");
+    expect(adopted.untested[1]!.note).toContain("no test is named after `subtract`");
+  });
+});
+
+/*
+  What names cannot place, the model places by reading the test files. These hold what code does
+  with its answers: only gaps are filled, and the notes say what was inferred and what is left.
+*/
+describe("placing tests by reading", () => {
+  const tests = [
+    { path: "tests/test_a.py", suite: null, name: "test_is_even_returns_true" },
+    { path: "tests/test_a.py", suite: "TestParity", name: "test_four" },
+    { path: "tests/test_a.py", suite: null, name: "test_style" },
+  ];
+  const adopt = () =>
+    adoptSuggestion({
+      suggested: [
+        { label: "Question 1: `is_even`", heading: null, pointValue: 3 },
+        { label: "Question 2: explain parity", heading: null, pointValue: 3 },
+      ],
+      existing: [],
+      tests,
+      nextKey: keys(),
+    });
+
+  it("lists the tests no section chose", () => {
+    expect(unplacedTests(adopt().sections, tests).map((test) => test.name)).toEqual([
+      "test_four",
+      "test_style",
+    ]);
+  });
+
+  it("reads the model's answers by test number, dropping an unknown test, section or repeat", () => {
+    const adopted = adopt();
+    const unplaced = unplacedTests(adopted.sections, tests);
+    const placements = readPlacements(
+      [
+        { test: 1, sectionKey: " new-2 " },
+        { test: 2, sectionKey: "" },
+        { test: 2, sectionKey: "new-1" },
+        { test: 3, sectionKey: "new-1" },
+        { test: 1.5, sectionKey: "new-1" },
+      ],
+      adopted.sections,
+      unplaced,
+    );
+    expect(placements).toEqual([
+      { test: unplaced[0], sectionKey: "new-2" },
+      { test: unplaced[1], sectionKey: null },
+    ]);
+    expect(
+      readPlacements([{ test: 1, sectionKey: "nowhere" }], adopted.sections, unplaced),
+    ).toEqual([]);
+  });
+
+  it("gives a section the tests placed with it, and says they were chosen by reading", () => {
+    const adopted = adopt();
+    const filled = fillTestGaps({
+      adopted,
+      tests,
+      placements: [
+        { test: tests[1]!, sectionKey: "new-2" },
+        { test: tests[2]!, sectionKey: null },
+      ],
+    });
+    expect(filled.sections[1]!.tests).toEqual([{ suite: "TestParity", name: "test_four" }]);
+    // The section's earlier reason for having no tests is gone, since it now has one.
+    expect(filled.notes).toEqual([
+      "Question 2: explain parity: 1 test was chosen by reading the test files, so check it.",
+      'The test "test_style" was not matched with any section.',
+    ]);
+  });
+
+  it("never moves a test that a section chose by name", () => {
+    const adopted = adopt();
+    const filled = fillTestGaps({
+      adopted,
+      tests,
+      placements: [{ test: tests[0]!, sectionKey: "new-2" }],
+    });
+    expect(filled.sections[0]!.tests).toEqual([{ suite: null, name: "test_is_even_returns_true" }]);
+    expect(filled.sections[1]).not.toHaveProperty("tests");
+  });
+
+  it("without placements, keeps each untested section's reason and names every unplaced test", () => {
+    const filled = fillTestGaps({ adopted: adopt(), tests, placements: null });
+    expect(filled.notes).toHaveLength(3);
+    expect(filled.notes[0]).toContain("names no function");
+    expect(filled.notes[1]).toContain("test_four");
+    expect(filled.notes[2]).toContain("test_style");
+  });
+
+  it("writes no test notes for an assignment with no tests to choose", () => {
+    const adopted = adoptSuggestion({
+      suggested: [{ label: "Total Score", heading: null, pointValue: 5 }],
+      existing: [],
+      tests: null,
+      nextKey: keys(),
+    });
+    expect(fillTestGaps({ adopted, tests: null, placements: null }).notes).toEqual([]);
+  });
+});
+
+/*
+  "Suggest structure" asks for a section's skills in the same answer as the section, and for the
+  files graded. These hold what code does with both: an instructor's tags are never replaced, and
+  only files the template holds can be suggested.
+*/
+describe("skills and files in a suggested structure", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+
+  it("gives the model's skills to a new section and to a matched section with no tags", () => {
+    const { sections } = adoptSuggestion({
+      suggested: [
+        { label: "Question 1", heading: null, pointValue: 3, skillIds: [B] },
+        { label: "Question 2", heading: null, pointValue: 3, skillIds: [B] },
+        { label: "Question 3", heading: null, pointValue: 3, skillIds: [B] },
+        { label: "Question 4", heading: null, pointValue: 3 },
+      ],
+      existing: [
+        { key: "tagged", label: "Question 1", skillIds: [A] },
+        { key: "untagged", label: "Question 2" },
+      ],
+      tests: null,
+      nextKey: keys(),
+    });
+    // The tag an instructor chose stays.
+    expect(sections[0]).toMatchObject({ key: "tagged", skillIds: [A] });
+    expect(sections[1]).toMatchObject({ key: "untagged", skillIds: [B] });
+    expect(sections[2]).toMatchObject({ key: "new-1", skillIds: [B] });
+    expect(sections[3]).not.toHaveProperty("skillIds");
+  });
+
+  it("reads the model's canonical ids as skill ids, dropping one the taxonomy does not hold", () => {
+    const byCanonicalId = new Map([
+      ["writing-a-guard-clause", A],
+      ["writing-an-accumulator", B],
+    ]);
+    const cleaned = cleanSuggestion(
+      [
+        {
+          label: "Question 1",
+          heading: "",
+          pointValue: 3,
+          skills: [" writing-a-guard-clause ", "invented", "writing-a-guard-clause"],
+        },
+        { label: "Question 2", heading: "", pointValue: 3, skills: ["invented"] },
+      ],
+      byCanonicalId,
+    );
+    expect(cleaned[0]!.skillIds).toEqual([A]);
+    expect(cleaned[1]).not.toHaveProperty("skillIds");
+  });
+
+  it("keeps only graded files the template holds, in its order, and never a given test", () => {
+    const template = [
+      "README.md",
+      "docs/DESIGN.md",
+      "my_tests/test_refusals.py",
+      "src/item.py",
+      "src/loan.py",
+      "tests/test_item.py",
+    ];
+    expect(
+      cleanGradedPaths(
+        [
+          "src/loan.py",
+          "./src/item.py",
+          "tests/test_item.py",
+          "src/invented.py",
+          "my_tests/test_refusals.py",
+          "docs/DESIGN.md",
+        ],
+        template,
+      ),
+    ).toEqual(["docs/DESIGN.md", "my_tests/test_refusals.py", "src/item.py", "src/loan.py"]);
+    expect(cleanGradedPaths(["src/item.py"], [])).toEqual([]);
   });
 });
 

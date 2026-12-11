@@ -22,11 +22,16 @@ import {
 } from "@/lib/assignments/spec";
 import {
   adoptSuggestion,
+  fillTestGaps,
+  placeTestsByReading,
   suggestSections,
+  unplacedTests,
   withinSizeLimit,
+  type TestPlacement,
 } from "@/lib/assignments/suggest-sections";
-import { readTemplateDocuments, readTemplateFiles } from "@/lib/assignments/template-files";
-import { readTemplateTests } from "@/lib/assignments/template-contents";
+import { testsInFile } from "@/lib/assignments/test-names";
+import { readTemplateFiles, readTemplateForSkills } from "@/lib/assignments/template-files";
+import { readTemplateTestFiles, readTemplateTests } from "@/lib/assignments/template-contents";
 import { auditActor, auditEventData } from "@/lib/audit/record";
 import {
   hasErrors,
@@ -46,7 +51,7 @@ import {
   type ThreadComment,
   unreadCount,
 } from "@/lib/submissions/comments";
-import { suggestSkills } from "@/lib/skills/suggest";
+import { suggestSkills, type SkillMaterial } from "@/lib/skills/suggest";
 import { displayNameOf } from "@/lib/people";
 import { meetsCompletionThreshold } from "@/lib/status";
 import { effectiveDueAt } from "@/lib/submissions/hand-in";
@@ -1285,7 +1290,10 @@ export const assignmentsRouter = createTRPCRouter({
     }),
 
   /**
-   * A suggested skill for each section, from the model, for the instructor to confirm.
+   * Suggested skills for each section, from the model, for the instructor to confirm.
+   *
+   * The model reads the template's instructions, tests and starter code, or the rubric for an
+   * assignment with no repository, so it tags what each section asks for and not only its name.
    *
    * The taxonomy is the course's program's discipline's, the same list the picker offers, so a
    * suggestion is always something the picker can hold. Returned as suggestions with a reason
@@ -1306,31 +1314,82 @@ export const assignmentsRouter = createTRPCRouter({
           )
           .min(1)
           .max(60),
+        /** Where the assignment's material is read from, or null when the form names neither. */
+        source: z
+          .discriminatedUnion("kind", [
+            z.object({
+              kind: z.literal("template"),
+              templateRepo: z.string().min(3),
+              instructionsPath: z.string().nullable(),
+            }),
+            z.object({ kind: z.literal("rubric"), rubricId: z.string().uuid() }),
+          ])
+          .nullable(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const course = await ctx.db.course.findUnique({
-        where: { id: input.courseId },
-        select: { program: { select: { discipline: true } } },
-      });
-      if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "Course not found." });
-      const skills = await ctx.db.skill.findMany({
-        where: { taxonomy: { discipline: course.program.discipline } },
-        orderBy: [{ group: { position: "asc" } }, { position: "asc" }],
-        select: {
-          id: true,
-          canonicalId: true,
-          name: true,
-          definition: true,
-          parentSkillId: true,
-        },
-      });
+      const skills = await skillChoicesFor(ctx.db, input.courseId);
+      /*
+        The material is read first, and a failure to read it is a note, not an error: the
+        suggestion still runs on the labels, and the instructor is told it was made with less
+        than it could have been. The files share one size limit in the order they matter, so a
+        large template loses its starter code before its tests and its tests before its
+        instructions.
+      */
+      const notes: string[] = [];
+      let material: SkillMaterial | null = null;
       try {
-        return await suggestSkills({
+        if (input.source?.kind === "rubric") {
+          const rubric = await ctx.db.rubric.findUnique({
+            where: { id: input.source.rubricId },
+            select: { currentVersion: { select: { rubricMarkdown: true } } },
+          });
+          if (rubric?.currentVersion) {
+            material = { kind: "rubric", text: rubric.currentVersion.rubricMarkdown };
+          }
+        } else if (input.source?.kind === "template") {
+          const fullName = normalizeRepoRef(input.source.templateRepo);
+          if (!fullName) throw new Error("the template is not a GitHub repository");
+          if (!isGithubAppConfigured()) throw new Error("the GitHub App is not configured here");
+          const read = await readTemplateForSkills(fullName, input.source.instructionsPath);
+          const { sent, omitted } = withinSizeLimit([
+            ...read.documents,
+            ...read.tests,
+            ...read.sources,
+          ]);
+          const kept = (files: { path: string; content: string }[]) =>
+            files.filter((file) => sent.includes(file));
+          material = {
+            kind: "template",
+            documents: kept(read.documents),
+            tests: kept(read.tests),
+            sources: kept(read.sources),
+          };
+          for (const path of [...read.unread, ...omitted]) {
+            notes.push(`${path} was not read, because it is too large or the limit was reached.`);
+          }
+        }
+      } catch (err) {
+        notes.push(
+          "The assignment's files could not be read, so the suggestions were made from the " +
+            `section names alone: ${err instanceof Error ? err.message : String(err)}.`,
+        );
+      }
+      if (material === null && notes.length === 0) {
+        notes.push(
+          "The form names no template or rubric yet, so the suggestions were made from the " +
+            "section names alone.",
+        );
+      }
+
+      try {
+        const suggestions = await suggestSkills({
           assignmentTitle: input.title,
           sections: input.sections,
           skills,
+          material,
         });
+        return { suggestions, notes };
       } catch (err) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
@@ -1340,13 +1399,15 @@ export const assignmentsRouter = createTRPCRouter({
     }),
 
   /**
-   * Suggested sections for the section editor, from the model, for the instructor to adopt and
-   * edit. Nothing is written.
+   * A suggested structure for the assignment form's "Suggest structure" button, from the model,
+   * for the instructor to adopt and edit: the sections, each with its skills and its tests, and
+   * the files graded. Nothing is written.
    *
-   * A repository assignment's sections are read from its template's instructions file and its
-   * other Markdown files. An assignment with no repository has its sections read from the text
-   * of its rubric. The existing sections are sent so that a suggestion with the same label keeps
-   * that section's key and skill.
+   * A repository assignment's structure is read from its template: the instructions file and
+   * other Markdown files, the test files, the starter code under `src/`, and the list of every
+   * file. An assignment with no repository has its sections and skills read from the text of its
+   * rubric, and `gradedPaths` and `instructionsPath` are null. The existing sections are sent so that a suggestion with
+   * the same label keeps that section's key and the skills it is already tagged with.
    */
   suggestSections: courseProcedure
     .input(
@@ -1377,6 +1438,7 @@ export const assignmentsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const title = input.title.trim() === "" ? "Untitled assignment" : input.title;
       const notes: string[] = [];
+      const skills = await skillChoicesFor(ctx.db, input.courseId);
       try {
         if (input.source.kind === "rubric") {
           const rubric = await ctx.db.rubric.findUnique({
@@ -1386,11 +1448,19 @@ export const assignmentsRouter = createTRPCRouter({
           if (!rubric?.currentVersion) {
             throw new Error("That rubric has no saved text to read sections from.");
           }
-          const suggested = await suggestSections({
+          const suggestion = await suggestSections({
             assignmentTitle: title,
             source: { kind: "rubric", text: rubric.currentVersion.rubricMarkdown },
+            skills,
           });
-          return adoptSuggestion({ suggested, existing: input.existing, tests: null });
+          const adopted = adoptSuggestion({
+            suggested: suggestion.sections,
+            existing: input.existing,
+            tests: null,
+          });
+          const filled = fillTestGaps({ adopted, tests: null, placements: null });
+          // No repository, so there are no files to grade and nothing to suggest for them.
+          return { ...filled, gradedPaths: null, instructionsPath: null };
         }
 
         const fullName = normalizeRepoRef(input.source.templateRepo);
@@ -1398,34 +1468,102 @@ export const assignmentsRouter = createTRPCRouter({
         if (!isGithubAppConfigured()) {
           throw new Error("The GitHub App is not configured here, so the template cannot be read.");
         }
-        const [template, tests] = await Promise.all([
-          readTemplateDocuments(fullName, input.source.instructionsPath),
-          input.source.choosesTests
-            ? readTemplateTests({ templateRepo: fullName, templateRef: input.source.templateRef })
-            : Promise.resolve(null),
-        ]);
-        if (input.source.choosesTests && input.source.templateRef !== null) {
+        const read = await readTemplateForSkills(fullName, input.source.instructionsPath);
+        /*
+          The test files the model reads and the tests are chosen from. They come from the
+          template's own branch where the assignment names one, because that is the suite the
+          runner will run; otherwise they are the ones already read with the documents.
+        */
+        const testFiles =
+          input.source.templateRef !== null
+            ? await readTemplateTestFiles({
+                templateRepo: fullName,
+                templateRef: input.source.templateRef,
+              })
+            : read.tests;
+        const tests = input.source.choosesTests
+          ? testFiles.flatMap((file) => testsInFile(file.path, file.content))
+          : null;
+        if (input.source.templateRef !== null) {
           notes.push(
             `The documents were read from the template's default branch and the tests from ` +
               `${input.source.templateRef}, so check each section's tests.`,
           );
         }
-        const { sent, omitted } = withinSizeLimit(template.documents);
-        if (sent.length === 0) {
+
+        // One size limit in the order the files matter: a large template loses its starter code
+        // before its tests, and its tests before its instructions.
+        const { sent, omitted } = withinSizeLimit([
+          ...read.documents,
+          ...testFiles,
+          ...read.sources,
+        ]);
+        const kept = (files: { path: string; content: string }[]) =>
+          files.filter((file) => sent.includes(file));
+        const documents = kept(read.documents);
+        const readableTests = kept(testFiles);
+        if (documents.length === 0) {
           throw new Error(
             "The template has no instructions file or other Markdown file that could be read, " +
-              "so there is nothing to suggest sections from.",
+              "so there is nothing to suggest a structure from.",
           );
         }
-        for (const path of [...template.unread, ...omitted]) {
+        for (const path of [...read.unread, ...omitted]) {
           notes.push(`${path} was not read, because it is too large or the limit was reached.`);
         }
-        const suggested = await suggestSections({
+        const suggestion = await suggestSections({
           assignmentTitle: title,
-          source: { kind: "documents", documents: sent },
+          source: {
+            kind: "documents",
+            documents,
+            tests: readableTests,
+            sources: kept(read.sources),
+            paths: read.paths,
+          },
+          skills,
         });
-        const adopted = adoptSuggestion({ suggested, existing: input.existing, tests });
-        return { sections: adopted.sections, notes: [...notes, ...adopted.notes] };
+        const adopted = adoptSuggestion({
+          suggested: suggestion.sections,
+          existing: input.existing,
+          tests,
+        });
+
+        /*
+          Matching by name is exact and free, so the model is asked a second time only about
+          what names left open: a test no section chose, which is also the only thing a section
+          with no tests could be given. A failure here is a note and not an error: the sections
+          and the matches made by name are still worth having.
+        */
+        let placements: TestPlacement[] | null = null;
+        if (tests !== null && adopted.sections.length > 0) {
+          const paths = new Set(readableTests.map((file) => file.path));
+          const unplaced = unplacedTests(adopted.sections, tests).filter((test) =>
+            paths.has(test.path),
+          );
+          if (unplaced.length > 0) {
+            try {
+              placements = await placeTestsByReading({
+                assignmentTitle: title,
+                documents,
+                testFiles: readableTests,
+                sections: adopted.sections,
+                unplaced,
+              });
+            } catch (err) {
+              notes.push(
+                "The tests that names could not match were not matched by reading the test " +
+                  `files: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          }
+        }
+        const filled = fillTestGaps({ adopted, tests, placements });
+        return {
+          sections: filled.sections,
+          notes: [...notes, ...filled.notes],
+          gradedPaths: suggestion.gradedPaths,
+          instructionsPath: suggestion.instructionsPath,
+        };
       } catch (err) {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -2324,4 +2462,21 @@ async function reviewedSubmissionsBySection(
     submissions.set(key, seen);
   }
   return new Map([...submissions].map(([key, seen]) => [key, seen.size]));
+}
+
+/**
+ * The taxonomy of a course's program's discipline as the two suggestions hand it to the model:
+ * every skill and sub-skill with its definition, in the taxonomy's order.
+ */
+async function skillChoicesFor(db: Db, courseId: string) {
+  const course = await db.course.findUnique({
+    where: { id: courseId },
+    select: { program: { select: { discipline: true } } },
+  });
+  if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "Course not found." });
+  return db.skill.findMany({
+    where: { taxonomy: { discipline: course.program.discipline } },
+    orderBy: [{ group: { position: "asc" } }, { position: "asc" }],
+    select: { id: true, canonicalId: true, name: true, definition: true, parentSkillId: true },
+  });
 }

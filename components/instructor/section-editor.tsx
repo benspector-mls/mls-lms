@@ -100,7 +100,7 @@ function runsOf(sections: SectionDraft[]): Run[] {
 /** `skillIds` is empty when the model judged the section to be evidence of no skill. */
 type Suggestion = { skillIds: string[]; reason: string };
 
-/** What "Suggest sections" reads: the template's documents, or the chosen rubric's text. */
+/** What "Suggest structure" reads: the template, or the chosen rubric's text. */
 export type SuggestSource =
   | {
       kind: "template";
@@ -112,8 +112,17 @@ export type SuggestSource =
     }
   | { kind: "rubric"; rubricId: string };
 
-/** Suggested sections waiting for the instructor to use or dismiss them. */
-type Proposal = { sections: SectionDraft[]; notes: string[] };
+/**
+ * A suggested structure waiting for the instructor to use or dismiss it. `gradedPaths` is null
+ * for an assignment with no repository, which has no files to suggest.
+ */
+type Proposal = {
+  sections: SectionDraft[];
+  gradedPaths: string[] | null;
+  /** The file the model read the instructions from, or null when it named none. */
+  instructionsPath: string | null;
+  notes: string[];
+};
 
 export function SectionList({
   sections,
@@ -124,7 +133,6 @@ export function SectionList({
   title,
   template,
   suggestSource,
-  retired,
   reviewedBySection,
   onChange,
 }: {
@@ -138,16 +146,13 @@ export function SectionList({
   title: string;
   /** The template whose tests a section may choose from, or null for a kind with no repository. */
   template: { templateRepo: string; templateRef: string | null } | null;
-  /** What sections are suggested from, or null when the assignment names nothing to read. */
+  /** What skills are suggested from, or null when the assignment names nothing to read. */
   suggestSource: SuggestSource | null;
-  /** The retired sections, which a suggestion with the same label brings back under its key. */
-  retired: SectionDraft[];
   /** For each section key, how many submissions have a review, released or waiting, that scored it. */
   reviewedBySection: Readonly<Record<string, number>>;
   onChange: (next: SectionDraft[]) => void;
 }) {
   const trpc = useTRPC();
-  const [proposal, setProposal] = React.useState<Proposal | null>(null);
 
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [bulkSkills, setBulkSkills] = React.useState<string[]>([]);
@@ -177,7 +182,9 @@ export function SectionList({
           suggestion" and apply to nothing.
         */
         const keys = new Set(current.current.map((section) => section.key));
-        const kept = result.filter((entry) => keys.has(entry.key));
+        const kept = result.suggestions.filter((entry) => keys.has(entry.key));
+        // What the model could not read, so the instructor knows what the suggestions rest on.
+        for (const note of result.notes) toast.message(note);
         setSuggestions(
           new Map(
             kept.map((entry) => [entry.key, { skillIds: entry.skillIds, reason: entry.reason }]),
@@ -188,29 +195,6 @@ export function SectionList({
           return;
         }
         toast.success(`${kept.length} suggestions.`);
-      },
-      onError: (error) => toast.error(error.message),
-    }),
-  );
-
-  const suggestSectionsCall = useMutation(
-    trpc.assignments.suggestSections.mutationOptions({
-      onSuccess: (result) => {
-        if (result.sections.length === 0) {
-          toast.error("Nothing in what was read is a scored section, so none was suggested.");
-          return;
-        }
-        // Every section of an assignment is graded one way, so a suggestion takes the way the
-        // sections above are graded. A hand-graded section holds no tests.
-        const byHand = current.current.some((section) => section.grading === "manual");
-        setProposal({
-          sections: result.sections.map((section): SectionDraft => {
-            const { tests, ...rest } = section;
-            if (byHand) return { grading: "manual", ...rest };
-            return tests ? { grading: "ai", ...rest, tests } : { grading: "ai", ...rest };
-          }),
-          notes: result.notes,
-        });
       },
       onError: (error) => toast.error(error.message),
     }),
@@ -348,31 +332,6 @@ export function SectionList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {suggestSource !== null && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={suggestSectionsCall.isPending}
-            onClick={() =>
-              suggestSectionsCall.mutate({
-                courseId,
-                title,
-                source: suggestSource,
-                // The sections in the list first, so a label held by both a listed and a
-                // retired section matches the listed one.
-                existing: [...sections, ...retired].map((section) => ({
-                  key: section.key,
-                  label: section.label,
-                  ...(section.skillIds ? { skillIds: section.skillIds } : {}),
-                })),
-              })
-            }
-          >
-            <Sparkles data-icon="inline-start" />
-            {suggestSectionsCall.isPending ? "Reading…" : "Suggest sections"}
-          </Button>
-        )}
         {skillGroups.length > 0 && sections.length > 0 && (
           <Button
             type="button"
@@ -388,6 +347,18 @@ export function SectionList({
                   label: section.label.trim() === "" ? "(unnamed)" : section.label,
                   ...(section.heading ? { heading: section.heading } : {}),
                 })),
+                // The same template or rubric "Suggest structure" reads, so the model tags what
+                // each section asks for and not only its name.
+                source:
+                  suggestSource === null
+                    ? null
+                    : suggestSource.kind === "rubric"
+                      ? suggestSource
+                      : {
+                          kind: "template",
+                          templateRepo: suggestSource.templateRepo,
+                          instructionsPath: suggestSource.instructionsPath,
+                        },
               })
             }
           >
@@ -401,21 +372,6 @@ export function SectionList({
           </Button>
         )}
       </div>
-
-      {proposal !== null && (
-        <SuggestedSections
-          proposal={proposal}
-          sections={sections}
-          reviewedBySection={reviewedBySection}
-          onUse={() => {
-            setSelected(new Set());
-            setSuggestions(new Map());
-            onChange(proposal.sections);
-            setProposal(null);
-          }}
-          onDismiss={() => setProposal(null)}
-        />
-      )}
 
       {sections.length > 0 && (
         <ol className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
@@ -720,19 +676,179 @@ function submissionsText(count: number): string {
 }
 
 /**
- * The suggested sections, shown before they replace the list, with what the instructor should
- * look at: the notes about tests, and how many of the sections above would be removed or retired.
+ * "Suggest structure": one button that asks the model for everything the grading card holds
+ * that can be read from the assignment, and the proposal it comes back with.
+ *
+ * An instructor setting up an assignment otherwise fills in three things by hand that all come
+ * from one reading of the instructions: the sections, the skills each is evidence of, and the
+ * files graded. The model reads the template once and suggests all three, with each section's
+ * tests chosen as well and the instructions file named. An assignment with no repository has its sections and skills suggested
+ * from its rubric.
+ *
+ * **Nothing changes until the proposal is used.** The proposal lists each suggested section with
+ * its points, skills and tests, the files that would be added to and removed from Files graded,
+ * and the notes about what could not be read or matched. Using it replaces the sections and,
+ * for a repository assignment, the files graded.
+ *
+ * **What an instructor already chose is kept.** A suggested section with the same name as a
+ * section in the list keeps that section's earlier reviews, and keeps its skills where it has
+ * any; the model's skills fill sections that have none.
  */
-function SuggestedSections({
+export function StructureSuggestion({
+  courseId,
+  title,
+  source,
+  sections,
+  retired,
+  reviewedBySection,
+  skillGroups,
+  gradedPaths,
+  instructionsPath,
+  onUse,
+}: {
+  courseId: string;
+  title: string;
+  /** What the structure is read from, or null when the form names nothing to read yet. */
+  source: SuggestSource | null;
+  sections: SectionDraft[];
+  /** The retired sections, which a suggestion with the same label brings back under its key. */
+  retired: SectionDraft[];
+  reviewedBySection: Readonly<Record<string, number>>;
+  skillGroups: SkillGroups;
+  /** The files graded now, or null for an assignment that grades no files. */
+  gradedPaths: string[] | null;
+  /** The instructions file chosen now; an empty string for none. */
+  instructionsPath: string;
+  /** A null field is one the suggestion has nothing to offer for, which leaves it as it is. */
+  onUse: (structure: {
+    sections: SectionDraft[];
+    gradedPaths: string[] | null;
+    instructionsPath: string | null;
+  }) => void;
+}) {
+  const trpc = useTRPC();
+  const [proposal, setProposal] = React.useState<Proposal | null>(null);
+
+  /** The list as it stands, readable when the request answers rather than as it was when sent. */
+  const current = React.useRef(sections);
+  current.current = sections;
+
+  const suggest = useMutation(
+    trpc.assignments.suggestSections.mutationOptions({
+      onSuccess: (result) => {
+        if (result.sections.length === 0) {
+          toast.error("Nothing in what was read is a scored section, so nothing was suggested.");
+          return;
+        }
+        // Every section of an assignment is graded one way, so a suggestion takes the way the
+        // sections in the list are graded. A hand-graded section holds no tests.
+        const byHand = current.current.some((section) => section.grading === "manual");
+        setProposal({
+          sections: result.sections.map((section): SectionDraft => {
+            const { tests, ...rest } = section;
+            if (byHand) return { grading: "manual", ...rest };
+            return tests ? { grading: "ai", ...rest, tests } : { grading: "ai", ...rest };
+          }),
+          gradedPaths: result.gradedPaths,
+          instructionsPath: result.instructionsPath,
+          notes: result.notes,
+        });
+      },
+      onError: (error) => toast.error(error.message),
+    }),
+  );
+
+  const skillName = new Map<string, string>();
+  for (const group of skillGroups) {
+    for (const skill of group.skills) {
+      skillName.set(skill.id, skill.name);
+      for (const sub of skill.subSkills) skillName.set(sub.id, sub.name);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={source === null || suggest.isPending}
+          onClick={() => {
+            if (source === null) return;
+            suggest.mutate({
+              courseId,
+              title,
+              source,
+              // The sections in the list first, so a label held by both a listed and a retired
+              // section matches the listed one.
+              existing: [...sections, ...retired].map((section) => ({
+                key: section.key,
+                label: section.label,
+                ...(section.skillIds ? { skillIds: section.skillIds } : {}),
+              })),
+            });
+          }}
+        >
+          <Sparkles data-icon="inline-start" />
+          {suggest.isPending ? "Reading the assignment…" : "Suggest structure"}
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {source === null
+            ? "Name the template repository, or choose a rubric, to have the sections suggested."
+            : source.kind === "template"
+              ? "Reads the template and suggests the sections, their skills and tests, and the files graded."
+              : "Reads the rubric and suggests the sections and their skills."}
+        </span>
+      </div>
+
+      {proposal !== null && (
+        <SuggestedStructure
+          proposal={proposal}
+          sections={sections}
+          gradedPaths={gradedPaths}
+          instructionsPath={gradedPaths === null ? null : instructionsPath}
+          reviewedBySection={reviewedBySection}
+          skillName={skillName}
+          onUse={() => {
+            onUse({
+              sections: proposal.sections,
+              // An assignment that grades no files is offered none, and no instructions file,
+              // whatever was suggested.
+              gradedPaths: gradedPaths === null ? null : proposal.gradedPaths,
+              instructionsPath: gradedPaths === null ? null : proposal.instructionsPath,
+            });
+            setProposal(null);
+          }}
+          onDismiss={() => setProposal(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The suggested structure, shown before it replaces anything, with what the instructor should
+ * look at: each section's skills and tests, the files graded that would change, the notes, and
+ * how many of the sections in the list would be removed or retired.
+ */
+function SuggestedStructure({
   proposal,
   sections,
+  gradedPaths,
+  instructionsPath,
   reviewedBySection,
+  skillName,
   onUse,
   onDismiss,
 }: {
   proposal: Proposal;
   sections: SectionDraft[];
+  gradedPaths: string[] | null;
+  /** The instructions file chosen now, or null for an assignment that reads no template. */
+  instructionsPath: string | null;
   reviewedBySection: Readonly<Record<string, number>>;
+  skillName: ReadonlyMap<string, string>;
   onUse: () => void;
   onDismiss: () => void;
 }) {
@@ -741,36 +857,102 @@ function SuggestedSections({
   const retiring = replaced.filter((section) => (reviewedBySection[section.key] ?? 0) > 0).length;
   const points = proposal.sections.reduce((total, section) => total + section.pointValue, 0);
 
+  // Files are suggested only for an assignment that grades files, and only when the model named any.
+  const files = gradedPaths !== null && proposal.gradedPaths !== null ? proposal.gradedPaths : null;
+  const removedFiles =
+    files === null ? [] : (gradedPaths ?? []).filter((path) => !files.includes(path));
+
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 px-3 py-3">
-      <p className="text-sm font-medium">
-        {proposal.sections.length} suggested{" "}
-        {proposal.sections.length === 1 ? "section" : "sections"}, {points}{" "}
-        {points === 1 ? "point" : "points"}
-      </p>
-      <ol className="flex max-h-72 flex-col gap-0.5 overflow-y-auto text-xs">
-        {proposal.sections.map((section) => (
-          <li key={section.key} className="flex gap-2">
-            <span className="min-w-0 flex-1">
-              {section.heading ? (
-                <span className="text-muted-foreground">{section.heading} › </span>
-              ) : null}
-              {section.label}
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-medium">
+          {proposal.sections.length} suggested{" "}
+          {proposal.sections.length === 1 ? "section" : "sections"}, {points}{" "}
+          {points === 1 ? "point" : "points"}
+        </p>
+        <ol className="flex max-h-72 flex-col gap-1 overflow-y-auto text-xs">
+          {proposal.sections.map((section) => {
+            const tests = section.grading === "ai" ? (section.tests ?? []).length : 0;
+            return (
+              <li key={section.key} className="flex flex-col">
+                <span className="flex gap-2">
+                  <span className="min-w-0 flex-1">
+                    {section.heading ? (
+                      <span className="text-muted-foreground">{section.heading} › </span>
+                    ) : null}
+                    {section.label}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {section.pointValue} {section.pointValue === 1 ? "pt" : "pts"}
+                  </span>
+                </span>
+                <span className="text-muted-foreground">
+                  {(section.skillIds ?? []).length === 0
+                    ? "No skill"
+                    : (section.skillIds ?? [])
+                        .map((id) => skillName.get(id) ?? "a skill no longer in the taxonomy")
+                        .join(", ")}
+                  {tests > 0 && ` · ${tests === 1 ? "1 test" : `${tests} tests`}`}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      {instructionsPath !== null && proposal.instructionsPath !== null && (
+        <p className="text-sm">
+          <span className="font-medium">Instructions file: </span>
+          <span className="font-mono text-xs">{proposal.instructionsPath}</span>
+          {proposal.instructionsPath !== instructionsPath && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {instructionsPath === "" ? "none chosen now" : `now ${instructionsPath}`}
             </span>
-            <span className="shrink-0 text-muted-foreground">
-              {section.pointValue} {section.pointValue === 1 ? "pt" : "pts"}
-            </span>
-          </li>
-        ))}
-      </ol>
+          )}
+        </p>
+      )}
+
+      {files !== null && (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">
+            {files.length === 0
+              ? "No files graded were suggested"
+              : `${files.length} ${files.length === 1 ? "file" : "files"} graded`}
+          </p>
+          {files.length > 0 && (
+            <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto font-mono text-xs">
+              {files.map((path) => (
+                <li key={path}>
+                  {path}
+                  {!(gradedPaths ?? []).includes(path) && (
+                    <span className="ml-2 font-sans text-muted-foreground">added</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {files.length > 0 && removedFiles.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              No longer graded: <span className="font-mono">{removedFiles.join(", ")}</span>
+            </p>
+          )}
+        </div>
+      )}
+
       {proposal.notes.map((note, index) => (
         <p key={index} className="text-xs text-amber-700 dark:text-amber-300">
           {note}
         </p>
       ))}
       <p className="text-xs text-muted-foreground">
-        Using these replaces the sections below. A suggestion with the same name as a section below
-        keeps that section&apos;s skill and its earlier reviews.
+        Using this replaces the sections below
+        {files !== null && files.length > 0 && " and the files graded"}
+        {instructionsPath !== null &&
+          proposal.instructionsPath !== null &&
+          proposal.instructionsPath !== instructionsPath &&
+          ", and changes the instructions file"}
+        . A suggestion with the same name as a section below keeps that section&apos;s earlier
+        reviews, and its skills where it has any.
         {replaced.length > 0 &&
           ` ${replaced.length} of the sections below ${replaced.length === 1 ? "has" : "have"} no match and will be removed.`}
         {retiring > 0 &&
@@ -778,7 +960,7 @@ function SuggestedSections({
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" onClick={onUse}>
-          Use these sections
+          Use this structure
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
           Dismiss
@@ -893,6 +1075,8 @@ function SkillPicker({
       on ? [...chosen.filter((other) => other !== id), id] : chosen.filter((other) => other !== id),
     );
 
+  // Every chosen skill by name. The trigger cuts the line short with an ellipsis where it is
+  // wider than the box, and its tooltip holds the whole list.
   const summary =
     chosen.length === 0
       ? "Nothing"
@@ -1106,6 +1290,40 @@ export function SearchablePicker({
 }
 
 /**
+ * Everything ticked in a picker, in one short list at its top, each with a box that unticks it.
+ * Nothing is drawn while nothing is chosen. The list scrolls on its own past a few lines, so a
+ * long selection never pushes the options beneath it out of the box.
+ */
+function SelectedChoices({
+  choices,
+  onRemove,
+}: {
+  choices: { key: string; label: string; note: string | null }[];
+  onRemove: (key: string) => void;
+}) {
+  if (choices.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-border pb-2">
+      <span className="px-1 text-xs text-muted-foreground">Selected · {choices.length}</span>
+      <div className="flex max-h-32 flex-col overflow-y-auto">
+        {choices.map((choice) => (
+          <label
+            key={choice.key}
+            className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-xs hover:bg-muted/50"
+          >
+            <Checkbox checked onCheckedChange={() => onRemove(choice.key)} />
+            <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+            {choice.note !== null && (
+              <span className="shrink-0 text-muted-foreground">{choice.note}</span>
+            )}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
  * The tests that count toward one section, picked from the template's suite.
  *
  * A list to tick rather than a pattern to type, because the suite is already written: every
@@ -1161,8 +1379,6 @@ function TestPicker({
     onChange(on ? [...kept, ...tests.map(({ suite: s, name }) => ({ suite: s, name }))] : kept);
   };
 
-  // Every chosen skill by name. The trigger cuts the line short with an ellipsis where it is
-  // wider than the box, and its tooltip holds the whole list.
   const summary =
     chosen.length === 0
       ? "No tests"
@@ -1274,40 +1490,6 @@ function TestPicker({
         )}
       </PopoverContent>
     </Popover>
-  );
-}
-
-/**
- * Everything ticked in a picker, in one short list at its top, each with a box that unticks it.
- * Nothing is drawn while nothing is chosen. The list scrolls on its own past a few lines, so a
- * long selection never pushes the options beneath it out of the box.
- */
-function SelectedChoices({
-  choices,
-  onRemove,
-}: {
-  choices: { key: string; label: string; note: string | null }[];
-  onRemove: (key: string) => void;
-}) {
-  if (choices.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-0.5 border-b border-border pb-2">
-      <span className="px-1 text-xs text-muted-foreground">Selected · {choices.length}</span>
-      <div className="flex max-h-32 flex-col overflow-y-auto">
-        {choices.map((choice) => (
-          <label
-            key={choice.key}
-            className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-xs hover:bg-muted/50"
-          >
-            <Checkbox checked onCheckedChange={() => onRemove(choice.key)} />
-            <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-            {choice.note !== null && (
-              <span className="shrink-0 text-muted-foreground">{choice.note}</span>
-            )}
-          </label>
-        ))}
-      </div>
-    </div>
   );
 }
 

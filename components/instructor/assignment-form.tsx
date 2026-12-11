@@ -21,6 +21,7 @@ import {
   RetiredSections,
   SearchablePicker,
   SectionList,
+  StructureSuggestion,
   type SectionDraft,
   type SuggestSource,
 } from "@/components/instructor/section-editor";
@@ -889,21 +890,24 @@ function Editor({
    * Every change to the list goes through here, so removing one section, switching how the
    * assignment is graded and using a suggestion all retire the same way.
    */
-  const setSections = (next: SectionDraft[]) => {
-    if (!state) return;
+  /** The form with a new list of sections, and with every graded section the list drops retired. */
+  const sectionsState = (current: FormState, next: SectionDraft[]): FormState => {
     const kept = new Set(next.map((section) => section.key));
-    const nowRetired = state.sections.filter(
+    const nowRetired = current.sections.filter(
       (section) => !kept.has(section.key) && (reviewedBySection[section.key] ?? 0) > 0,
     );
-    setState({
-      ...state,
+    return {
+      ...current,
       sections: next,
-      retired: [...state.retired.filter((section) => !kept.has(section.key)), ...nowRetired],
-    });
+      retired: [...current.retired.filter((section) => !kept.has(section.key)), ...nowRetired],
+    };
+  };
+  const setSections = (next: SectionDraft[]) => {
+    if (state) setState(sectionsState(state, next));
   };
 
   /*
-    What "Suggest sections" reads. A repository assignment's template, once the form names one;
+    What "Suggest structure" and "Suggest skills" read. A repository assignment's template, once the form names one;
     read from the settled text so a half-typed name is never sent. An assignment with no
     repository has only its rubric to read, so nothing is offered until the model grades it and
     a rubric is chosen.
@@ -1694,6 +1698,41 @@ function Editor({
                   </Field>
                 )}
 
+                {/*
+                  Beneath the rubric and above what it fills in: the files, the instructions file
+                  and the sections all follow from this one reading.
+                */}
+                <StructureSuggestion
+                  courseId={courseId}
+                  title={state.title}
+                  source={suggestSource}
+                  sections={state.sections}
+                  retired={state.retired}
+                  reviewedBySection={reviewedBySection}
+                  skillGroups={context.skillGroups}
+                  // Files are graded only where the model reads a repository.
+                  gradedPaths={isRepoKind(state.kind) && hasAiSection ? state.gradedPaths : null}
+                  instructionsPath={state.instructionsPath}
+                  onUse={(structure) => {
+                    // All in one update, so the sections, the files and the instructions file cannot
+                    // come apart.
+                    // An empty suggestion leaves the files as they are: clearing them would
+                    // leave the assignment grading nothing.
+                    const files =
+                      structure.gradedPaths !== null && structure.gradedPaths.length > 0
+                        ? { gradedPaths: structure.gradedPaths }
+                        : {};
+                    const instructions =
+                      structure.instructionsPath !== null
+                        ? { instructionsPath: structure.instructionsPath }
+                        : {};
+                    setState({
+                      ...sectionsState(state, structure.sections),
+                      ...files,
+                      ...instructions,
+                    });
+                  }}
+                />
                 {isRepoKind(state.kind) && hasAiSection && (
                   <TemplateFilesEditor
                     courseId={courseId}
@@ -1721,7 +1760,6 @@ function Editor({
 
                 <SectionList
                   suggestSource={suggestSource}
-                  retired={state.retired}
                   reviewedBySection={reviewedBySection}
                   sections={state.sections}
                   skillGroups={context.skillGroups}
