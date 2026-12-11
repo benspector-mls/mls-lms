@@ -1726,7 +1726,9 @@ function Editor({
                   sections={state.sections}
                   skillGroups={context.skillGroups}
                   findings={findings}
-                  hasRunner={state.runnerPreset !== NO_RUNNER}
+                  // Only a repository has a test suite, so no other kind is offered tests, even
+                  // when a runner chosen before the kind was changed is still in the form.
+                  hasRunner={isRepoKind(state.kind) && state.runnerPreset !== NO_RUNNER}
                   courseId={courseId}
                   title={state.title}
                   template={
@@ -1807,7 +1809,7 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setSections([manualSection()])}
+                      onClick={() => setSections(state.sections.map(gradedByHand))}
                     >
                       <PencilLine data-icon="inline-start" />
                       Grade this by hand instead
@@ -1817,9 +1819,7 @@ function Editor({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setSections([isRepoKind(state.kind) ? aiSection() : wholeGradeSection()])
-                      }
+                      onClick={() => setSections(state.sections.map(gradedByModel))}
                     >
                       <Sparkles data-icon="inline-start" />
                       Have the model grade this instead
@@ -1843,7 +1843,9 @@ function Editor({
 
                 {hasAiSection && (
                   <p className="text-xs text-muted-foreground">
-                    Switching replaces the sections above with one you score yourself.
+                    Switching to hand grading keeps every section with its points and skills. The
+                    tests chosen for each section are removed, because a hand-graded section has
+                    none.
                   </p>
                 )}
               </CardContent>
@@ -2293,6 +2295,28 @@ function FormSkeleton() {
  */
 const DEFAULT_POINT_VALUE = 1;
 
+/**
+ * The same section, scored by an instructor. Its key, label, heading, points and skills stay, so
+ * earlier reviews still match it and it counts toward the same skills. Its tests are left
+ * behind, because a hand-graded section holds none.
+ */
+function gradedByHand(section: SectionDraft): SectionDraft {
+  const { key, label, heading, pointValue, skillIds } = section;
+  return {
+    grading: "manual",
+    key,
+    label,
+    pointValue,
+    ...(heading ? { heading } : {}),
+    ...(skillIds ? { skillIds } : {}),
+  };
+}
+
+/** The same section, scored by the model: everything it holds stays, and it chooses no tests. */
+function gradedByModel(section: SectionDraft): SectionDraft {
+  return { ...section, grading: "ai" };
+}
+
 /** A new section the model grades, for the instructor to name. */
 function aiSection(): SectionDraft {
   return {
@@ -2321,11 +2345,21 @@ function manualSection(): SectionDraft {
 }
 
 /**
- * The section an assignment with no repository starts with when the model grades it: the whole
- * grade, called "Total Score" until the instructor renames it or adds sections beside it.
+ * Whether the sections are still the one section a new assignment was opened with, untouched: one
+ * section with the starting name and points, no heading, no skills and no tests. Such a section
+ * takes the new kind's starting grading mode when the kind changes, where sections somebody typed
+ * are carried across as they are.
  */
-function wholeGradeSection(): SectionDraft {
-  return { ...aiSection(), label: "Total Score" };
+function isStartingSection(sections: SectionDraft[]): boolean {
+  if (sections.length !== 1) return false;
+  const [only] = sections;
+  return (
+    (only!.label === "" || only!.label === "Total Score") &&
+    only!.pointValue === DEFAULT_POINT_VALUE &&
+    !only!.heading &&
+    !only!.skillIds &&
+    !("tests" in only! && only!.tests)
+  );
 }
 
 /**
@@ -2436,11 +2470,9 @@ function blankDraft({
     // which of those it is changes where the work lives, not whether it belongs to a team.
     teamSetId: existingState?.teamSetId ?? null,
     /*
-      Every kind starts with a section graded by hand. For a document, a file or a link that is
-      not a default but the only mode the kind has, so offering the other would be offering
-      something the schema refuses. For a repository it is a choice: an instructor who wants a
-      report asks for one with the button below, and one who does not is never handed a
-      model-graded section to delete.
+      A repository assignment starts with a section the model grades, because a report is what
+      nearly every repository assignment wants; "Grade this by hand instead" changes it. A
+      document, a file or a link starts with a section graded by hand.
 
       Sections already typed carry across a change of kind whenever the new kind allows them:
       every kind takes either mode, and a section that chose tests loses them on a kind with no
@@ -2454,9 +2486,12 @@ function blankDraft({
     sections:
       kind === "TASK"
         ? []
-        : existingState && existingState.sections.length > 0
-          ? existingState.sections
-          : [manualSection()],
+        : !existingState || existingState.sections.length === 0
+          ? [repo ? aiSection() : manualSection()]
+          : isStartingSection(existingState.sections)
+            ? // The same section in the new kind's starting mode, keeping its key.
+              existingState.sections.map(repo ? gradedByModel : gradedByHand)
+            : existingState.sections,
     retired: existingState?.retired ?? [],
     rubricId: existingState?.rubricId ?? "",
     // A repository assignment reads its README as the instructions until the instructor chooses
