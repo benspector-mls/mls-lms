@@ -11,6 +11,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import {
   Bold,
+  ChevronDown,
   Code,
   FileCode,
   Heading1,
@@ -23,14 +24,23 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  Pilcrow,
   Redo2,
   SquareCode,
+  Strikethrough,
   Table,
   Undo2,
 } from "lucide-react";
 
 import { CodeBlockWithLanguage } from "@/components/rich-markdown-code-block";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -452,13 +462,21 @@ function Toolbar({
       return {
         bold: current.isActive("bold"),
         italic: current.isActive("italic"),
+        strike: current.isActive("strike"),
         code: current.isActive("code"),
         link: current.isActive("link"),
         // False inside inline code and code blocks, which hold no other formatting.
         canLink: current.can().setLink({ href: "https://example.com" }),
-        heading1: current.isActive("heading", { level: 1 }),
-        heading2: current.isActive("heading", { level: 2 }),
-        heading3: current.isActive("heading", { level: 3 }),
+        textType: textTypeAtCaret(current),
+        /*
+          Which text types the line at the caret can become. A table cell holds paragraphs only,
+          and the first line of a list item must stay a paragraph, so headings are refused there.
+        */
+        allowedTextTypes: TEXT_TYPES.filter((type) =>
+          type.value === "paragraph"
+            ? current.can().setParagraph()
+            : current.can().setHeading({ level: type.level }),
+        ).map((type) => type.value),
         bulletList: current.isActive("bulletList"),
         orderedList: current.isActive("orderedList"),
         taskList: current.isActive("taskList"),
@@ -539,6 +557,12 @@ function Toolbar({
           onPress={() => run((c) => c.toggleItalic())}
         />
         <Mark
+          label="Strikethrough"
+          icon={<Strikethrough />}
+          pressed={state.strike}
+          onPress={() => run((c) => c.toggleStrike())}
+        />
+        <Mark
           label="Code"
           icon={<Code />}
           pressed={state.code}
@@ -546,23 +570,15 @@ function Toolbar({
         />
         <LinkButton editor={editor} active={state.link} allowed={state.canLink} ref={linkBox} />
         <Divider />
-        <Mark
-          label="Heading 1"
-          icon={<Heading1 />}
-          pressed={state.heading1}
-          onPress={() => run((c) => c.toggleHeading({ level: 1 }))}
-        />
-        <Mark
-          label="Heading 2"
-          icon={<Heading2 />}
-          pressed={state.heading2}
-          onPress={() => run((c) => c.toggleHeading({ level: 2 }))}
-        />
-        <Mark
-          label="Heading 3"
-          icon={<Heading3 />}
-          pressed={state.heading3}
-          onPress={() => run((c) => c.toggleHeading({ level: 3 }))}
+        <TextTypeMenu
+          editor={editor}
+          current={state.textType}
+          allowed={state.allowedTextTypes}
+          onChoose={(type) =>
+            run((c) =>
+              type.value === "paragraph" ? c.setParagraph() : c.setHeading({ level: type.level }),
+            )
+          }
         />
         <Divider />
         <Mark
@@ -674,6 +690,107 @@ function listItemAtCaret(editor: Editor): "listItem" | "taskItem" | null {
     if (name === "listItem" || name === "taskItem") return name;
   }
   return null;
+}
+
+/** The kinds of line the text type menu offers, in the order it lists them. */
+const TEXT_TYPES = [
+  { value: "paragraph", label: "Normal text", icon: Pilcrow },
+  { value: "heading1", label: "Heading 1", icon: Heading1, level: 1 },
+  { value: "heading2", label: "Heading 2", icon: Heading2, level: 2 },
+  { value: "heading3", label: "Heading 3", icon: Heading3, level: 3 },
+] as const;
+
+type TextType = (typeof TEXT_TYPES)[number];
+
+/**
+ * The text type of the line the caret is in, or null in a code block, which is none of them.
+ *
+ * A heading is checked first, because a line inside a list or a table cell is a paragraph nested
+ * in the list or cell, and that paragraph is what decides the type.
+ */
+function textTypeAtCaret(editor: Editor): TextType["value"] | null {
+  for (const type of TEXT_TYPES) {
+    if (type.value !== "paragraph" && editor.isActive("heading", { level: type.level })) {
+      return type.value;
+    }
+  }
+  return editor.isActive("paragraph") ? "paragraph" : null;
+}
+
+/**
+ * The button that shows the text type of the line at the caret, and the menu it opens to change it.
+ *
+ * In a code block the button is disabled, because a code block holds code rather than any of these
+ * types, and the Code block button, shown pressed there, is what turns it back into text.
+ */
+function TextTypeMenu({
+  editor,
+  current,
+  allowed,
+  onChoose,
+}: {
+  editor: Editor;
+  current: TextType["value"] | null;
+  allowed: TextType["value"][];
+  onChoose: (type: TextType) => void;
+}) {
+  const shown = TEXT_TYPES.find((type) => type.value === current) ?? TEXT_TYPES[0];
+  const Icon = shown.icon;
+  return (
+    <DropdownMenu
+      onOpenChange={(open, details) => {
+        // Escape closes the menu with the caret back in the text, as it does for the link box.
+        if (!open && details.reason === "escape-key") editor.commands.focus();
+      }}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Text type: ${current === null ? "Code block" : shown.label}`}
+                  disabled={current === null}
+                  className="gap-0.5 px-1.5"
+                >
+                  <Icon />
+                  <ChevronDown className="size-3 opacity-60" />
+                </Button>
+              }
+            />
+          }
+        />
+        <TooltipContent>Text type</TooltipContent>
+      </Tooltip>
+      {/*
+        `finalFocus={false}`: choosing a type puts the caret back in the text through `onChoose`,
+        and the menu returning the focus to its button afterwards would take it out again.
+      */}
+      <DropdownMenuContent finalFocus={false} className="w-40">
+        <DropdownMenuRadioGroup
+          value={current}
+          onValueChange={(value) => {
+            const type = TEXT_TYPES.find((option) => option.value === value);
+            if (type) onChoose(type);
+          }}
+        >
+          {TEXT_TYPES.map((type) => (
+            <DropdownMenuRadioItem
+              key={type.value}
+              value={type.value}
+              disabled={!allowed.includes(type.value)}
+            >
+              <type.icon />
+              {type.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 /**
