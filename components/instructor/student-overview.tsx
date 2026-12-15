@@ -394,7 +394,10 @@ export function StudentOverview({ data, now }: { data: Data; now: Date }) {
                     */}
                   {selected.submission.activeDraft &&
                     draftStatusAddsSomething(selected.submission.activeDraft.status) && (
-                      <DraftStatusBadge status={selected.submission.activeDraft.status} />
+                      <DraftStatusBadge
+                        status={selected.submission.activeDraft.status}
+                        score={selected.submission.activeDraft.score}
+                      />
                     )}
                 </span>
               ) : null

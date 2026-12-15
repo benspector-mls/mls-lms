@@ -837,7 +837,10 @@ export function GradingQueue({
                     */}
                   {selected.activeDraft &&
                     draftStatusAddsSomething(selected.activeDraft.status) && (
-                      <DraftStatusBadge status={selected.activeDraft.status} />
+                      <DraftStatusBadge
+                        status={selected.activeDraft.status}
+                        score={selected.activeDraft.score}
+                      />
                     )}
                 </span>
               ) : null

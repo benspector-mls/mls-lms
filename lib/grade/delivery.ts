@@ -117,6 +117,33 @@ export function effectiveSection(section: {
 }
 
 /**
+ * The score a draft would record if it were released now, or null when it has none to show.
+ *
+ * Summed the way approval sums it, over the version of each section a student is owed. Null when
+ * any section has no score yet, as in a hand grade partly typed, because a total that left a
+ * section out would read as a lower score than the instructor is about to give.
+ */
+export function draftScore(
+  sections: {
+    scoreEarned: number | null;
+    scorePossible: number | null;
+    editedScoreEarned?: number | null;
+  }[],
+): { earned: number; possible: number } | null {
+  let earned = 0;
+  let possible = 0;
+  for (const section of sections) {
+    const sectionEarned = section.editedScoreEarned ?? section.scoreEarned;
+    if (sectionEarned === null) return null;
+    earned += sectionEarned;
+    possible += section.scorePossible ?? 0;
+  }
+  if (possible <= 0) return null;
+  // Rounded so that a sum of halves and tenths prints as 12.3 and never as 12.299999999999999.
+  return { earned: Math.round(earned * 100) / 100, possible: Math.round(possible * 100) / 100 };
+}
+
+/**
  * Why a draft may not be released yet, or null when it is ready.
  *
  * **A score is required on every section. Written feedback is not.**

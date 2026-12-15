@@ -16,6 +16,7 @@ import {
 } from "@/lib/courses/membership";
 import { teachableAssignment } from "@/lib/courses/scope";
 import { undeliveredApprovalWhere } from "@/lib/grade/approve";
+import { draftScore } from "@/lib/grade/delivery";
 import { draftIsStale, triageBucket } from "@/lib/grade/triage";
 import { linkHost } from "@/lib/status";
 import { awaitsReply, commentExcerpt } from "@/lib/submissions/comments";
@@ -239,7 +240,15 @@ const reviewableSubmissionSelect = {
     where: { status: { not: "SUPERSEDED" } },
     orderBy: { createdAt: "desc" },
     take: 1,
-    select: { id: true, status: true, headSha: true, createdAt: true, approvedAt: true },
+    select: {
+      id: true,
+      status: true,
+      headSha: true,
+      createdAt: true,
+      approvedAt: true,
+      // For the drafted score on the row's badge, and nothing else.
+      sections: { select: { scoreEarned: true, scorePossible: true, editedScoreEarned: true } },
+    },
   },
 } as const;
 
@@ -316,7 +325,16 @@ function decorateSubmission<T extends ReviewableSubmission>(
       mirrorsAnotherSubmission: rest.teamSubmissionId !== null,
     }),
     draftIsStale: stale,
-    activeDraft: draft,
+    activeDraft: draft
+      ? {
+          id: draft.id,
+          status: draft.status,
+          headSha: draft.headSha,
+          createdAt: draft.createdAt,
+          approvedAt: draft.approvedAt,
+          score: draftScore(draft.sections),
+        }
+      : null,
     /*
       That a conversation exists, and whether it is waiting on somebody. The bodies are dropped
       here — a list of rows needs to say there is something to find, and the review pane fetches

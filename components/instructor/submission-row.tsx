@@ -157,10 +157,11 @@ export function SubmissionRow({
             The released grade, right-aligned so the column of scores can be read straight
             down the list without opening each submission. Only a grade that has actually
             gone out is shown here — a superseded score belongs to a report nobody reads
-            anymore.
+            anymore. It stays on a resubmission, where it is the score the student was last
+            given, so the drafted score in the badge below can be compared with it.
           */}
 
-          {row.status === "GRADED" && row.finalScore != null && (
+          {(row.status === "GRADED" || row.status === "RESUBMITTED") && row.finalScore != null && (
             <span
               className={cn(
                 "shrink-0 text-sm font-semibold tabular-nums",
@@ -197,7 +198,7 @@ export function SubmissionRow({
               reader.
             */}
           {draft && draftStatusAddsSomething(draft.status) && (
-            <DraftStatusBadge status={draft.status} />
+            <DraftStatusBadge status={draft.status} score={draft.score} />
           )}
           {row.draftIsStale && (
             <Badge

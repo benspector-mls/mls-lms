@@ -344,12 +344,25 @@ export function AttendanceStatusBadge({
 
 export function DraftStatusBadge({
   status,
+  score,
   className,
 }: {
   status: GradingDraftStatus;
+  /** What the draft would record if released now. Shown only on a draft awaiting approval. */
+  score?: { earned: number; possible: number } | null;
   className?: string;
 }) {
-  return <BadgeShell meta={DRAFT_STATUS_META[status]} className={className} />;
+  const meta = DRAFT_STATUS_META[status];
+  const awaitsApproval = status === "READY" || status === "NEEDS_MANUAL_REVIEW";
+  if (score && awaitsApproval) {
+    return (
+      <BadgeShell
+        meta={{ ...meta, label: `Draft ${score.earned}/${score.possible}` }}
+        className={cn("tabular-nums", className)}
+      />
+    );
+  }
+  return <BadgeShell meta={meta} className={className} />;
 }
 
 /**
