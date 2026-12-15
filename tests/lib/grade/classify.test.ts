@@ -530,3 +530,22 @@ describe("resolveSectionTests", () => {
     });
   });
 });
+
+describe("docs/ files on an assignment with no Project Documents section", () => {
+  it.each(["coding_algorithm", "coding_frontend", "coding_sql"] as const)(
+    "sends docs/DESIGN.md to %s when asked to",
+    (sectionType) => {
+      expect(belongsToSection("docs/DESIGN.md", sectionType, true)).toBe(true);
+      expect(belongsToSection("docs/DESIGN.md", sectionType)).toBe(false);
+    },
+  );
+
+  it("still keeps a README and the short response file out of a coding section", () => {
+    expect(belongsToSection("docs/README.md", "coding_algorithm", true)).toBe(false);
+    expect(belongsToSection("docs/short-response.md", "coding_algorithm", true)).toBe(false);
+  });
+
+  it("does not send docs/ files to a short response section", () => {
+    expect(belongsToSection("docs/DESIGN.md", "short_response", true)).toBe(false);
+  });
+});

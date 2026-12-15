@@ -250,17 +250,29 @@ export function classifySections(params: {
  * frontend section wants every script in the pull request as context, while only one
  * of them needs to exist for the section to count as present. Both questions are
  * answered here so that the patterns they share cannot drift apart.
+ *
+ * `withDocuments` is for an assignment with no Project Documents section. A fellow's
+ * `docs/DESIGN.md` there explains the decisions behind the code, and no other section would send
+ * it, so each coding section reads the files under `docs/` beside the code. On an assignment that
+ * has the section, the documents are read there and the coding sections leave them out.
  */
-export function belongsToSection(path: string, sectionType: SectionType): boolean {
+export function belongsToSection(
+  path: string,
+  sectionType: SectionType,
+  withDocuments = false,
+): boolean {
   switch (sectionType) {
     case "short_response":
       return isShortResponseFile(path);
     case "coding_sql":
-      return path.endsWith(".sql");
+      return path.endsWith(".sql") || (withDocuments && isProjectDocumentFile(path));
     case "coding_frontend":
-      return /\.(html|css|jsx|tsx|js|ts)$/i.test(path) && !isShortResponseFile(path);
+      return (
+        (/\.(html|css|jsx|tsx|js|ts)$/i.test(path) && !isShortResponseFile(path)) ||
+        (withDocuments && isProjectDocumentFile(path))
+      );
     case "coding_algorithm":
-      return /\.(js|ts|py)$/i.test(path);
+      return /\.(js|ts|py)$/i.test(path) || (withDocuments && isProjectDocumentFile(path));
     case "project_documents":
       return isProjectDocumentFile(path);
   }

@@ -234,6 +234,12 @@ export async function generateReportForSubmission(submissionId: string): Promise
   */
   const declaredSections = allSections.filter((section) => section.grading !== "manual");
 
+  // With no Project Documents section, graded by the model or by hand, nothing else would read
+  // the files under docs/, so each coding section is sent them beside the code.
+  const sendDocumentsWithCode = !allSections.some(
+    (section) => section.type === "project_documents",
+  );
+
   if (declaredSections.length === 0) {
     throw new ReportGenerationError(
       `Every section of "${submission.assignment.title}" is graded by hand, so there is ` +
@@ -537,7 +543,9 @@ export async function generateReportForSubmission(submissionId: string): Promise
       const fetchedFiles = await fetchChangedFiles(installationId, {
         ...studentRepo,
         ref: submission.headSha,
-        paths: changedPaths.filter((path) => belongsToSection(path, sectionType)),
+        paths: changedPaths.filter((path) =>
+          belongsToSection(path, sectionType, sendDocumentsWithCode),
+        ),
       });
 
       // An image or other binary file decodes to text full of null characters, which the model
@@ -581,7 +589,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
                       .filter(
                         (file) =>
                           promptExclusionReason(file.path) === null &&
-                          belongsToSection(file.path, sectionType),
+                          belongsToSection(file.path, sectionType, sendDocumentsWithCode),
                       )
                       .map((file) => ({ path: file.path, kind: file.kind, patch: file.patch })),
             }
