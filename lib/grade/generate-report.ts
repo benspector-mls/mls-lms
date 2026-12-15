@@ -6,7 +6,7 @@ import { db, type Tx } from "../prisma";
 import { readSections } from "../assignments/spec";
 import { getConfiguredInstallationId } from "../github/app-client";
 import { splitRepoFullName } from "../github/archives";
-import { compareCommits, getPullRequestFiles } from "../github/prs";
+import { compareCommits, countMergedPullRequests, getPullRequestFiles } from "../github/prs";
 import type { GradingDraft } from "../generated/prisma/client";
 import type { NormalizedTest } from "../sandbox/parsers";
 import { NO_RUNNER, resolveRunner } from "../sandbox/presets";
@@ -347,9 +347,13 @@ export async function generateReportForSubmission(submissionId: string): Promise
   const { included: changedPaths, excluded: excludedPaths } = partitionForPrompt(
     await getPullRequestFiles(installationId, {
       ...studentRepo,
-      pullNumber: submission.prNumber,
+      head: submission.headSha,
     }),
   );
+
+  // For the submission process note: a student is told to leave their pull request open until the
+  // feedback is released, and each section's prompt is told when they merged instead.
+  const mergedPullRequests = await countMergedPullRequests(installationId, studentRepo);
 
   if (excludedPaths.length > 0) {
     console.warn(
@@ -613,6 +617,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
             testResults: sectionResults,
             tamperedPaths,
             headBranch: submission.headBranch,
+            mergedPullRequests,
             previousReview,
           },
         }),

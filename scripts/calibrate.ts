@@ -284,6 +284,7 @@ async function main() {
           testResults: null,
           tamperedPaths: [],
           headBranch: null,
+          mergedPullRequests: 0,
           // Every calibration sample is a first submission.
           previousReview: null,
         },

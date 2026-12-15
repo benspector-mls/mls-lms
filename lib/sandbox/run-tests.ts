@@ -153,13 +153,13 @@ export async function runTestsForSubmission(
 
     // ---- The tamper report ------------------------------------------------
     //
-    // Taken from the pull request's own diff, which is measured against the
+    // Measured from the first commit of the student's repository, which is the
     // template snapshot this student received. It therefore reports exactly what
     // the student changed, and cannot report an instructor's later template fix as
     // a student's edit.
     const changes = await getPullRequestFileChanges(installationId, {
       ...studentRepo,
-      pullNumber: submission.prNumber,
+      head: submission.headSha,
     });
     const tamperedPaths = findTamperedPaths(changes, runner.protectedPaths);
 

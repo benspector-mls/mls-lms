@@ -290,6 +290,8 @@ export type SubmissionContext = {
   tamperedPaths: { path: string; kind: string }[];
   /** The branch the pull request was opened from, for the submission process note. */
   headBranch: string | null;
+  /** Pull requests the student merged into `main` before review, for the same note. */
+  mergedPullRequests: number;
   /**
    * The review of this section the student last received, or null on a first submission and on
    * a regeneration at the commit that review already described.
@@ -548,6 +550,24 @@ export function buildUserPrompt(params: {
         `rather than \`draft\`. Put a short note about this in \`submissionProcessNote\`, ` +
         `reminding them to use a \`draft\` branch and a pull request next time. Do not ` +
         `deduct points for it.`,
+    );
+    parts.push("");
+  }
+
+  // Merging hides earlier work from a pull request's own diff, so the student is reminded once,
+  // in the same note, that the pull request stays open until the feedback arrives.
+  if (context.mergedPullRequests > 0) {
+    const count =
+      context.mergedPullRequests === 1
+        ? "1 pull request"
+        : `${context.mergedPullRequests} pull requests`;
+    parts.push(
+      `This student merged ${count} into \`main\` before the work was reviewed. The expected ` +
+        `workflow is one pull request from \`draft\` into \`main\` that stays open, unmerged, ` +
+        `until feedback is released. Put a short note about this in \`submissionProcessNote\`, ` +
+        `saying how many pull requests were merged and what to do next time. All of their work ` +
+        `was still read and graded, so do not deduct points for it. If you are also writing a ` +
+        `note about the branch name, write both as one note.`,
     );
     parts.push("");
   }

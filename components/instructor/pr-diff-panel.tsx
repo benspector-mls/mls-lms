@@ -167,11 +167,8 @@ export function PrDiffPanel({
 
       {diff.githubCapReached && (
         <p className="text-xs text-muted-foreground">
-          {diff.baseSha
-            ? "GitHub returns at most 300 files for one comparison of two commits, and this one " +
-              "reached that limit, so the list above may be incomplete."
-            : "GitHub returns at most 3,000 files for one pull request, and this one reached " +
-              "that limit, so the list above may be incomplete."}
+          GitHub returns at most 300 files for one comparison of two commits, and this one reached
+          that limit, so the list above may be incomplete.
         </p>
       )}
     </div>

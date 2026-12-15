@@ -57,7 +57,7 @@ async function main() {
     orderBy: { lastActivityAt: "desc" },
   });
 
-  if (!submission?.repoFullName || submission.prNumber === null) {
+  if (!submission?.repoFullName || submission.prNumber === null || !submission.headSha) {
     skip(
       target
         ? `no submission with a pull request matches "${target}".`
@@ -73,7 +73,7 @@ async function main() {
   const diff = await getPullRequestDiff(getConfiguredInstallationId(), {
     owner,
     repo,
-    pullNumber: submission.prNumber,
+    head: submission.headSha,
   });
 
   // =====================================================================================

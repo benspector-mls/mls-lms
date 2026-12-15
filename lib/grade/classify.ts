@@ -279,7 +279,7 @@ export function belongsToSection(path: string, sectionType: SectionType): boolea
  *   which fails the run outright rather than merely making it expensive.
  * - **Cost.** Every file sent is billed as input.
  *
- * Student files come from the pull request's own diff, so a path only reaches here if
+ * Student files come from the diff of the student's own commits, so a path only reaches here if
  * the student committed it — which happens, and none of these are things git was
  * supposed to be tracking.
  *

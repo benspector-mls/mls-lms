@@ -11,81 +11,93 @@ export type PullRequestFileChange = {
 };
 
 /**
- * The endpoint both readers below are built on, called once and mapped twice.
+ * The first commit behind `head`, which is the template snapshot this student received.
  *
- * Private because the shape it returns is GitHub's rather than this application's, and the two
- * questions asked of it — which paths changed, and what the change was — want different answers
- * rather than one answer with optional halves.
+ * A student repository is created by `POST /repos/{template_owner}/{template_repo}/generate`,
+ * which copies the template's files as they were at that moment into one new commit and leaves the
+ * template's own history behind. Every later commit in the repository descends from that one, so
+ * the oldest commit reachable from any of the student's commits is the template they started from.
+ *
+ * GitHub lists commits newest first, so the first commit is the last one listed. One request for a
+ * history of up to 100 commits, which covers nearly every assignment repository.
  */
-async function listPullRequestFiles(
+async function findFirstCommit(
   installationId: number,
-  params: { owner: string; repo: string; pullNumber: number },
-) {
+  params: { owner: string; repo: string; head: string },
+): Promise<string> {
   const octokit = await getInstallationOctokit(installationId);
-  return octokit.paginate("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", {
+  const commits = await octokit.paginate("GET /repos/{owner}/{repo}/commits", {
     owner: params.owner,
     repo: params.repo,
-    pull_number: params.pullNumber,
+    sha: params.head,
     per_page: 100,
   });
+  return commits[commits.length - 1].sha;
 }
 
 /**
- * Returns every file a pull request changes, with what happened to it.
+ * Returns every file a submission changes, with what happened to it.
  *
- * This is the tamper report for protected paths, and it is the right comparison
- * rather than merely the cheap one. A student repository is created by
- * `POST /repos/{template_owner}/{template_repo}/generate`, which produces a
- * repository whose default branch holds one commit containing the template's
- * files as they were at that moment. The student branches from there and opens a
- * pull request back into it, so this diff is measured against the template
- * snapshot *that student received*.
+ * This is the tamper report for protected paths. It is measured from the first commit of the
+ * student's repository to `head`, so it is measured against the template snapshot *that student
+ * received*.
  *
  * Two consequences follow. It reports exactly the files that student changed. And
  * because it never examines the current template, a bug an instructor fixes in
- * the template mid-cohort cannot appear in any student's pull request — so the
+ * the template mid-cohort cannot appear in any student's work — so the
  * template can be corrected freely without making anyone look dishonest.
  *
- * Known limit: a change committed straight to the student's own default branch,
- * before they branched, sits in the pull request's base and does not appear here.
- * That is a reporting gap and never a scoring gap, because the template's version
- * of every protected path is restored before the suite runs either way.
- *
- * GitHub caps this endpoint at 3,000 files, which no assignment repository
- * approaches.
+ * Measured from the first commit rather than read from the pull request, because a pull request
+ * is measured from where its branch left the default branch. A student who merges a pull request
+ * and opens another, or who commits to the default branch before branching, moves that point past
+ * the template, and the pull request then lists only the work done after it.
  */
 export async function getPullRequestFileChanges(
   installationId: number,
-  params: { owner: string; repo: string; pullNumber: number },
+  params: { owner: string; repo: string; head: string },
 ): Promise<PullRequestFileChange[]> {
-  const files = await listPullRequestFiles(installationId, params);
+  const diff = await getPullRequestDiff(installationId, params);
 
-  return files.map((file) => ({
-    path: file.filename,
-    // GitHub also uses "copied", "changed", and "unchanged". All three mean the
-    // file's contents differ from the base or the file is newly present, which is
-    // what the tamper report is about, so they collapse into "modified" rather
-    // than widening the union with cases nothing downstream distinguishes.
-    kind:
-      file.status === "added" || file.status === "removed" || file.status === "renamed"
-        ? file.status
-        : "modified",
-    ...(file.previous_filename ? { previousPath: file.previous_filename } : {}),
+  return diff.files.map((file) => ({
+    path: file.path,
+    kind: file.kind,
+    ...(file.previousPath ? { previousPath: file.previousPath } : {}),
   }));
 }
 
 /**
- * Returns just the paths of every file changed in a pull request.
+ * Returns just the paths of every file a submission changes.
  *
  * Used by section classification, which only needs to know which paths are
  * present. Use getPullRequestFileChanges when what happened to a file matters.
  */
 export async function getPullRequestFiles(
   installationId: number,
-  params: { owner: string; repo: string; pullNumber: number },
+  params: { owner: string; repo: string; head: string },
 ): Promise<string[]> {
   const changes = await getPullRequestFileChanges(installationId, params);
   return changes.map((change) => change.path);
+}
+
+/**
+ * How many pull requests into `main` this repository has merged.
+ *
+ * A student is expected to open one pull request and leave it open until the feedback is
+ * released, so any number above zero means they merged work before it was reviewed.
+ */
+export async function countMergedPullRequests(
+  installationId: number,
+  params: { owner: string; repo: string },
+): Promise<number> {
+  const octokit = await getInstallationOctokit(installationId);
+  const closed = await octokit.paginate("GET /repos/{owner}/{repo}/pulls", {
+    owner: params.owner,
+    repo: params.repo,
+    state: "closed",
+    base: "main",
+    per_page: 100,
+  });
+  return closed.filter((pull) => pull.merged_at !== null).length;
 }
 
 /**
@@ -178,43 +190,40 @@ export type PullRequestDiff = {
   totalAdditions: number;
   totalDeletions: number;
   /**
-   * True when GitHub's 3,000-file ceiling may have cut the list.
+   * True when GitHub's 300-file ceiling for a comparison may have cut the list.
    *
    * Inferred from the count, because the endpoint does not say so. No assignment repository
-   * approaches it — the same note `getPullRequestFileChanges` makes — and it is reported rather
-   * than assumed away, because a committed dependency tree is the one way a student reaches it by
-   * accident.
+   * approaches it, and it is reported rather than assumed away, because a committed dependency
+   * tree is the one way a student reaches it by accident.
    */
   githubCapReached: boolean;
 };
 
 /**
- * Every file a pull request changes, with the change itself.
+ * Every file a submission changes, with the change itself.
  *
- * **The same request `getPullRequestFileChanges` makes, keeping the part it throws away.** The
- * `files` endpoint returns a unified diff per file — already computed, already paid for — and
- * grading only ever needed to know which paths were present. Showing the work to an instructor
- * needs the part that was being discarded, at no additional cost in requests.
- *
- * Everything the pull request base means for this diff is written at
- * `getPullRequestFileChanges` above, and applies here unchanged: it is measured against the
- * template snapshot that student received, so a change committed straight to their own default
- * branch before they branched sits in the base and does not appear. That is a real limit of what
- * this can show, and the panel that draws it says so.
+ * Measured from the first commit of the student's repository to `head`, for the reasons
+ * `getPullRequestFileChanges` gives. GitHub lists at most 300 files for a comparison, as
+ * `compareCommits` describes, and `githubCapReached` reports when that limit may have cut the
+ * list.
  */
 export async function getPullRequestDiff(
   installationId: number,
-  params: { owner: string; repo: string; pullNumber: number },
+  params: { owner: string; repo: string; head: string },
 ): Promise<PullRequestDiff> {
-  const files = await listPullRequestFiles(installationId, params);
-
-  const mapped = files.map(toFileDiff);
+  const firstCommit = await findFirstCommit(installationId, params);
+  const comparison = await compareCommits(installationId, {
+    owner: params.owner,
+    repo: params.repo,
+    base: firstCommit,
+    head: params.head,
+  });
 
   return {
-    files: mapped,
-    totalAdditions: mapped.reduce((sum, file) => sum + file.additions, 0),
-    totalDeletions: mapped.reduce((sum, file) => sum + file.deletions, 0),
-    githubCapReached: files.length >= 3000,
+    files: comparison.files,
+    totalAdditions: comparison.totalAdditions,
+    totalDeletions: comparison.totalDeletions,
+    githubCapReached: comparison.githubCapReached,
   };
 }
 
