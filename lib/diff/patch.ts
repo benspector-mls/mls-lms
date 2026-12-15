@@ -186,6 +186,71 @@ export function parseUnifiedPatch(patch: string): ParsedPatch {
   return { hunks, unparsed };
 }
 
+/** Both versions of a file, one entry per line, so `base[oldLine - 1]` and `head[newLine - 1]` are a diff line's text. */
+export type WholeFileSides = { base: string[]; head: string[] };
+
+/**
+ * The whole base file and the whole head file, rebuilt from the head file and the diff's hunks, or
+ * null when the head file does not agree with the hunks.
+ *
+ * **The problem it solves.** A syntax highlighter given only the hunks starts reading partway
+ * through the file. When the first hunk begins on line 2 of a Python file whose docstring opens on
+ * line 1, the first `"""` the grammar meets is the closing one, which it reads as an opening one,
+ * and every line after it is colored as a string. Coloring the whole file gives the grammar the
+ * lines it needs.
+ *
+ * **One file is enough for both sides**, because a unified diff only leaves out lines that are the
+ * same in both versions. The base file is therefore the head file's lines between hunks, with each
+ * hunk's context and removed lines in place of the hunk.
+ *
+ * Every line of every hunk is checked against what was rebuilt: each context and added line must
+ * be the head file's line at its `newLine`, and each context and removed line must land at its
+ * `oldLine` in the base file. A mismatch means the head file is not the version the diff ends at —
+ * most likely because the fellow pushed between the diff loading and the file loading — and then
+ * no rebuilt text is better than a wrong one.
+ *
+ * Lines after the last hunk are copied from the head file on both sides. For a patch this
+ * application cut short, those lines may differ on the base side, but no line after them is
+ * rendered, and a grammar reads forward, so the colors of the lines that are rendered do not
+ * depend on them.
+ */
+export function wholeFileSides(headFile: string, hunks: DiffHunk[]): WholeFileSides | null {
+  const head = headFile.split("\n");
+  const base: string[] = [];
+
+  // The first head line not yet copied into `base`, counted from 1 as `newLine` is.
+  let nextHeadLine = 1;
+
+  for (const hunk of hunks) {
+    /*
+      Git numbers a side with no lines by the line before it, so `@@ -5,2 +4,0 @@` removes two
+      lines that stood after head line 4. With lines, `newStart` is the hunk's own first line.
+    */
+    const lastLineBeforeHunk = hunk.newCount === 0 ? hunk.newStart : hunk.newStart - 1;
+    if (lastLineBeforeHunk < nextHeadLine - 1 || lastLineBeforeHunk > head.length) return null;
+
+    for (let line = nextHeadLine; line <= lastLineBeforeHunk; line++) {
+      base.push(head[line - 1]);
+    }
+
+    for (const line of hunk.lines) {
+      if (line.newLine !== null && head[line.newLine - 1] !== line.text) return null;
+      if (line.oldLine !== null) {
+        base.push(line.text);
+        if (base.length !== line.oldLine) return null;
+      }
+    }
+
+    nextHeadLine = lastLineBeforeHunk + hunk.newCount + 1;
+  }
+
+  for (let line = nextHeadLine; line <= head.length; line++) {
+    base.push(head[line - 1]);
+  }
+
+  return { base, head };
+}
+
 /** The characters of a line that changed, as offsets into its `text`: `start` up to, not including, `end`. */
 export type ChangedRange = { start: number; end: number };
 

@@ -4,6 +4,7 @@ import {
   parseUnifiedPatch,
   previewChanges,
   truncateAtHunkBoundary,
+  wholeFileSides,
 } from "@/lib/diff/patch";
 
 /**
@@ -499,5 +500,70 @@ describe("previewChanges", () => {
       ].join("\n"),
     );
     expect(changes.removedPassages).toEqual([{ after: 0, text: "```\nold code\n```" }]);
+  });
+});
+
+describe("wholeFileSides", () => {
+  /*
+    The case that made this necessary: a docstring that opens on line 1, and a diff whose first
+    hunk begins on line 3. Highlighted from the hunks alone, the closing quotes on line 2 read as
+    opening ones.
+  */
+  const DOCSTRING_BASE = [
+    '"""Sample data, so the app has something to show',
+    'and the tests have data to test on."""',
+    "",
+    "",
+    "from item import Item",
+    "",
+  ];
+  const DOCSTRING_HEAD = [
+    '"""Sample data, so the app has something to show',
+    'and the tests have data to test on."""',
+    "",
+    "from item import Tool",
+    "from item import Item",
+    "",
+  ];
+  const DOCSTRING_PATCH = [
+    "@@ -3,3 +3,3 @@",
+    " ",
+    "-",
+    "+from item import Tool",
+    " from item import Item",
+  ].join("\n");
+
+  it("rebuilds both whole files, including the lines above the first hunk", () => {
+    const { hunks } = parseUnifiedPatch(DOCSTRING_PATCH);
+
+    expect(wholeFileSides(DOCSTRING_HEAD.join("\n"), hunks)).toEqual({
+      base: DOCSTRING_BASE,
+      head: DOCSTRING_HEAD,
+    });
+  });
+
+  it("rebuilds the base file around hunks that only add, only remove, or replace", () => {
+    const base = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    const head = ["a", "X", "b", "c", "d", "f", "g", "h", "I", "j"];
+    const { hunks } = parseUnifiedPatch(
+      ["@@ -1,0 +2 @@", "+X", "@@ -5 +5,0 @@", "-e", "@@ -9 +9 @@", "-i", "+I"].join("\n"),
+    );
+
+    expect(wholeFileSides(head.join("\n"), hunks)).toEqual({ base, head });
+  });
+
+  it("answers null when the head file is not the version the diff ends at", () => {
+    const { hunks } = parseUnifiedPatch(DOCSTRING_PATCH);
+    const pushedSince = DOCSTRING_HEAD.map((line) =>
+      line === "from item import Tool" ? "from item import Tool, Computer" : line,
+    );
+
+    expect(wholeFileSides(pushedSince.join("\n"), hunks)).toBeNull();
+  });
+
+  it("answers null when the head file is shorter than the hunks reach", () => {
+    const { hunks } = parseUnifiedPatch(DOCSTRING_PATCH);
+
+    expect(wholeFileSides(DOCSTRING_HEAD.slice(0, 2).join("\n"), hunks)).toBeNull();
   });
 });

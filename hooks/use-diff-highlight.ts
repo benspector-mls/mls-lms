@@ -21,10 +21,16 @@ import type { DiffHunk } from "@/lib/diff/patch";
  * where the grammar modules throw as they evaluate.
  *
  * Nothing moves when the tokens arrive: the same rows, with the same text, gaining colour.
+ *
+ * `headFile` is the whole file at the diff's head commit, or null when there is none to use, and
+ * `highlightDiffLines` colors from it when it matches the hunks. A caller still fetching that file
+ * passes null `hunks` until the fetch settles, so the diff is colored once rather than first from
+ * the hunks alone and then again.
  */
 export function useDiffHighlight(
   hunks: DiffHunk[] | null,
   language: DiffLanguage | null,
+  headFile: string | null,
 ): (ThemedToken[] | null)[] | null {
   const [tokens, setTokens] = React.useState<(ThemedToken[] | null)[] | null>(null);
 
@@ -41,7 +47,7 @@ export function useDiffHighlight(
     void (async () => {
       try {
         const { highlightDiffLines } = await import("@/components/code-highlighter");
-        const next = await highlightDiffLines(hunks, language);
+        const next = await highlightDiffLines(hunks, language, headFile);
         if (active) setTokens(next);
       } catch {
         // Deliberately silent, and deliberately not a message on the screen. The reader still has
@@ -54,7 +60,7 @@ export function useDiffHighlight(
     return () => {
       active = false;
     };
-  }, [hunks, language]);
+  }, [hunks, language, headFile]);
 
   return tokens;
 }

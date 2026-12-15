@@ -1,6 +1,6 @@
 import type { ThemedToken } from "@shikijs/core";
 
-import type { DiffHunk } from "@/lib/diff/patch";
+import { wholeFileSides, type DiffHunk } from "@/lib/diff/patch";
 import { languageForFence, type DiffLanguage } from "@/lib/diff/languages";
 
 /**
@@ -113,14 +113,13 @@ async function withLanguage(language: DiffLanguage, text: string) {
 }
 
 async function create() {
-  const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] = await Promise.all(
-    [
+  const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] =
+    await Promise.all([
       import("@shikijs/core"),
       import("@shikijs/engine-javascript"),
       import("@shikijs/themes/light-plus"),
       import("@shikijs/themes/dark-plus"),
-    ],
-  );
+    ]);
 
   return createHighlighterCore({
     themes: [light.default, dark.default],
@@ -141,17 +140,50 @@ async function create() {
  * context and added ones, and each is tokenized on its own. Removed lines take their colours from
  * the first pass and added and context lines from the second.
  *
- * **One pass per side rather than one per hunk**, because a hunk boundary is a gap in the file and
- * restarting the grammar at each `@@` would mis-colour a block comment that opens in one hunk and
- * closes in a later one. Joining the hunks is still an approximation — the regions are not
- * adjacent — but it is the better one, and it is the approximation GitHub itself makes. The exact
- * answer is to fetch each whole file at the head commit, which is one request per file and too
- * much for a browser to do by default.
+ * **Each side is the whole file when `headFile` is given.** The hunks alone start partway through
+ * the file, so a grammar reading them can miss the line that opens a docstring or a block comment
+ * and color everything after the closing line as its contents. `wholeFileSides` rebuilds both
+ * whole versions from the head file, and each diff line takes its colors from its own line number
+ * on its side.
+ *
+ * **Without a usable head file, each side is its hunks joined together**: for an added or removed
+ * file, whose one hunk is the whole file anyway; for a file GitHub would not return; and for a head
+ * file that does not match the hunks. One pass per side rather than one per hunk, because
+ * restarting the grammar at each `@@` would mis-color a block comment that opens in one hunk and
+ * closes in a later one.
  */
 export async function highlightDiffLines(
   hunks: DiffHunk[],
   language: DiffLanguage,
+  headFile: string | null,
 ): Promise<(ThemedToken[] | null)[]> {
+  const sides = headFile === null ? null : wholeFileSides(headFile, hunks);
+  if (sides) {
+    /*
+      Each side stops at the last line the diff shows from it. A grammar reads forward, so the lines
+      after that cannot change a shown line's colors, and a one-line edit near the top of a large
+      file does not tokenize the whole file twice on the main thread.
+    */
+    const flat = hunks.flatMap((hunk) => hunk.lines);
+    const lastOldLine = Math.max(0, ...flat.map((line) => line.oldLine ?? 0));
+    const lastNewLine = Math.max(0, ...flat.map((line) => line.newLine ?? 0));
+    const base = sides.base.slice(0, lastOldLine).map(withoutCarriageReturn);
+    const head = sides.head.slice(0, lastNewLine).map(withoutCarriageReturn);
+    const highlighter = await withLanguage(language, [...base, ...head].join("\n"));
+    const options = themeOptions(language);
+    const baseTokens =
+      base.length > 0 ? highlighter.codeToTokens(base.join("\n"), options).tokens : [];
+    const headTokens =
+      head.length > 0 ? highlighter.codeToTokens(head.join("\n"), options).tokens : [];
+
+    return flat.map((line) => {
+      if (line.kind === "remove" && line.oldLine !== null)
+        return baseTokens[line.oldLine - 1] ?? null;
+      if (line.newLine !== null) return headTokens[line.newLine - 1] ?? null;
+      return null;
+    });
+  }
+
   /*
     Which rendered line each side's text came from, recorded on the way, so mapping the tokens
     back afterwards is an index lookup rather than a second walk that has to agree with this one.
@@ -160,9 +192,7 @@ export async function highlightDiffLines(
   const base: string[] = [];
   const head: string[] = [];
   const source = flat.map((line) => {
-    // The carriage return goes to the renderer, not to the grammar: a lone `\r` inside a string
-    // literal is not something a TextMate grammar has an opinion worth having about.
-    const text = line.text.endsWith("\r") ? line.text.slice(0, -1) : line.text;
+    const text = withoutCarriageReturn(line.text);
     if (line.kind === "remove") return { side: "base" as const, index: base.push(text) - 1 };
     if (line.kind === "add") return { side: "head" as const, index: head.push(text) - 1 };
     // A context line is the same text on both sides; taking it consistently from one is what
@@ -181,6 +211,15 @@ export async function highlightDiffLines(
   };
 
   return source.map(({ side, index }) => tokensBySide[side][index] ?? null);
+}
+
+/**
+ * A line without its trailing carriage return. The carriage return goes to the renderer, not to the
+ * grammar: a lone `\r` inside a string literal is not something a TextMate grammar has an opinion
+ * worth having about.
+ */
+function withoutCarriageReturn(text: string): string {
+  return text.endsWith("\r") ? text.slice(0, -1) : text;
 }
 
 /**

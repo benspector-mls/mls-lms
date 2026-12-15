@@ -92,8 +92,35 @@ export function DiffFileCard({
     [open, file.patch],
   );
 
+  /*
+    The whole file at the head commit, so a docstring or block comment that opens above the first
+    hunk is colored as one. Only for a modified or renamed file: an added or removed file's patch
+    already holds the whole file. Not for a file with a `bulkReason`, such as a lockfile or a
+    generated bundle, where exact colors are not worth a request per student. Shared with the Markdown preview's query, so a file read in one
+    view is not fetched again for the other. No retry, because a file GitHub will not return is
+    usually one too large to fetch, and the diff is colored from its hunks instead.
+  */
+  const trpc = useTRPC();
+  const wantsHeadFile =
+    hunks !== null &&
+    hunks.length > 0 &&
+    !showsPreview &&
+    file.language !== null &&
+    !file.bulkReason &&
+    (file.kind === "modified" || file.kind === "renamed");
+  const headFile = useQuery({
+    ...trpc.pullRequests.fileAtHead.queryOptions({ submissionId, path: file.path }),
+    enabled: wantsHeadFile,
+    retry: false,
+  });
+  const headFileSettled = !wantsHeadFile || !headFile.isPending;
+
   // Coloured only when the diff is what is showing; the preview has no use for the tokens.
-  const tokens = useDiffHighlight(showsPreview ? null : hunks, file.language);
+  const tokens = useDiffHighlight(
+    showsPreview || !headFileSettled ? null : hunks,
+    file.language,
+    headFile.data?.text ?? null,
+  );
 
   /*
     The lines of the new file this diff added or edited, which the preview marks. None for a file
