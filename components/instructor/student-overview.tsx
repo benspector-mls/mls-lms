@@ -297,6 +297,7 @@ export function StudentOverview({ data, now }: { data: Data; now: Date }) {
                       key={row.assignment.id}
                       row={row.submission}
                       dueAt={row.assignment.dueAt}
+                      completionThreshold={row.assignment.completionThreshold}
                       primary={row.assignment.title}
                       /*
                         The title leads to this assignment's own queue, which is the same work
@@ -397,6 +398,7 @@ export function StudentOverview({ data, now }: { data: Data; now: Date }) {
                       <DraftStatusBadge
                         status={selected.submission.activeDraft.status}
                         score={selected.submission.activeDraft.score}
+                        completionThreshold={selected.assignment.completionThreshold}
                       />
                     )}
                 </span>

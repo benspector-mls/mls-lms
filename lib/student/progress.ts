@@ -96,7 +96,7 @@ export interface ProgressSegment {
  *
  * Colours are the tone system's, named here rather than imported as tones because a bar is a
  * filled area where `TONE_CLASSES` is a bordered pill — the same hue at a different weight. The
- * two greys are the one place this departs from `TONE_DOT`, and the comment at the top of this
+ * two greys are the one place this departs from the tone system, and the comment at the top of this
  * file says why.
  */
 const SEGMENTS: readonly Omit<ProgressSegment, "count">[] = [

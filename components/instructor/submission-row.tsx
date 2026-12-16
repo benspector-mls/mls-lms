@@ -32,6 +32,7 @@ type QueueRow = RouterOutputs["submissions"]["listForAssignment"]["submissions"]
 export function SubmissionRow({
   row,
   dueAt,
+  completionThreshold,
   primary,
   primaryHref,
   primaryDetail,
@@ -51,6 +52,11 @@ export function SubmissionRow({
    * one assignment for the whole list, a fellow's record has a different one on every row.
    */
   dueAt: Date | string | null;
+  /**
+   * The assignment's completion threshold, which the drafted score is judged against. A separate
+   * prop for the reason `dueAt` is.
+   */
+  completionThreshold: number;
   /** Who or what this row is about — a student's name, or an assignment's title. */
   primary: string;
   /**
@@ -198,7 +204,11 @@ export function SubmissionRow({
               reader.
             */}
           {draft && draftStatusAddsSomething(draft.status) && (
-            <DraftStatusBadge status={draft.status} score={draft.score} />
+            <DraftStatusBadge
+              status={draft.status}
+              score={draft.score}
+              completionThreshold={completionThreshold}
+            />
           )}
           {row.draftIsStale && (
             <Badge

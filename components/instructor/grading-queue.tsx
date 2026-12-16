@@ -335,6 +335,7 @@ export function GradingQueue({
       key={row.id}
       row={row}
       dueAt={assignmentOf(row).dueAt}
+      completionThreshold={assignmentOf(row).completionThreshold}
       /*
         A team's row is headed by the team, because that is what the pile is a pile of: one piece
         of work per team, not one per member. Its members follow on the same line, so an instructor
@@ -840,6 +841,7 @@ export function GradingQueue({
                       <DraftStatusBadge
                         status={selected.activeDraft.status}
                         score={selected.activeDraft.score}
+                        completionThreshold={assignmentOf(selected).completionThreshold}
                       />
                     )}
                 </span>
