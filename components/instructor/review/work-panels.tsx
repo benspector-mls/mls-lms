@@ -93,7 +93,14 @@ export function DiffPanel({
   ) : null;
 
   return (
-    <Card>
+    /*
+      `overflow-clip` replaces the card's `overflow-hidden`, because each file's header in
+      `DiffFileCard` sticks to the column that scrolls. An element with `overflow-hidden` counts as
+      a scrolling box of its own, so the headers would stick to this card, which never scrolls,
+      and never stay at the top of the column. `overflow-clip` trims the corners the same way
+      without that effect.
+    */
+    <Card className="overflow-clip">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="flex items-center gap-2 text-base">

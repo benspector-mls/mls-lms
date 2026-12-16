@@ -551,8 +551,13 @@ export function GradingReview({
 
         Outside grading mode this box scrolls the single column. In grading mode it has nothing to
         scroll, because its child fills it exactly and each column scrolls itself.
+
+        `--sticky-top` is this box's top padding, negated. A sticky element stops at the inner edge
+        of its scroller's padding, so without it a stuck file header in `DiffFileCard` sits below a
+        strip of padding that the code scrolls up through. The work column below sets its own value
+        for its own padding.
       */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto scroll-pt-5 px-5 py-5">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto scroll-pt-5 px-5 py-5 [--sticky-top:calc(var(--spacing)*-5)]">
         {split ? (
           /*
             Grading mode: the work and the grade side by side, each scrolling on its own, so an
@@ -576,7 +581,7 @@ export function GradingReview({
             the card, and the scrolling box would otherwise clip it.
           */
           <div className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-row">
-            <div className="relative min-h-0 min-w-0 flex-1 scroll-pt-1 overflow-y-auto p-1">
+            <div className="relative min-h-0 min-w-0 flex-1 scroll-pt-1 overflow-y-auto p-1 [--sticky-top:calc(var(--spacing)*-1)]">
               <div className="flex min-w-0 flex-col gap-5">{evidence}</div>
             </div>
 

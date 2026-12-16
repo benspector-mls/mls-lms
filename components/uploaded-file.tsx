@@ -121,6 +121,40 @@ export function UploadedFileRow({
 
   const [open, setOpen] = React.useState(previewByDefault && previewKind !== null);
 
+  const collapsibleRef = React.useRef<HTMLDivElement>(null);
+  const headerRef = React.useRef<HTMLDivElement>(null);
+
+  /*
+    Hiding a long preview from its stuck header would otherwise leave the column's scroll position
+    where it was, while everything below the preview moves up by its height. The instructor would
+    land partway through the next attachment, or in whatever follows, with no sign of where the
+    file they hid went. `DiffFileCard` solves the same problem the same way.
+
+    So when the header has moved below its natural place, which happens only while it is stuck,
+    the nearest scrolling box moves up by that distance first and the preview hides second. The
+    header's natural place then lies exactly where it was stuck. The natural place is the top of
+    the collapsible plus the header's negative top margin, which the header uses to reach into the
+    card's padding. Only the nearest scrolling box is moved, because `scrollIntoView` also scrolls
+    every scrollable ancestor and could move the page around the pane.
+  */
+  const handleOpenChange = (next: boolean) => {
+    const collapsible = collapsibleRef.current;
+    const header = headerRef.current;
+    if (!next && collapsible && header) {
+      const naturalTop =
+        collapsible.getBoundingClientRect().top + parseFloat(getComputedStyle(header).marginTop);
+      const stuckBy = header.getBoundingClientRect().top - naturalTop;
+      if (stuckBy > 0) {
+        let scroller = collapsible.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+          scroller = scroller.parentElement;
+        }
+        scroller?.scrollBy({ top: -stuckBy });
+      }
+    }
+    setOpen(next);
+  };
+
   const [downloading, setDownloading] = React.useState(false);
 
   const download = async () => {
@@ -222,7 +256,7 @@ export function UploadedFileRow({
       {previewKind === null ? (
         headingRow()
       ) : (
-        <Collapsible open={open} onOpenChange={setOpen}>
+        <Collapsible ref={collapsibleRef} open={open} onOpenChange={handleOpenChange}>
           {/*
             The trigger goes into the heading beside **Download**, so the two things an instructor
             does with an attachment are in one place. It is a sibling of that button and never a
@@ -236,18 +270,30 @@ export function UploadedFileRow({
             deliberately" note in ARCHITECTURE.md, because no screen here stores an interface
             preference.
           */}
-          {headingRow(
-            <CollapsibleTrigger
-              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "group")}
-            >
-              <ChevronRight
-                aria-hidden="true"
-                data-icon="inline-start"
-                className="transition-transform group-data-[panel-open]:rotate-90"
-              />
-              {open ? "Hide" : "Show"}
-            </CollapsibleTrigger>,
-          )}
+          {/*
+            Sticky within the collapsible, so the header stays at the top of the column while the
+            preview is being read and leaves with it. `--sticky-top` is set by the scrolling boxes
+            in `GradingReview` to their own top padding, negated, so the header reaches the box's
+            edge instead of stopping at its padding. `z-10` keeps it above any positioned element
+            in the preview, which would otherwise scroll over it.
+          */}
+          <div
+            ref={headerRef}
+            className="sticky top-[var(--sticky-top,0px)] z-10 -my-2 bg-card py-2"
+          >
+            {headingRow(
+              <CollapsibleTrigger
+                className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "group")}
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                  className="transition-transform group-data-[panel-open]:rotate-90"
+                />
+                {open ? "Hide" : "Show"}
+              </CollapsibleTrigger>,
+            )}
+          </div>
 
           <CollapsibleContent>
             <div className="mt-2">

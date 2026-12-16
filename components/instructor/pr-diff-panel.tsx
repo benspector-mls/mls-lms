@@ -118,7 +118,13 @@ export function PrDiffPanel({
         </Button>
       </div>
 
-      <ul className="divide-y divide-border rounded-md border border-border">
+      {/*
+        `overflow-clip` trims each file's header to the list's rounded corners. Without it, a header's
+        square background is painted over the curve of the border. `clip` rather than `hidden`,
+        because `hidden` would make the list a scrolling box and the headers would stick to it
+        instead of to the column.
+      */}
+      <ul className="divide-y divide-border overflow-clip rounded-md border border-border">
         {diff.files.map((file) => (
           <DiffFileCard
             key={file.path}
