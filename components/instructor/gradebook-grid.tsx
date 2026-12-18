@@ -5,7 +5,13 @@ import { useSearchParams } from "next/navigation";
 import * as React from "react";
 import { Search, X } from "lucide-react";
 
-import { ariaSortFor, SortIndicator, SortMenu, useHeaderSort } from "@/components/sort-menu";
+import {
+  ariaSortFor,
+  SortableHead,
+  SortIndicator,
+  SortMenu,
+  useHeaderSort,
+} from "@/components/sort-menu";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Input } from "@/components/ui/input";
 import {
@@ -884,48 +890,6 @@ function Band({
         </TableBody>
       </Table>
     </div>
-  );
-}
-
-/**
- * A header of a column the rows can be sorted by, with the arrow and position the sort gives it.
- *
- * Pressing it sorts by this column alone, or reverses it if it already decides the order; see
- * `pressColumn`. Exported for the Overview and GCF tables, which sort by the same gesture — the
- * `VerdictMark` precedent for a piece of this grid that the gradebook's other tables render too.
- */
-export function SortableHead({
-  label,
-  sort,
-  columnKey,
-  onSort,
-  className,
-  center,
-}: {
-  label: React.ReactNode;
-  sort: readonly SortLevel[];
-  columnKey: string;
-  onSort: (key: string) => void;
-  className?: string;
-  center?: boolean;
-}) {
-  const active = sort.some((level) => level.key === columnKey);
-
-  return (
-    <TableHead className={className} aria-sort={ariaSortFor(sort, columnKey)}>
-      <button
-        type="button"
-        onClick={() => onSort(columnKey)}
-        className={cn(
-          "flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          center && "mx-auto",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        <SortIndicator levels={sort} columnKey={columnKey} />
-      </button>
-    </TableHead>
   );
 }
 

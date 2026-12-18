@@ -3,8 +3,7 @@
 import * as React from "react";
 import { ListTree, Plus, Search, Upload, X } from "lucide-react";
 
-import { SortableHead } from "@/components/instructor/gradebook-grid";
-import { SortMenu, useHeaderSort } from "@/components/sort-menu";
+import { SortableHead, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Button } from "@/components/ui/button";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";

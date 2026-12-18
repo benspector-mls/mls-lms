@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ChevronsUpDown, ClipboardList, MessagesSquare } from "lucide-react";
+import { ClipboardList, MessagesSquare } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 
 import { EmptyState } from "@/components/list-states";
+import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { GoalCompletedBadge, GoalMarkerBadge } from "@/components/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
@@ -31,6 +32,13 @@ import { groupIdOfGoal } from "@/lib/competencies";
 import { programStudentHref } from "@/lib/links";
 import { initials } from "@/lib/people";
 import { TONE_CLASSES } from "@/lib/status";
+import {
+  offeredLevels,
+  sortRows,
+  type SortLevel,
+  type SortOption,
+  type SortValue,
+} from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -80,7 +88,35 @@ export function CoachingOverview({
   /** Cohort id to name, so a row prints a name rather than searching the list for one. */
   cohortName: Map<string, string>;
 }) {
-  const [sort, setSort] = React.useState<Sort | null>(null);
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+
+  const goalColumns = [
+    ...data.groups.map((group) => ({ key: group.id, title: group.name })),
+    { key: OTHER, title: "Other Goal" },
+  ];
+
+  /*
+    The columns the Sort panel offers. Every column opens ascending, as the headers always have: names
+    and competencies A to Z, and the lowest temperature and the most recent session first.
+  */
+  const sortOptions: SortOption[] = [
+    { key: NAME, label: "Fellow", kind: "text", opens: "asc" },
+    { key: TEMPERATURE, label: "Temperature", kind: "number", opens: "asc" },
+    { key: DAYS, label: "Days since session", kind: "number", opens: "asc" },
+    ...goalColumns.map((column): SortOption => ({
+      key: column.key,
+      label: column.title,
+      group: "Goals",
+      kind: "text",
+      opens: "asc",
+    })),
+  ];
+  const appliedSort = offeredLevels(sort, sortOptions);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: sortOptions,
+    levels: appliedSort,
+    onChange: setSort,
+  });
 
   if (data.fellows.length === 0) {
     return (
@@ -91,11 +127,6 @@ export function CoachingOverview({
       />
     );
   }
-
-  const goalColumns = [
-    ...data.groups.map((group) => ({ key: group.id, title: group.name })),
-    { key: OTHER, title: "Other Goal" },
-  ];
 
   const goalsByFellow = new Map(
     data.fellows.map((fellow) => [
@@ -123,31 +154,22 @@ export function CoachingOverview({
   /*
     A goal column sorts by the competency of the goal shown in it, so the fellows working on the
     same competency sit together whichever indicator or pitfall each chose. Fellows tied on the
-    sorted figure, and every fellow before a column is chosen, are in name order.
+    sorted columns, and every fellow when no column is chosen, are in name order.
   */
   const competencyIn = (fellow: Fellow, key: string) =>
     goalsByFellow.get(fellow.enrollmentId)!.get(key)?.goal.competencyName ?? null;
 
-  const rows = [...data.fellows].sort((a, b) => {
-    const byName = fellowName(a).localeCompare(fellowName(b));
-    if (sort === null) return byName;
-
-    let order: number;
-    if (sort.key === NAME) {
-      order = compare(fellowName(a), fellowName(b), sort.direction);
-    } else if (sort.key === TEMPERATURE) {
-      order = compare(
-        a.session?.temperature ?? null,
-        b.session?.temperature ?? null,
-        sort.direction,
-      );
-    } else if (sort.key === DAYS) {
-      order = compare(a.session?.daysSince ?? null, b.session?.daysSince ?? null, sort.direction);
-    } else {
-      order = compare(competencyIn(a, sort.key), competencyIn(b, sort.key), sort.direction);
-    }
-    return order || byName;
-  });
+  const valueOf: Record<string, (fellow: Fellow) => SortValue> = {
+    [NAME]: fellowName,
+    [TEMPERATURE]: (fellow) => fellow.session?.temperature ?? null,
+    [DAYS]: (fellow) => fellow.session?.daysSince ?? null,
+  };
+  for (const column of goalColumns) {
+    valueOf[column.key] = (fellow) => competencyIn(fellow, column.key);
+  }
+  const rows = sortRows(data.fellows, appliedSort, valueOf, (a, b) =>
+    fellowName(a).localeCompare(fellowName(b)),
+  );
 
   const width =
     FELLOW_REM + 2 * FIGURE_REM + goalColumns.length * GOAL_REM + answerColumns.length * ANSWER_REM;
@@ -164,7 +186,19 @@ export function CoachingOverview({
         `overflow-hidden` clips the table to this rounded border. Without it, the fellow column's
         background paints square over the corners.
       */}
-      <ExpandableFrame title="Coaching">
+      {sortConfirmation}
+      <ExpandableFrame
+        title="Coaching"
+        actions={
+          <SortMenu
+            options={sortOptions}
+            levels={appliedSort}
+            defaults={DEFAULT_SORT}
+            onChange={setSort}
+            emptyText="No columns chosen, so the rows are in name order."
+          />
+        }
+      >
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
           <Table className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
@@ -181,37 +215,37 @@ export function CoachingOverview({
             <TableHeader>
               <TableRow>
                 <TableHead
-                  aria-sort={ariaSort(sort, NAME)}
+                  aria-sort={ariaSortFor(appliedSort, NAME)}
                   className={cn(stickyColumn, "text-xs font-normal")}
                 >
-                  <SortButton label="Fellow" sortKey={NAME} sort={sort} onSort={setSort} />
+                  <SortButton label="Fellow" sortKey={NAME} sort={appliedSort} onSort={sortBy} />
                 </TableHead>
                 <TableHead
-                  aria-sort={ariaSort(sort, TEMPERATURE)}
+                  aria-sort={ariaSortFor(appliedSort, TEMPERATURE)}
                   className="border-l-2 border-border text-xs font-normal"
                 >
                   <SortButton
                     label="Temperature"
                     sortKey={TEMPERATURE}
-                    sort={sort}
-                    onSort={setSort}
+                    sort={appliedSort}
+                    onSort={sortBy}
                   />
                 </TableHead>
                 <TableHead
-                  aria-sort={ariaSort(sort, DAYS)}
+                  aria-sort={ariaSortFor(appliedSort, DAYS)}
                   className="text-xs font-normal whitespace-normal"
                 >
                   <SortButton
                     label="Days since session"
                     sortKey={DAYS}
-                    sort={sort}
-                    onSort={setSort}
+                    sort={appliedSort}
+                    onSort={sortBy}
                   />
                 </TableHead>
                 {goalColumns.map((column, i) => (
                   <TableHead
                     key={column.key}
-                    aria-sort={ariaSort(sort, column.key)}
+                    aria-sort={ariaSortFor(appliedSort, column.key)}
                     className={cn(
                       "text-xs font-normal whitespace-normal",
                       i === 0 && "border-l-2 border-border",
@@ -220,8 +254,8 @@ export function CoachingOverview({
                     <SortButton
                       label={column.title}
                       sortKey={column.key}
-                      sort={sort}
-                      onSort={setSort}
+                      sort={appliedSort}
+                      onSort={sortBy}
                     />
                   </TableHead>
                 ))}
@@ -393,70 +427,8 @@ const NAME = "name";
 const TEMPERATURE = "temperature";
 const DAYS = "days";
 
-/** A column key and which way. */
-type Sort = { key: string; direction: "asc" | "desc" };
-
-/**
- * Empty cells last in either direction, since a reader sorting a column is reading its figures.
- * Temperatures and days compare as numbers, and names and competency names alphabetically.
- */
-function compare(
-  a: number | string | null,
-  b: number | string | null,
-  direction: Sort["direction"],
-): number {
-  if (a === null && b === null) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  const order = typeof a === "string" ? a.localeCompare(b as string) : a - (b as number);
-  return direction === "asc" ? order : -order;
-}
-
-function ariaSort(sort: Sort | null, key: string): "ascending" | "descending" | undefined {
-  if (sort?.key !== key) return undefined;
-  return sort.direction === "asc" ? "ascending" : "descending";
-}
-
-/** The first press sorts ascending, the next descending, and a third returns to name order. */
-function SortButton({
-  label,
-  sortKey,
-  sort,
-  onSort,
-}: {
-  label: string;
-  sortKey: string;
-  sort: Sort | null;
-  onSort: (sort: Sort | null) => void;
-}) {
-  const active = sort?.key === sortKey;
-  const next: Sort | null = !active
-    ? { key: sortKey, direction: "asc" }
-    : sort.direction === "asc"
-      ? { key: sortKey, direction: "desc" }
-      : null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(next)}
-      aria-label={`Sort by ${label.toLowerCase()}`}
-      className={cn(
-        "flex items-end gap-1 rounded-sm text-left transition-colors hover:text-foreground",
-        active ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      <span>{label}</span>
-      {!active ? (
-        <ChevronsUpDown className="mb-0.5 size-3 shrink-0" aria-hidden />
-      ) : sort.direction === "asc" ? (
-        <ArrowUp className="mb-0.5 size-3 shrink-0" aria-hidden />
-      ) : (
-        <ArrowDown className="mb-0.5 size-3 shrink-0" aria-hidden />
-      )}
-    </button>
-  );
-}
+/** The table opens in name order, as every list of people does. */
+const DEFAULT_SORT: SortLevel[] = [{ key: NAME, direction: "asc" }];
 
 function daysLabel(days: number): string {
   if (days === 0) return "Today";

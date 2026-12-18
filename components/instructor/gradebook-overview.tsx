@@ -3,8 +3,8 @@
 import Link from "next/link";
 import * as React from "react";
 
-import { SortableHead, VerdictMark } from "@/components/instructor/gradebook-grid";
-import { SortMenu, useHeaderSort } from "@/components/sort-menu";
+import { VerdictMark } from "@/components/instructor/gradebook-grid";
+import { SortableHead, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import {

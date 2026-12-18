@@ -2,6 +2,7 @@ import type { AttendanceStatus } from "@/lib/generated/prisma/enums";
 import { underBar, type Bars } from "@/lib/programs/bars";
 import { inRecentWindow, type RecentWindow } from "@/lib/recent-window";
 import { addSchoolDays, type SchoolDay } from "@/lib/school-time";
+import type { SortLevel, SortOption, SortValue } from "@/lib/table-sort";
 
 import { weekRange } from "./calendar";
 
@@ -460,16 +461,11 @@ export function termAverages(
   };
 }
 
-export type TermSortColumn =
-  "name" | "rate" | "arrives" | "present" | "late" | "excused" | "absent";
-
-export type TermSort = { by: TermSortColumn; direction: "asc" | "desc" };
-
 /** First-name order, as `history` returns the rows and as every list of people opens. */
-export const DEFAULT_TERM_SORT: TermSort = { by: "name", direction: "asc" };
+export const DEFAULT_TERM_SORT: SortLevel[] = [{ key: "name", direction: "asc" }];
 
 /**
- * Which way a column of the term grid opens when it is first clicked.
+ * The columns of the term grid a sort can use, and which way each opens when it is first chosen.
  *
  * **Rate and arrival open with the fellows to talk to on top**: the lowest rate first, the latest
  * arrival first. The grid is read to find who is slipping, and a sort that opened on the best
@@ -477,81 +473,48 @@ export const DEFAULT_TERM_SORT: TermSort = { by: "name", direction: "asc" };
  * a count column is read for who has the most of something — the most lates, the most absences —
  * and Present follows the same rule as the other three so that four columns of the same kind
  * behave the same way. Names open A to Z, as every list of people does.
+ *
+ * The labels are the words the grid's one-letter headings stand for, because the Sort panel lists
+ * the columns away from the legend that explains the letters.
  */
-const TERM_OPENS: Record<TermSortColumn, "asc" | "desc"> = {
-  name: "asc",
-  rate: "asc",
-  arrives: "desc",
-  present: "desc",
-  late: "desc",
-  excused: "desc",
-  absent: "desc",
-};
-
-/** Clicking a header: the same column reverses, a different column opens its own way. */
-export function toggleTermSort(current: TermSort, by: TermSortColumn): TermSort {
-  if (current.by === by) return { by, direction: current.direction === "asc" ? "desc" : "asc" };
-  return { by, direction: TERM_OPENS[by] };
-}
+export const TERM_SORT_OPTIONS: SortOption[] = [
+  { key: "name", label: "Fellow", kind: "text", opens: "asc" },
+  { key: "rate", label: "Rate", kind: "number", opens: "asc" },
+  { key: "arrives", label: "Arrives", kind: "number", opens: "desc" },
+  { key: "present", label: "Present", kind: "number", opens: "desc" },
+  { key: "late", label: "Late", kind: "number", opens: "desc" },
+  { key: "excused", label: "Excused", kind: "number", opens: "desc" },
+  { key: "absent", label: "Absent", kind: "number", opens: "desc" },
+];
 
 /**
- * The rows of the term grid in the order a sort puts them.
+ * What each column of the term grid sorts a fellow by, for `sortRows`.
  *
- * **A fellow with no figure in the column sorts last in either direction**: a test student's rate,
- * or an arrival time with too few check-ins behind it, is a dash on screen, and reversing the sort
- * should not float a dash to the top as though it were the lowest number. Ties, and the rows with
- * nothing, fall back to name order.
+ * **A fellow with no figure in the column has an empty cell, which sorts last in either
+ * direction**: a test student's rate, or an arrival time with too few check-ins behind it, is a
+ * dash on screen, and reversing the sort should not float a dash to the top as though it were the
+ * lowest number.
  *
  * The values sorted are the ones the grid prints — `nameOf` is the string in the name column, and
  * `arrivalOf` is the minutes the Arrives cell formats — so the order on screen can be checked
  * against the column by reading down it. The Absent column prints `absent + unrecorded`, and that
  * is what it sorts by.
  */
-export function sortSummaries(
-  summaries: readonly FellowSummary[],
-  sort: TermSort,
-  {
-    nameOf,
-    arrivalOf,
-  }: {
-    nameOf: (summary: FellowSummary) => string;
-    arrivalOf: (summary: FellowSummary) => number | null;
-  },
-): FellowSummary[] {
-  const sign = sort.direction === "asc" ? 1 : -1;
-
-  const valueOf = (summary: FellowSummary): number | string | null => {
-    switch (sort.by) {
-      case "name":
-        return nameOf(summary).toLocaleLowerCase();
-      case "rate":
-        // A test student's cell is a dash, whatever `rate` holds. See the grid.
-        return summary.fellow.testStudentNumber !== null ? null : summary.rate;
-      case "arrives":
-        return arrivalOf(summary);
-      case "present":
-        return summary.present;
-      case "late":
-        return summary.late;
-      case "excused":
-        return summary.excused;
-      case "absent":
-        return summary.absent + summary.unrecorded;
-    }
+export function termSortValues({
+  nameOf,
+  arrivalOf,
+}: {
+  nameOf: (summary: FellowSummary) => string;
+  arrivalOf: (summary: FellowSummary) => number | null;
+}): Record<string, (summary: FellowSummary) => SortValue> {
+  return {
+    name: nameOf,
+    // A test student's cell is a dash, whatever `rate` holds. See the grid.
+    rate: (summary) => (summary.fellow.testStudentNumber !== null ? null : summary.rate),
+    arrives: arrivalOf,
+    present: (summary) => summary.present,
+    late: (summary) => summary.late,
+    excused: (summary) => summary.excused,
+    absent: (summary) => summary.absent + summary.unrecorded,
   };
-
-  const byName = (a: FellowSummary, b: FellowSummary) => nameOf(a).localeCompare(nameOf(b));
-
-  return [...summaries].sort((a, b) => {
-    const left = valueOf(a);
-    const right = valueOf(b);
-    if (left === null && right === null) return byName(a, b);
-    if (left === null) return 1;
-    if (right === null) return -1;
-    const compared =
-      typeof left === "string" && typeof right === "string"
-        ? left.localeCompare(right)
-        : (left as number) - (right as number);
-    return compared === 0 ? byName(a, b) : compared * sign;
-  });
 }

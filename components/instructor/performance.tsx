@@ -7,7 +7,7 @@ import * as React from "react";
 
 import type { GradebookTab } from "@/components/instructor/gradebook";
 import { EmptyState } from "@/components/list-states";
-import { ariaSortFor, SortIndicator, SortMenu, useHeaderSort } from "@/components/sort-menu";
+import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
@@ -1264,39 +1264,6 @@ function PerformanceGrid({
         ))}
       </Table>
     </div>
-  );
-}
-
-/**
- * A column's heading as a button, with the arrow and position the sort gives it. Pressing it sorts
- * by this column alone, or reverses it if it already decides the order; see `pressColumn`.
- */
-function SortButton({
-  label,
-  sortKey,
-  sort,
-  onSort,
-}: {
-  label: string;
-  sortKey: string;
-  sort: SortLevel[];
-  onSort: (key: string) => void;
-}) {
-  const active = sort.some((level) => level.key === sortKey);
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(sortKey)}
-      aria-label={`Sort by ${label.toLowerCase()}`}
-      className={cn(
-        "flex items-end gap-1 rounded-sm text-left transition-colors hover:text-foreground",
-        active ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      <span>{label}</span>
-      <SortIndicator levels={sort} columnKey={sortKey} className="mb-0.5" />
-    </button>
   );
 }
 

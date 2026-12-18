@@ -5,18 +5,18 @@ import {
   DEFAULT_TERM_SORT,
   recentAttendance,
   recentSessionsFrom,
-  sortSummaries,
   summarize,
   termAverages,
+  TERM_SORT_OPTIONS,
   termRate,
-  toggleTermSort,
+  termSortValues,
   type FellowSummary,
   type SummaryFellow,
   type SummaryRecord,
   type SummarySession,
-  type TermSort,
 } from "@/lib/attendance/summary";
 import { DEFAULT_BARS } from "@/lib/programs/bars";
+import { sortRows, type SortLevel } from "@/lib/table-sort";
 import type { RecentWindow } from "@/lib/recent-window";
 
 /** A window wide enough to hold every session a test makes. */
@@ -642,7 +642,7 @@ describe("termAverages", () => {
   });
 });
 
-describe("sortSummaries", () => {
+describe("sorting the term grid", () => {
   function row(
     name: string,
     counts: Partial<Pick<FellowSummary, "present" | "late" | "excused" | "absent" | "unrecorded">>,
@@ -674,23 +674,39 @@ describe("sortSummaries", () => {
   ];
   const arrivals: Record<string, number | null> = { Dev: 600, Bea: 540, Cara: null, Ada: 630 };
 
-  const order = (sort: TermSort) =>
-    sortSummaries(rows, sort, {
-      nameOf: (summary) => summary.fellow.displayName ?? "",
-      arrivalOf: (summary) => arrivals[summary.fellow.enrollmentId] ?? null,
-    }).map((summary) => summary.fellow.displayName);
+  const nameOf = (summary: FellowSummary) => summary.fellow.displayName ?? "";
+  const values = termSortValues({
+    nameOf,
+    arrivalOf: (summary) => arrivals[summary.fellow.enrollmentId] ?? null,
+  });
+  const order = (levels: SortLevel[]) =>
+    sortRows(rows, levels, values, (a, b) => nameOf(a).localeCompare(nameOf(b))).map(
+      (summary) => summary.fellow.displayName,
+    );
 
   it("opens in name order", () => {
     expect(order(DEFAULT_TERM_SORT)).toEqual(["Ada", "Bea", "Cara", "Dev", "Test"]);
   });
 
   it("sorts rate lowest first, with the dashes last in both directions", () => {
-    expect(order({ by: "rate", direction: "asc" })).toEqual(["Dev", "Cara", "Bea", "Ada", "Test"]);
-    expect(order({ by: "rate", direction: "desc" })).toEqual(["Bea", "Cara", "Dev", "Ada", "Test"]);
+    expect(order([{ key: "rate", direction: "asc" }])).toEqual([
+      "Dev",
+      "Cara",
+      "Bea",
+      "Ada",
+      "Test",
+    ]);
+    expect(order([{ key: "rate", direction: "desc" }])).toEqual([
+      "Bea",
+      "Cara",
+      "Dev",
+      "Ada",
+      "Test",
+    ]);
   });
 
   it("sorts arrival with no-average rows last, and absent by what the column prints", () => {
-    expect(order({ by: "arrives", direction: "desc" })).toEqual([
+    expect(order([{ key: "arrives", direction: "desc" }])).toEqual([
       "Ada",
       "Dev",
       "Bea",
@@ -698,7 +714,7 @@ describe("sortSummaries", () => {
       "Test",
     ]);
     // Cara's one unrecorded morning prints as an absence, so she sorts between Dev and the rest.
-    expect(order({ by: "absent", direction: "desc" })).toEqual([
+    expect(order([{ key: "absent", direction: "desc" }])).toEqual([
       "Dev",
       "Cara",
       "Ada",
@@ -708,7 +724,7 @@ describe("sortSummaries", () => {
   });
 
   it("breaks ties by name", () => {
-    expect(order({ by: "present", direction: "desc" })).toEqual([
+    expect(order([{ key: "present", direction: "desc" }])).toEqual([
       "Bea",
       "Test",
       "Dev",
@@ -718,14 +734,17 @@ describe("sortSummaries", () => {
   });
 });
 
-describe("toggleTermSort", () => {
-  it("reverses the same column and opens a new one its own way", () => {
-    expect(toggleTermSort(DEFAULT_TERM_SORT, "name")).toEqual({ by: "name", direction: "desc" });
-    expect(toggleTermSort(DEFAULT_TERM_SORT, "rate")).toEqual({ by: "rate", direction: "asc" });
-    expect(toggleTermSort(DEFAULT_TERM_SORT, "arrives")).toEqual({
-      by: "arrives",
-      direction: "desc",
+describe("the term grid's columns", () => {
+  it("opens names A to Z, rate and arrival on the fellows to talk to, and counts highest first", () => {
+    const opens = Object.fromEntries(TERM_SORT_OPTIONS.map((option) => [option.key, option.opens]));
+    expect(opens).toEqual({
+      name: "asc",
+      rate: "asc",
+      arrives: "desc",
+      present: "desc",
+      late: "desc",
+      excused: "desc",
+      absent: "desc",
     });
-    expect(toggleTermSort(DEFAULT_TERM_SORT, "late")).toEqual({ by: "late", direction: "desc" });
   });
 });

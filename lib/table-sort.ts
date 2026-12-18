@@ -67,7 +67,13 @@ export function sortRows<R>(
   });
 }
 
-/** Two figures in the given direction, with an empty cell after any figure whichever way it points. */
+/**
+ * Two figures in the given direction, with an empty cell after any figure whichever way it points.
+ *
+ * Text compares without regard to case or accents, so "ana" sorts beside "Ana" rather than after
+ * every capitalized name. Two names that differ only in case tie, and the next column or the
+ * table's fallback decides between them.
+ */
 export function compareValues(left: SortValue, right: SortValue, direction: SortDirection): number {
   if (left === null && right === null) return 0;
   if (left === null) return 1;
@@ -75,7 +81,7 @@ export function compareValues(left: SortValue, right: SortValue, direction: Sort
 
   const order =
     typeof left === "string" && typeof right === "string"
-      ? left.localeCompare(right)
+      ? left.localeCompare(right, undefined, { sensitivity: "base" })
       : Number(left) - Number(right);
 
   return direction === "asc" ? order : -order;

@@ -1,15 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronRight,
-  ChevronsUpDown,
-  HandHelping,
-  Loader2,
-  RotateCw,
-} from "lucide-react";
+import { ChevronRight, HandHelping, Loader2, RotateCw } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { toast } from "sonner";
@@ -17,11 +9,13 @@ import { toast } from "sonner";
 import { CheckSummary } from "@/components/instructor/check-summary";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { SortableHead, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { CheckLevelBadge, CheckLevelDots } from "@/components/status-badge";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Select,
@@ -30,24 +24,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { describeAttemptGap, latestAttempt, MAX_ATTEMPTS } from "@/lib/checks/attempts";
 import {
-  type AttemptsSort,
-  type AttemptsSortColumn,
+  ATTEMPTS_SORT_OPTIONS,
+  attemptSortValues,
   DEFAULT_ATTEMPTS_SORT,
   firstAttempt,
-  sortAttemptRows,
-  toggleAttemptsSort,
   understandingTally,
 } from "@/lib/checks/table";
 import {
@@ -68,6 +53,7 @@ import {
   parseCohortSelection,
 } from "@/lib/programs/cohorts";
 import { formatDateTime, formatRelative } from "@/lib/status";
+import { sortRows, type SortLevel } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -105,17 +91,24 @@ export function CheckAttempts({
   now: Date;
 }) {
   const { check } = data;
-  const [sort, setSort] = React.useState<AttemptsSort>(DEFAULT_ATTEMPTS_SORT);
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_ATTEMPTS_SORT);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: ATTEMPTS_SORT_OPTIONS,
+    levels: sort,
+    onChange: setSort,
+  });
 
   const selection = parseCohortSelection(choice.cohort);
   const shown = React.useMemo(
     () => data.rows.filter((row) => inCohortSelection(selection, row.cohortId)),
     [data.rows, selection],
   );
-  const rows = React.useMemo(
-    () => sortAttemptRows(shown, sort, (row) => displayNameOf(row.student, "Fellow")),
-    [shown, sort],
-  );
+  const rows = React.useMemo(() => {
+    const nameOf = (row: (typeof shown)[number]) => displayNameOf(row.student, "Fellow");
+    return sortRows(shown, sort, attemptSortValues(nameOf), (a, b) =>
+      nameOf(a).localeCompare(nameOf(b)),
+    );
+  }, [shown, sort]);
   const tally = React.useMemo(() => understandingTally(shown), [shown]);
 
   return (
@@ -218,28 +211,43 @@ export function CheckAttempts({
         now={now}
       />
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <SortableHead label="Fellow" by="name" sort={sort} onSort={setSort} />
-            <SortableHead label="First attempt" by="first" sort={sort} onSort={setSort} />
-            <SortableHead label="Current" by="current" sort={sort} onSort={setSort} />
-            <SortableHead label="Attempts" by="attempts" sort={sort} onSort={setSort} />
-            <SortableHead
-              label="Submitted"
-              by="submitted"
-              sort={sort}
-              onSort={setSort}
-              className="text-right"
-            />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <FellowRow key={row.student.id} row={row} now={now} />
-          ))}
-        </TableBody>
-      </Table>
+      {sortConfirmation}
+      <ExpandableFrame
+        title={`${check.resourceTitle} · Attempts`}
+        actions={
+          <SortMenu
+            options={ATTEMPTS_SORT_OPTIONS}
+            levels={sort}
+            defaults={DEFAULT_ATTEMPTS_SORT}
+            onChange={setSort}
+            emptyText="No columns chosen, so the rows are in name order."
+          />
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <SortableHead label="Fellow" columnKey="name" sort={sort} onSort={sortBy} />
+              <SortableHead label="First attempt" columnKey="first" sort={sort} onSort={sortBy} />
+              <SortableHead label="Current" columnKey="current" sort={sort} onSort={sortBy} />
+              <SortableHead label="Attempts" columnKey="attempts" sort={sort} onSort={sortBy} />
+              <SortableHead
+                label="Submitted"
+                columnKey="submitted"
+                sort={sort}
+                onSort={sortBy}
+                className="text-right"
+                end
+              />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <FellowRow key={row.student.id} row={row} now={now} />
+            ))}
+          </TableBody>
+        </Table>
+      </ExpandableFrame>
 
       <Legend />
     </>
@@ -280,48 +288,6 @@ function Overview({
         ))}
       </div>
     </div>
-  );
-}
-
-/** A header that sorts the table, with the arrow showing which way when it is the active one. */
-function SortableHead({
-  label,
-  by,
-  sort,
-  onSort,
-  className,
-}: {
-  label: string;
-  by: AttemptsSortColumn;
-  sort: AttemptsSort;
-  onSort: (sort: AttemptsSort) => void;
-  className?: string;
-}) {
-  const active = sort.by === by;
-
-  return (
-    <TableHead
-      className={className}
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(toggleAttemptsSort(sort, by))}
-        className={cn(
-          "inline-flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        {!active ? (
-          <ChevronsUpDown className="size-3 shrink-0" aria-hidden />
-        ) : sort.direction === "asc" ? (
-          <ArrowUp className="size-3 shrink-0" aria-hidden />
-        ) : (
-          <ArrowDown className="size-3 shrink-0" aria-hidden />
-        )}
-      </button>
-    </TableHead>
   );
 }
 

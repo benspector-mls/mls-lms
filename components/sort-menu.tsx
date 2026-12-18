@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { TableHead } from "@/components/ui/table";
 import {
   MAX_SORT_LEVELS,
   pressColumn,
@@ -409,6 +410,86 @@ export function SortIndicator({
         {direction === "asc" ? "ascending" : "descending"}
       </span>
     </span>
+  );
+}
+
+/**
+ * A table header whose label is a button that sorts by its column, with the arrow and position the
+ * sort gives it. Pressing it sorts by this column alone, or reverses it if it is already in the
+ * sort; see `useHeaderSort`.
+ */
+export function SortableHead({
+  label,
+  sort,
+  columnKey,
+  onSort,
+  className,
+  center,
+  end,
+}: {
+  label: React.ReactNode;
+  sort: readonly SortLevel[];
+  columnKey: string;
+  onSort: (key: string) => void;
+  className?: string;
+  center?: boolean;
+  end?: boolean;
+}) {
+  const active = sort.some((level) => level.key === columnKey);
+
+  return (
+    <TableHead className={className} aria-sort={ariaSortFor(sort, columnKey)}>
+      <button
+        type="button"
+        onClick={() => onSort(columnKey)}
+        className={cn(
+          "flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
+          center && "mx-auto",
+          end && "ml-auto",
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {label}
+        <SortIndicator levels={sort} columnKey={columnKey} />
+      </button>
+    </TableHead>
+  );
+}
+
+/**
+ * A column's heading as a sort button alone, for a table that draws its own header cell, such as a
+ * cell with a fixed width that wraps its label. Pressing it sorts by this column alone, or reverses
+ * it if it is already in the sort; see `useHeaderSort`.
+ *
+ * The button has no `aria-label`: its name is the label followed by the words `SortIndicator` writes
+ * for a screen reader, which give the column's place in a sort of several columns. `aria-sort` on
+ * the header cell names only the first column, so a label here would hide the second and third.
+ */
+export function SortButton({
+  label,
+  sortKey,
+  sort,
+  onSort,
+}: {
+  label: string;
+  sortKey: string;
+  sort: readonly SortLevel[];
+  onSort: (key: string) => void;
+}) {
+  const active = sort.some((level) => level.key === sortKey);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={cn(
+        "flex items-end gap-1 rounded-sm text-left transition-colors hover:text-foreground",
+        active ? "text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <span>{label}</span>
+      <SortIndicator levels={sort} columnKey={sortKey} className="mb-0.5" />
+    </button>
   );
 }
 

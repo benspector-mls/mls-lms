@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, ChevronsUpDown } from "lucide-react";
+import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
+import { SortableHead } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,23 +19,20 @@ import {
 } from "@/components/ui/table";
 import { arrivalSentence, type ArrivalAverages } from "@/lib/attendance/arrival";
 import {
-  DEFAULT_TERM_SORT,
   dailyRates,
   recentSessionsFrom,
-  sortSummaries,
   termAverages,
   termRate,
-  toggleTermSort,
+  termSortValues,
   type FellowSummary,
   type SummarySession,
-  type TermSort,
-  type TermSortColumn,
 } from "@/lib/attendance/summary";
 import type { AttendanceStatus } from "@/lib/generated/prisma/enums";
 import { attendanceDayHref, programStudentHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
 import { formatClockMinutes, formatSchoolDay, formatSchoolDayShort } from "@/lib/school-time";
 import { formatPercent } from "@/lib/status";
+import { sortRows, type SortLevel } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 
 /**
@@ -51,7 +49,7 @@ import { cn } from "@/lib/utils";
  * **Rows open in first-name order**, as `history` returns them, so a name is found by reading down
  * the frozen column rather than by scanning it. Each summary column sorts the rows when its heading
  * is pressed — the lowest rate or the latest arrival first, because those are the fellows the grid
- * is read to find — and the rule for which way a column opens is `toggleTermSort`. The rate at the
+ * is read to find — and the rule for which way a column opens is `TERM_SORT_OPTIONS`. The rate at the
  * head of the Rate column is the whole roster's, so a fellow's figure has one number to be read
  * against rather than twenty-five; it is `termRate`, and the note there says why it is not a mean
  * of the column.
@@ -60,8 +58,9 @@ import { cn } from "@/lib/utils";
  * columns before the day columns. One thing it does not copy is pinning a second column — see the
  * note there about why the summary columns scroll.
  *
- * A client component for the two pieces of state it holds, the arrow's and the sort's; every cell
- * is still static and every link is a link.
+ * A client component for the arrow's state; every cell is still static and every link is a link.
+ * The sort is held by `AttendanceTerm`, so the active and removed fellows' grids follow one sort
+ * and the Sort button in the frame can change it.
  */
 
 const LETTER: Record<AttendanceStatus, string> = {
@@ -83,6 +82,8 @@ export function AttendanceGrid({
   sessions,
   fellows,
   arrivals,
+  sort,
+  onSort,
 }: {
   programId: string;
   /** In date order, as `history` returns them. */
@@ -90,6 +91,9 @@ export function AttendanceGrid({
   fellows: FellowSummary[];
   /** One fellow's arrival averages, by enrollment id. See `lib/attendance/arrival.ts`. */
   arrivals: Record<string, ArrivalAverages>;
+  sort: SortLevel[];
+  /** A press on a column's header, by the column's key. */
+  onSort: (key: string) => void;
 }) {
   // One figure per column, from the same summaries the letters below come from. See `dailyRates`.
   const rates = dailyRates(sessions, fellows);
@@ -100,18 +104,17 @@ export function AttendanceGrid({
   );
   const recent = recentSessionsFrom(sessions);
   const [showingEarlier, setShowingEarlier] = React.useState(false);
-  const [sort, setSort] = React.useState<TermSort>(DEFAULT_TERM_SORT);
 
   // Sorted on the strings and minutes the cells print, so the order can be checked by reading down
-  // the column. See `sortSummaries`.
-  const rows = React.useMemo(
-    () =>
-      sortSummaries(fellows, sort, {
-        nameOf: (summary) => displayNameOf(summary.fellow, "Unnamed"),
-        arrivalOf: (summary) => arrivals[summary.fellow.enrollmentId]?.overall.minutes ?? null,
-      }),
-    [fellows, sort, arrivals],
-  );
+  // the column. See `termSortValues`.
+  const rows = React.useMemo(() => {
+    const nameOf = (summary: FellowSummary) => displayNameOf(summary.fellow, "Unnamed");
+    const values = termSortValues({
+      nameOf,
+      arrivalOf: (summary) => arrivals[summary.fellow.enrollmentId]?.overall.minutes ?? null,
+    });
+    return sortRows(fellows, sort, values, (a, b) => nameOf(a).localeCompare(nameOf(b)));
+  }, [fellows, sort, arrivals]);
 
   /*
     The first column drawn. Everything is sliced from the same index — the sessions, each fellow's
@@ -142,45 +145,57 @@ export function AttendanceGrid({
             <SortableHead
               className={stickyColumn}
               label="Fellow"
-              by="name"
+              columnKey="name"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
             <SortableHead
+              end
               className="text-right"
               label="Rate"
-              by="rate"
+              columnKey="rate"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
             <SortableHead
+              end
               className="text-right"
               label="Arrives"
-              by="arrives"
+              columnKey="arrives"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
             <SortableHead
+              end
               className="text-right"
               label="P"
-              by="present"
+              columnKey="present"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
-            <SortableHead className="text-right" label="L" by="late" sort={sort} onSort={setSort} />
             <SortableHead
+              end
+              className="text-right"
+              label="L"
+              columnKey="late"
+              sort={sort}
+              onSort={onSort}
+            />
+            <SortableHead
+              end
               className="text-right"
               label="E"
-              by="excused"
+              columnKey="excused"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
             <SortableHead
+              end
               className="text-right"
               label="A"
-              by="absent"
+              columnKey="absent"
               sort={sort}
-              onSort={setSort}
+              onSort={onSort}
             />
             {/*
               Between the term's figures and the first date, which is where the dates it brings in
@@ -370,48 +385,6 @@ function AverageHead({ value, fellows }: { value: number | null; fellows: number
       title={value === null ? undefined : `Per fellow, over ${fellows} counted.`}
     >
       {value === null ? "—" : value.toFixed(1)}
-    </TableHead>
-  );
-}
-
-/** A header that sorts the rows, with the arrow showing which way when it is the active one. */
-function SortableHead({
-  label,
-  by,
-  sort,
-  onSort,
-  className,
-}: {
-  label: string;
-  by: TermSortColumn;
-  sort: TermSort;
-  onSort: (sort: TermSort) => void;
-  className?: string;
-}) {
-  const active = sort.by === by;
-
-  return (
-    <TableHead
-      className={className}
-      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(toggleTermSort(sort, by))}
-        className={cn(
-          "inline-flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        {!active ? (
-          <ChevronsUpDown className="size-3 shrink-0" aria-hidden />
-        ) : sort.direction === "asc" ? (
-          <ArrowUp className="size-3 shrink-0" aria-hidden />
-        ) : (
-          <ArrowDown className="size-3 shrink-0" aria-hidden />
-        )}
-      </button>
     </TableHead>
   );
 }

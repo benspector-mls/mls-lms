@@ -4,10 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import * as React from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
-  ChevronsUpDown,
   Copy,
   FlaskConical,
   GitBranch,
@@ -21,6 +18,7 @@ import { toast } from "sonner";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { EmptyState } from "@/components/list-states";
 import { RemoveTestStudentDialog } from "@/components/instructor/remove-test-student-dialog";
+import { SortableHead } from "@/components/sort-menu";
 import { TestStudentDialog } from "@/components/instructor/test-student-dialog";
 import { ViewAsButton } from "@/components/instructor/view-as-button";
 import { TestStudentBadge } from "@/components/test-student-badge";
@@ -43,13 +41,8 @@ import {
   inCohortSelection,
   parseCohortSelection,
 } from "@/lib/programs/cohorts";
-import {
-  DEFAULT_ROSTER_SORT,
-  sortRoster,
-  toggleRosterSort,
-  type RosterSort,
-  type RosterSortColumn,
-} from "@/lib/roster";
+import { DEFAULT_ROSTER_SORT, ROSTER_SORT_OPTIONS, rosterSortValues } from "@/lib/roster";
+import { pressColumn, sortRows, type SortLevel } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -383,30 +376,40 @@ function RosterTable({
   onRestore: (enrollmentId: string) => void;
   onDelete: (profileId: string) => void;
 }) {
-  const [sort, setSort] = React.useState<RosterSort>(DEFAULT_ROSTER_SORT);
+  /*
+    Sorted by its headers alone, with no Sort panel, so the sort only ever holds one column and the
+    three tables on the screen keep a sort each.
+  */
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_ROSTER_SORT);
+  const sortBy = (key: string) => setSort(pressColumn(sort, key, ROSTER_SORT_OPTIONS));
 
   /*
     What each row reads as in each column, which is also what each cell prints — one rule, so the
     order on screen is the order of the words on screen. The cohort is looked up here rather than
     compared by id, because ids sort into an order nobody can see.
   */
-  const ordered = sortRoster(enrollments, sort, (enrollment, by) => {
-    if (by === "name") return rosterName(enrollment);
-    if (by === "github") return enrollment.student.githubUsername;
-    return enrollment.cohortId === null ? null : (cohortName.get(enrollment.cohortId) ?? null);
-  });
+  const ordered = sortRows(
+    enrollments,
+    sort,
+    rosterSortValues((enrollment: Data["enrollments"][number], by) => {
+      if (by === "name") return rosterName(enrollment);
+      if (by === "github") return enrollment.student.githubUsername;
+      return enrollment.cohortId === null ? null : (cohortName.get(enrollment.cohortId) ?? null);
+    }),
+    (a, b) => rosterName(a).localeCompare(rosterName(b), undefined, { sensitivity: "base" }),
+  );
 
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
       <Table>
         <TableHeader>
           <TableRow>
-            <SortableHead label="Fellow" by="name" sort={sort} onSort={setSort} />
+            <SortableHead label="Fellow" columnKey="name" sort={sort} onSort={sortBy} />
             <SortableHead
               label="GitHub"
-              by="github"
+              columnKey="github"
               sort={sort}
-              onSort={setSort}
+              onSort={sortBy}
               className="hidden sm:table-cell"
             />
             {/*
@@ -416,9 +419,9 @@ function RosterTable({
             */}
             <SortableHead
               label="Cohort"
-              by="cohort"
+              columnKey="cohort"
               sort={sort}
-              onSort={setSort}
+              onSort={sortBy}
               className="hidden md:table-cell"
             />
             {/*
@@ -573,46 +576,6 @@ function rosterName(enrollment: Data["enrollments"][number]): string {
     enrollment.student.githubUsername ??
     enrollment.student.email ??
     "Unnamed"
-  );
-}
-
-/** A header that sorts the table, with the arrow showing which way when it is the active one. */
-function SortableHead({
-  label,
-  by,
-  sort,
-  onSort,
-  className,
-}: {
-  label: string;
-  by: RosterSortColumn;
-  sort: RosterSort;
-  onSort: (sort: RosterSort) => void;
-  className?: string;
-}) {
-  const active = sort.by === by;
-
-  return (
-    <TableHead className={className}>
-      <button
-        type="button"
-        onClick={() => onSort(toggleRosterSort(sort, by))}
-        aria-label={`Sort by ${label.toLowerCase()}`}
-        className={cn(
-          "flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        {!active ? (
-          <ChevronsUpDown className="size-3 shrink-0" aria-hidden />
-        ) : sort.direction === "asc" ? (
-          <ArrowUp className="size-3 shrink-0" aria-hidden />
-        ) : (
-          <ArrowDown className="size-3 shrink-0" aria-hidden />
-        )}
-      </button>
-    </TableHead>
   );
 }
 

@@ -154,6 +154,16 @@ It remembers the screen rather than the exact thing you had open, so a morning s
 
 This is remembered by your browser, so it is per computer rather than per account, and clearing your cookies clears it.
 
+### Sorting a table
+
+**Press a column's heading to sort the rows by it**, and press it again to reverse it. A fellow with nothing in that column, such as no score yet or no GitHub account, sits at the bottom whichever way the column points, and fellows who tie on the column are in name order.
+
+**Sort sorts by up to three columns at once.** The button sits beside **Full screen** above the gradebook's tabs, the Performance and Coaching tabs of the Fellows screen, The whole term on the Attendance screen, and a check's attempts page. Each row of the panel is one column with its own direction, and you drag the rows into order: the first column decides the order, and each column below it orders only the fellows who tie on the columns above. Sorting by Missing and then Handed in late, for example, puts the fellows with the most missing work first, and among fellows with the same number missing, the ones who handed in the most late. **Reset sorting** returns the table to the order it opened in. Where a screen has a second table beneath, such as removed fellows, both tables follow the same sort.
+
+**Pressing a heading keeps a sort of several columns.** Pressing a column that is already in the sort reverses that column and leaves the others in place. Pressing any other column replaces the whole sort with that one column, so when the sort holds more than one column, the screen names the columns it would replace and asks first.
+
+The roster has no Sort button, and each of its tables is sorted by its own headings. No sort is remembered: reloading a page returns its table to the order it opened in.
+
 ### Starting a program, and adding its courses
 
 **New program** on the Programs screen asks for three things: a name, a **term** — when it starts, in whatever words you use — and which **fellowship** it is a run of. The name and the term both, because a school runs several programs a year and each program runs every year, so either alone would not say which one you meant. A program is created **empty**.
@@ -283,6 +293,8 @@ The **Performance** tab of the Fellows screen sorts the roster into three groups
 | **Not meeting the bar**       | Any red cell                                                      |
 | **Meeting the bar**           | Every colored cell is green                                       |
 | **Not enough to read**        | Fewer than 4 sessions, and nothing due or graded                  |
+
+**Within each group, the fellows with the most red cells come first**, then those with the lowest share of deadlines hit, then those with the lowest attendance. The **Red Cells** column counts each fellow's red cells, and its heading carries the sort arrow when the page opens. Any other order is chosen as described in [Sorting a table](#sorting-a-table).
 
 **Each program sets its own bars**, in the **Bar for each figure** section of the program's Settings screen. There is one bar for each figure: Attendance, On-time Arrivals, Deadlines Hit, Assignments Submitted, and a Graded … Completed bar for each of assignments, projects and assessments. Every bar starts at 75 percent, except projects and assessments, which start at 100 percent, so a single incomplete project deliverable or assessment part is red. Any instructor of the program can change them. **A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does grouping work?** lists the program's bars.
 
