@@ -1,29 +1,37 @@
 import { Suspense } from "react";
 
 import { FellowsPage } from "@/components/instructor/fellows-page";
+import { RosterTrajectory, TrajectoryFilters } from "@/components/instructor/trajectory";
 import { PageFallback } from "@/components/list-states";
 import { cohortSelectionLabel, parseCohortSelection } from "@/lib/programs/cohorts";
+import { trajectoryQuery, type TrajectoryQuery } from "@/lib/programs/trajectory";
 import { resolveCohort } from "@/lib/programs/resolve-cohort";
+import { getQueryClient, trpc } from "@/trpc/server";
 
 /**
- * Trends across the whole roster.
+ * Where every fellow on the roster will finish the program, figure by figure.
  *
- * **A placeholder.** The per-fellow reading of the last few weeks exists on each record's Trends
- * tab and at the top of every coaching session; a reading of the same drift across every fellow at
- * once is not written yet. The tab is here so that the Fellows screen and a fellow's record offer
- * the same tabs, and so the reading has an address waiting for it.
+ * **Read to find who will not meet a bar by the end at their recent pace.** Each cell is one
+ * figure of one fellow: on pace, able to reach the bar with a better pace, or out of reach. Each
+ * fellow's name opens the Trends tab of their record, where the same figures are drawn week by
+ * week. The figures come from `programs.trajectory`.
+ *
+ * **Its filters are the courses counted and the totals for the year**, both carried in the address;
+ * see `TrajectoryFilters`. The cohort picker is the frame's, shared with every tab.
  *
  * `cacheComponents` is enabled, so `params` is passed down rather than awaited here.
  */
+type Query = TrajectoryQuery & { cohort?: string };
+
 export default function FellowsTrendsPage({
   params,
   searchParams,
 }: {
   params: Promise<{ programId: string }>;
-  searchParams: Promise<{ cohort?: string }>;
+  searchParams: Promise<Query>;
 }) {
   return (
-    <Suspense fallback={<PageFallback rows={4} width="full" />}>
+    <Suspense fallback={<PageFallback rows={8} width="full" />}>
       <Trends params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -34,12 +42,20 @@ async function Trends({
   searchParams,
 }: {
   params: Promise<{ programId: string }>;
-  searchParams: Promise<{ cohort?: string }>;
+  searchParams: Promise<Query>;
 }) {
   const { programId } = await params;
   const query = await searchParams;
   const cohorts = await resolveCohort(programId, query.cohort);
   const selection = parseCohortSelection(cohorts.cohort);
+  const data = await getQueryClient().fetchQuery(
+    trpc.programs.trajectory.queryOptions({
+      programId,
+      cohort: cohorts.cohort,
+      ...trajectoryQuery(query),
+    }),
+  );
+  const count = data.fellows.length;
 
   return (
     <FellowsPage
@@ -47,16 +63,12 @@ async function Trends({
       cohorts={cohorts}
       cohortParam={query.cohort}
       active="trends"
-      description={
-        selection.kind === "all"
-          ? "Every fellow in this program"
-          : `Every fellow in ${cohortSelectionLabel(selection, cohorts.cohorts)}`
-      }
+      description={`${count} ${count === 1 ? "fellow" : "fellows"} in ${
+        selection.kind === "all" ? "this program" : cohortSelectionLabel(selection, cohorts.cohorts)
+      }`}
     >
-      <p className="rounded-lg bg-muted/40 px-3 py-6 text-center text-sm text-muted-foreground">
-        Coming soon. Trends across the whole roster are not read yet; each fellow&apos;s own trends
-        are on the Trends tab of their record.
-      </p>
+      <TrajectoryFilters data={data} />
+      <RosterTrajectory data={data} programId={programId} />
     </FellowsPage>
   );
 }

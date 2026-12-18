@@ -1,0 +1,788 @@
+"use client";
+
+import { CircleAlert, CircleCheck, CircleX } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
+
+import { CourseFilter } from "@/components/instructor/course-filter";
+import { HelpTip } from "@/components/help-tip";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
+import { programStudentHref } from "@/lib/links";
+import { underBar } from "@/lib/programs/bars";
+import { COURSES_PARAM } from "@/lib/programs/performance";
+import {
+  crossingAfter,
+  daysBetween,
+  shareAfter,
+  TOTAL_PARAMS,
+  TRAJECTORY_RULE,
+  TRAJECTORY_STATE_LABEL,
+  trajectorySentence,
+  type Projection,
+  type Tally,
+  type TrajectoryState,
+} from "@/lib/programs/trajectory";
+import { addSchoolDays, formatSchoolDayShort, type SchoolDay } from "@/lib/school-time";
+import { cn } from "@/lib/utils";
+import type { RouterOutputs } from "@/trpc/types";
+
+type Trajectory = RouterOutputs["programs"]["trajectory"];
+type Figure = Trajectory["fellows"][number]["figures"][number];
+type Detail = NonNullable<Trajectory["detail"]>;
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** Projects and assessments have too few pieces of work for a share over time to mean anything. */
+const COUNTED_ONE_BY_ONE: readonly CourseUnitCategory[] = ["PROJECT", "ASSESSMENT"];
+
+/** What each total input is called: the work it counts, as instructors name it. */
+const TOTAL_LABEL: Record<CourseUnitCategory, string> = {
+  MODULE: "Assignments this year",
+  PROJECT: "Project deliverables this year",
+  ASSESSMENT: "Assessment parts this year",
+};
+
+const STATE_ICON: Record<TrajectoryState, typeof CircleCheck> = {
+  "on-pace": CircleCheck,
+  reachable: CircleAlert,
+  "out-of-reach": CircleX,
+};
+
+const STATE_TONE: Record<TrajectoryState, string> = {
+  "on-pace": "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+  reachable: "bg-amber-500/15 text-amber-900 dark:text-amber-200",
+  "out-of-reach": "bg-destructive/10 text-destructive",
+};
+
+/** A figure's state as a word with an icon, so the state never rests on color alone. */
+export function StatePill({ state }: { state: TrajectoryState }) {
+  const Icon = STATE_ICON[state];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        STATE_TONE[state],
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {TRAJECTORY_STATE_LABEL[state]}
+    </span>
+  );
+}
+
+/**
+ * The course filter and the totals for the year that the projections are made with.
+ *
+ * **The totals are estimates until an instructor changes them.** Work a course has not released is
+ * not in the database, so each total starts as the work due so far carried forward at the rate it
+ * has come due; see `estimatedTotal`. A changed total is kept in the address, like the course
+ * filter, so it survives a reload and can be linked, and it is saved nowhere else.
+ */
+export function TrajectoryFilters({ data }: { data: Trajectory }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">Filters</h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <CourseFilter
+          courses={data.courses}
+          programArchived={data.programArchived}
+          remember={false}
+        />
+        {data.totals.map((entry) => (
+          // Keyed on the total too, so a new estimate from the server replaces what the box holds.
+          <TotalInput key={`${entry.category}:${entry.total}`} entry={entry} />
+        ))}
+        {data.totals.length > 0 && (
+          <p className="max-w-sm text-xs text-muted-foreground">
+            Estimated from the work due so far. Change a total to the number you expect, and every
+            projection uses it.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TotalInput({ entry }: { entry: Trajectory["totals"][number] }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const param = TOTAL_PARAMS[entry.category];
+  const [value, setValue] = useState(String(entry.total));
+  const id = `total-${param}`;
+
+  /*
+    The estimate is written as no parameter at all, so a total nobody chose keeps following the
+    work as it comes due. A blank box, or a total under the work already due, goes back to it.
+  */
+  function commit() {
+    const params = new URLSearchParams(searchParams.toString());
+    const total = value.trim() === "" ? NaN : Number(value);
+    const chosen =
+      Number.isInteger(total) && total > 0 && total >= entry.dueSoFar && total !== entry.estimate;
+    if (chosen) params.set(param, String(total));
+    else {
+      params.delete(param);
+      setValue(String(entry.estimate));
+    }
+    if (params.toString() === searchParams.toString()) return;
+    const query = params.toString();
+    router.replace(query ? `?${query}` : "?", { scroll: false });
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
+        {TOTAL_LABEL[entry.category]}
+      </Label>
+      <Input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={entry.dueSoFar}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => event.key === "Enter" && commit()}
+        className="h-8 w-28"
+      />
+    </div>
+  );
+}
+
+/**
+ * One fellow's whole-program figures: each one over the year so far and carried to the end.
+ *
+ * **A line chart for the figures counted many times**, attendance and the assignments, and a row
+ * of boxes for projects and assessments, where a share of four is one piece of work and a rate
+ * would describe nothing. Each figure's sentence says what reaching its bar takes.
+ */
+export function FellowTrajectory({ data, id }: { data: Trajectory; id?: string }) {
+  const fellow = data.fellows[0];
+  const detail = data.detail;
+
+  return (
+    <section id={id} className="flex scroll-mt-(--outline-offset) flex-col gap-3">
+      <h2 className="flex items-center gap-1.5 text-lg font-semibold">
+        Whole program
+        <HelpTip>
+          Each figure over every week so far, and where it finishes if the pace of the last{" "}
+          {TRAJECTORY_RULE.recentWeeks} weeks holds. Sessions still to come are counted from the
+          schedule. Work still to come is the total for the year less the work due so far.
+        </HelpTip>
+      </h2>
+      <TrajectoryFilters data={data} />
+      {!fellow || !detail ? (
+        <p className="text-sm">This fellow is not on the roster.</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {fellow.figures.map((figure) =>
+            figure.category && COUNTED_ONE_BY_ONE.includes(figure.category) ? (
+              <ItemsCard
+                key={figure.key}
+                figure={figure}
+                items={detail.items[figure.category] ?? []}
+                weeksRemaining={data.weeksRemaining}
+                rate={detail.rates[figure.key]}
+              />
+            ) : (
+              <ChartCard
+                key={figure.key}
+                figure={figure}
+                detail={detail}
+                data={data}
+                rate={figure.repairable ? detail.rates[figure.key] : undefined}
+              />
+            ),
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FigureCard({
+  figure,
+  sentence,
+  children,
+}: {
+  figure: Figure;
+  sentence: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{figure.title}</h3>
+        {figure.projection && <StatePill state={figure.projection.state} />}
+      </div>
+      {children}
+      <p className="text-sm">{sentence}</p>
+    </div>
+  );
+}
+
+function ChartCard({
+  figure,
+  detail,
+  data,
+  rate,
+}: {
+  figure: Figure;
+  detail: Detail;
+  data: Trajectory;
+  rate: number | undefined;
+}) {
+  return (
+    <FigureCard figure={figure} sentence={trajectorySentence(figure, data.weeksRemaining, rate)}>
+      <TrajectoryChart
+        figure={figure}
+        days={detail.days}
+        history={detail.history[figure.key] ?? []}
+        termStart={data.termStart}
+        today={data.today}
+        programEnd={data.programEnd}
+      />
+    </FigureCard>
+  );
+}
+
+const ITEM_STYLE = {
+  complete: { mark: "✓", tone: "bg-emerald-500/15", label: "graded complete" },
+  incomplete: { mark: "✕", tone: "bg-destructive/15", label: "graded incomplete" },
+  missing: { mark: "✕", tone: "bg-destructive/15", label: "not handed in" },
+  ungraded: { mark: "…", tone: "bg-muted", label: "handed in, waiting for a grade" },
+  extended: { mark: "…", tone: "bg-muted", label: "not handed in, under an extension" },
+} as const;
+
+function ItemsCard({
+  figure,
+  items,
+  weeksRemaining,
+  rate,
+}: {
+  figure: Figure;
+  items: Detail["items"][CourseUnitCategory] & object;
+  weeksRemaining: number;
+  rate: number | undefined;
+}) {
+  // Work waiting on a grade or an extension is drawn among the items and counted as still to come.
+  const waiting = items.filter((item) => item.state === "ungraded" || item.state === "extended");
+  const later = Math.max(0, (figure.projection?.remaining ?? 0) - waiting.length);
+  return (
+    <FigureCard figure={figure} sentence={trajectorySentence(figure, weeksRemaining, rate)}>
+      <ul className="flex flex-wrap gap-1.5" aria-label={`${figure.title}, one box each`}>
+        {items.map((item) => {
+          const style = ITEM_STYLE[item.state];
+          return (
+            <li key={item.id}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={`${item.title}: ${style.label}`}
+                      className={cn(
+                        "grid size-8 place-items-center rounded-md text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                        style.tone,
+                      )}
+                    />
+                  }
+                >
+                  {style.mark}
+                </TooltipTrigger>
+                <TooltipContent>
+                  {item.title}: {style.label}
+                </TooltipContent>
+              </Tooltip>
+            </li>
+          );
+        })}
+        {Array.from({ length: later }, (_, index) => (
+          <li
+            key={`later-${index}`}
+            className="grid size-8 place-items-center rounded-md border border-dashed border-border text-xs text-muted-foreground"
+            aria-label="Expected later in the program"
+          >
+            {items.length + index + 1}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        ✓ complete · ✕ incomplete or not handed in · … waiting · dashed: expected later
+      </p>
+    </FigureCard>
+  );
+}
+
+/** One point the chart can be read at: a week behind today, or a week ahead of it. */
+type Reading =
+  | { kind: "past"; day: SchoolDay; share: number; tally: Tally }
+  | { kind: "future"; day: SchoolDay; pace: number; best: number };
+
+const W = 360;
+const H = 200;
+const PAD = { left: 38, right: 56, top: 14, bottom: 24 };
+
+/**
+ * One figure as a line over the year, with its bar, and two dashed lines from today to the end:
+ * the recent pace kept up, and a perfect record. A dot on the bar marks the earliest the fellow
+ * could meet it, when they are under it today.
+ *
+ * **Hovering or pressing the arrow keys reads any week** in the line under the chart, which
+ * otherwise reads today.
+ */
+export function TrajectoryChart({
+  figure,
+  days,
+  history,
+  termStart,
+  today,
+  programEnd,
+}: {
+  figure: Figure;
+  days: SchoolDay[];
+  history: Tally[];
+  termStart: SchoolDay;
+  today: SchoolDay;
+  programEnd: SchoolDay;
+}) {
+  const projection: Projection | null = figure.projection;
+  const span = Math.max(1, daysBetween(termStart, programEnd));
+  const daysLeft = Math.max(0, daysBetween(today, programEnd));
+
+  const readings: Reading[] = [];
+  days.forEach((day, index) => {
+    const tally = history[index];
+    if (tally && tally.of > 0)
+      readings.push({ kind: "past", day, share: tally.done / tally.of, tally });
+  });
+  if (projection && daysLeft > 0) {
+    for (let step = 7; step < daysLeft + 7; step += 7) {
+      const day = addSchoolDays(today, Math.min(step, daysLeft));
+      const extra = (projection.remaining * Math.min(step, daysLeft)) / daysLeft;
+      readings.push({
+        kind: "future",
+        day,
+        pace: shareAfter(figure.term, extra, projection.pace),
+        best: shareAfter(figure.term, extra, 1),
+      });
+    }
+  }
+
+  const todayIndex = readings.findLastIndex((reading) => reading.kind === "past");
+  const [active, setActive] = useState<number | null>(null);
+
+  if (readings.length === 0 || !projection) {
+    return <p className="text-sm text-muted-foreground">Nothing counted yet.</p>;
+  }
+
+  const lowest = Math.min(
+    figure.bar / 100,
+    projection.finish,
+    ...readings.map((reading) => (reading.kind === "past" ? reading.share : reading.pace)),
+  );
+  const floor = Math.max(0, Math.min(0.4, Math.floor((lowest - 0.05) * 5) / 5));
+  const x = (day: SchoolDay) =>
+    PAD.left + ((W - PAD.left - PAD.right) * daysBetween(termStart, day)) / span;
+  const y = (share: number) =>
+    PAD.top + (H - PAD.top - PAD.bottom) * (1 - (share - floor) / (1 - floor));
+  const path = (points: [SchoolDay, number][]) =>
+    points
+      .map(
+        ([day, share], index) =>
+          `${index === 0 ? "M" : "L"}${x(day).toFixed(1)} ${y(share).toFixed(1)}`,
+      )
+      .join("");
+
+  const past = readings.filter((reading) => reading.kind === "past");
+  const future = readings.filter((reading) => reading.kind === "future");
+  const now = shareAfter(figure.term, 0, 1);
+  const pacePath = path([
+    [today, now],
+    ...future.map((r) => [r.day, r.pace] as [SchoolDay, number]),
+  ]);
+  const bestPath = path([
+    [today, now],
+    ...future.map((r) => [r.day, r.best] as [SchoolDay, number]),
+  ]);
+  const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1].filter((tick) => tick >= floor);
+
+  const crossing = underBar(now, figure.bar)
+    ? crossingAfter(figure.term, projection.remaining, figure.bar)
+    : null;
+  const crossDay =
+    crossing !== null && crossing > 0 && projection.remaining > 0
+      ? addSchoolDays(today, Math.ceil((crossing / projection.remaining) * daysLeft))
+      : null;
+
+  const barY = y(figure.bar / 100);
+  const endY = y(projection.finish);
+  const endLabelY = Math.abs(endY - barY) < 13 ? (endY > barY ? barY + 17 : barY - 9) : endY + 4;
+
+  const shown = readings[active ?? todayIndex] ?? readings[0];
+
+  function pick(event: PointerEvent<SVGSVGElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * W;
+    let nearest = 0;
+    readings.forEach((reading, index) => {
+      if (Math.abs(x(reading.day) - at) < Math.abs(x(readings[nearest].day) - at)) nearest = index;
+    });
+    setActive(nearest);
+  }
+
+  function step(event: KeyboardEvent<SVGSVGElement>) {
+    const from = active ?? todayIndex;
+    if (event.key === "ArrowLeft") setActive(Math.max(0, from - 1));
+    else if (event.key === "ArrowRight") setActive(Math.min(readings.length - 1, from + 1));
+    else return;
+    event.preventDefault();
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-auto w-full touch-pan-y rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+        role="img"
+        aria-label={`${figure.title}: ${percent(now)} today, ${percent(projection.finish)} at the end at the recent pace, bar ${figure.bar}%. Use the arrow keys to read each week.`}
+        tabIndex={0}
+        onPointerMove={pick}
+        onPointerLeave={() => setActive(null)}
+        onKeyDown={step}
+        onBlur={() => setActive(null)}
+      >
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(tick)}
+              y2={y(tick)}
+              className="stroke-border"
+            />
+            <text
+              x={PAD.left - 6}
+              y={y(tick) + 4}
+              textAnchor="end"
+              className="fill-muted-foreground text-[11px] tabular-nums"
+            >
+              {percent(tick)}
+            </text>
+          </g>
+        ))}
+        <text x={PAD.left} y={H - 6} className="fill-muted-foreground text-[11px]">
+          {formatSchoolDayShort(termStart)}
+        </text>
+        <text
+          x={x(today)}
+          y={H - 6}
+          textAnchor="middle"
+          className="fill-muted-foreground text-[11px]"
+        >
+          today
+        </text>
+        <text
+          x={W - PAD.right}
+          y={H - 6}
+          textAnchor="end"
+          className="fill-muted-foreground text-[11px]"
+        >
+          {formatSchoolDayShort(programEnd)}
+        </text>
+        <line
+          x1={x(today)}
+          x2={x(today)}
+          y1={PAD.top}
+          y2={H - PAD.bottom}
+          className="stroke-border"
+        />
+        <line
+          x1={PAD.left}
+          x2={W - PAD.right}
+          y1={barY}
+          y2={barY}
+          strokeWidth={1.5}
+          className="stroke-foreground"
+        />
+        <text x={W - PAD.right + 8} y={barY + 4} className="fill-muted-foreground text-[11px]">
+          bar {figure.bar}%
+        </text>
+        {future.length > 0 && (
+          <>
+            <path
+              d={bestPath}
+              fill="none"
+              strokeWidth={1.5}
+              strokeDasharray="2 3"
+              className="stroke-muted-foreground"
+            />
+            <path
+              d={pacePath}
+              fill="none"
+              strokeWidth={2}
+              strokeDasharray="4 3"
+              strokeLinecap="round"
+              className="stroke-sky-600 dark:stroke-sky-400"
+            />
+          </>
+        )}
+        <path
+          d={path(past.map((reading) => [reading.day, reading.share]))}
+          fill="none"
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          className="stroke-sky-600 dark:stroke-sky-400"
+        />
+        <circle
+          cx={x(today)}
+          cy={y(now)}
+          r={4}
+          strokeWidth={2}
+          className="fill-sky-600 stroke-background dark:fill-sky-400"
+        />
+        {future.length > 0 && (
+          <>
+            <circle
+              cx={x(programEnd)}
+              cy={endY}
+              r={4}
+              strokeWidth={2}
+              className="fill-background stroke-sky-600 dark:stroke-sky-400"
+            />
+            <text
+              x={W - PAD.right + 8}
+              y={endLabelY}
+              className="fill-foreground text-[11px] font-semibold tabular-nums"
+            >
+              {percent(projection.finish)}
+            </text>
+          </>
+        )}
+        {crossDay && (
+          <>
+            <circle
+              cx={x(crossDay)}
+              cy={barY}
+              r={4.5}
+              strokeWidth={2}
+              className="fill-foreground stroke-background"
+            />
+            <text
+              x={x(crossDay) - 7}
+              y={barY - 8}
+              textAnchor="end"
+              className="fill-foreground text-[11px] font-semibold"
+            >
+              {formatSchoolDayShort(crossDay)}
+            </text>
+          </>
+        )}
+        {active !== null && (
+          <line
+            x1={x(shown.day)}
+            x2={x(shown.day)}
+            y1={PAD.top}
+            y2={H - PAD.bottom}
+            className="stroke-muted-foreground"
+            strokeDasharray="1 2"
+          />
+        )}
+      </svg>
+      <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+        {shown.kind === "past"
+          ? `${shown.day === today ? "Today" : `Week ending ${formatSchoolDayShort(shown.day)}`}: ${percent(shown.share)} (${shown.tally.done} of ${shown.tally.of})`
+          : `By ${formatSchoolDayShort(shown.day)}: ${percent(shown.pace)} at the recent pace, ${percent(shown.best)} with a perfect record`}
+      </p>
+      <ChartKey crossing={crossDay !== null} />
+    </div>
+  );
+}
+
+function ChartKey({ crossing }: { crossing: boolean }) {
+  return (
+    <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1">
+        <svg viewBox="0 0 20 6" className="h-1.5 w-5" aria-hidden>
+          <line
+            x1="0"
+            x2="20"
+            y1="3"
+            y2="3"
+            strokeWidth={2}
+            className="stroke-sky-600 dark:stroke-sky-400"
+          />
+        </svg>
+        So far
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <svg viewBox="0 0 20 6" className="h-1.5 w-5" aria-hidden>
+          <line
+            x1="0"
+            x2="20"
+            y1="3"
+            y2="3"
+            strokeWidth={2}
+            strokeDasharray="4 3"
+            className="stroke-sky-600 dark:stroke-sky-400"
+          />
+        </svg>
+        Recent pace
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <svg viewBox="0 0 20 6" className="h-1.5 w-5" aria-hidden>
+          <line
+            x1="0"
+            x2="20"
+            y1="3"
+            y2="3"
+            strokeWidth={1.5}
+            strokeDasharray="2 3"
+            className="stroke-muted-foreground"
+          />
+        </svg>
+        Perfect record
+      </span>
+      {crossing && <span>● Earliest the bar can be met</span>}
+    </p>
+  );
+}
+
+/**
+ * Every fellow by every figure: on pace, able to reach the bar, or out of reach.
+ *
+ * **A cell says the one number that matters for its state**: the finish for a fellow on pace, the
+ * share of the remaining opportunities needed for one who can reach the bar, the earlier work to
+ * repair when the work still to come is not enough, and the best finish for one out of reach.
+ * Its sentence is one hover away. Fellows with the most to make up are listed first.
+ */
+export function RosterTrajectory({ data, programId }: { data: Trajectory; programId: string }) {
+  /*
+    The courses and totals chosen here go with the link to each record, so the record's Trends tab
+    projects with the same numbers as the cell that was clicked. The cohort stays behind, since a
+    record is one fellow.
+  */
+  const searchParams = useSearchParams();
+  const kept = new URLSearchParams();
+  for (const key of [COURSES_PARAM, ...Object.values(TOTAL_PARAMS)]) {
+    const value = searchParams.get(key);
+    if (value) kept.set(key, value);
+  }
+  const carried = kept.size > 0 ? `?${kept.toString()}` : "";
+  const figures = data.fellows[0]?.figures ?? [];
+  const weight: Record<TrajectoryState, number> = { "on-pace": 0, reachable: 1, "out-of-reach": 3 };
+  const rows = data.fellows
+    .map((fellow) => ({
+      fellow,
+      score: fellow.figures.reduce(
+        (sum, figure) => sum + (figure.projection ? weight[figure.projection.state] : 0),
+        0,
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        (a.fellow.student.displayName ?? "").localeCompare(b.fellow.student.displayName ?? ""),
+    );
+
+  if (rows.length === 0) return <p className="text-sm">No fellows on this roster.</p>;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="flex flex-wrap gap-2 text-xs">
+        <StatePill state="on-pace" />
+        <StatePill state="reachable" />
+        <StatePill state="out-of-reach" />
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full border-separate border-spacing-1 text-sm">
+          <thead>
+            <tr>
+              <th className="px-2 py-1 text-left align-bottom text-xs font-medium text-muted-foreground">
+                Fellow
+              </th>
+              {figures.map((figure) => (
+                <th
+                  key={figure.key}
+                  className="px-2 py-1 text-left align-bottom text-xs font-medium text-muted-foreground"
+                >
+                  {figure.title}
+                  <span className="block font-normal">bar {figure.bar}%</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ fellow }) => (
+              <tr key={fellow.enrollmentId}>
+                <td className="pr-2 font-medium whitespace-nowrap">
+                  <Link
+                    href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
+                    className="hover:underline"
+                  >
+                    {fellow.student.displayName ?? fellow.student.email ?? "Unnamed"}
+                  </Link>
+                </td>
+                {fellow.figures.map((figure) => (
+                  <RosterCell
+                    key={figure.key}
+                    figure={figure}
+                    weeksRemaining={data.weeksRemaining}
+                  />
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function RosterCell({ figure, weeksRemaining }: { figure: Figure; weeksRemaining: number }) {
+  const projection = figure.projection;
+  if (!projection) {
+    return <td className="px-2 py-1.5 text-muted-foreground">Not enough yet</td>;
+  }
+
+  let text = percent(projection.finish);
+  if (projection.state === "out-of-reach") text = `best ${percent(projection.best)}`;
+  else if (projection.state === "reachable") {
+    text =
+      projection.repairs > 0
+        ? `repair ${projection.repairs}`
+        : `needs ${percent(projection.needed / projection.remaining)}`;
+  }
+  const Icon = STATE_ICON[projection.state];
+
+  return (
+    <td
+      className={cn("rounded-md p-0 whitespace-nowrap tabular-nums", STATE_TONE[projection.state])}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="flex w-full items-center gap-1 px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+            />
+          }
+        >
+          <Icon
+            className="size-3.5 shrink-0"
+            aria-label={TRAJECTORY_STATE_LABEL[projection.state]}
+          />
+          {text}
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm text-left">
+          {trajectorySentence(figure, weeksRemaining)}
+        </TooltipContent>
+      </Tooltip>
+    </td>
+  );
+}

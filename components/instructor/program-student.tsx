@@ -79,6 +79,7 @@ export const SECTIONS: Record<RecordTab, OutlineSection[]> = {
     { id: "notes", label: "Notes" },
   ],
   trends: [
+    { id: "whole-program", label: "Whole program" },
     { id: "last-few-weeks", label: "Last few weeks" },
     { id: "themes", label: "Themes" },
   ],

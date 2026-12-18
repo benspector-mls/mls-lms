@@ -30,16 +30,20 @@ import { rememberPerformanceFilter } from "@/lib/programs/performance-memory";
  * course is read by default. See `defaultCourseIds`.
  *
  * **The choice lives in the query string**, as the cohort picker's does, so a filtered grid can be
- * linked and survives a reload. It is also remembered in the browser for this program, and an
- * address that names no courses reads the memory; see `PERFORMANCE_MEMORY`.
+ * linked and survives a reload. On the Performance tab it is also remembered in the browser for
+ * this program, and an address that names no courses reads the memory; see `PERFORMANCE_MEMORY`.
+ * A screen that reads no memory passes `remember={false}`, so it leaves no cookie behind.
  */
 export function CourseFilter({
   courses,
   programArchived,
+  remember = true,
 }: {
   courses: { id: string; name: string; archived: boolean }[];
   /** A finished program reads every course by default; see `defaultCourseIds`. */
   programArchived: boolean;
+  /** Whether the choice is kept in the browser for the Performance tab to read back. */
+  remember?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -63,7 +67,7 @@ export function CourseFilter({
           .map((course) => course.id)
           .join(","),
       );
-    rememberPerformanceFilter("courses", params.get(COURSES_PARAM), pathname);
+    if (remember) rememberPerformanceFilter("courses", params.get(COURSES_PARAM), pathname);
     const query = params.toString();
     router.replace(query ? `?${query}` : "?", { scroll: false });
   }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { inTransaction, type Tx } from "@/lib/prisma";
 
 import { auditActor, recordEvent } from "@/lib/audit/record";
-import { recentAttendance, summarize } from "@/lib/attendance/summary";
+import { DRIFT_RULE, recentAttendance, summarize } from "@/lib/attendance/summary";
 import { recentChecks, type RecentChecks } from "@/lib/checks/trends";
 import { attendanceStandingFor, courseFiguresFor } from "@/lib/coaching/snapshot";
 import { enrollmentsIn } from "@/lib/courses/membership";
@@ -19,11 +19,25 @@ import {
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
+  completedTitle,
   gradedCompletionByStudent,
   onTimeByStudent,
+  shownCourseIds,
   type CourseStanding,
   type WorkFigures,
 } from "@/lib/programs/performance";
+import {
+  daysBetween,
+  estimatedTotal,
+  project,
+  TRAJECTORY_RULE,
+  verdictAt,
+  weekEnds,
+  type Tally,
+  type VerdictEvent,
+} from "@/lib/programs/trajectory";
+import { isMissing } from "@/lib/gradebook/summary";
+import { handedIn } from "@/lib/status";
 import { DISCIPLINES } from "@/lib/competencies";
 import { newSessionSecret } from "@/lib/attendance/code";
 import {
@@ -33,13 +47,15 @@ import {
   type Schedule,
 } from "@/lib/attendance/schedule";
 import { defaultEndsAt, isUnsettled } from "@/lib/attendance/window";
-import { UNIT_CATEGORIES } from "@/lib/course-units";
+import { CATEGORY_META, UNIT_CATEGORIES } from "@/lib/course-units";
 import { newJoinToken } from "@/lib/courses/join-token";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { displayNameSchema } from "@/lib/people";
 import { assertOwnsProgram, ownerOf } from "@/lib/programs/ownership";
 import {
+  addSchoolDays,
   dateColumnFor,
+  END_OF_DAY,
   instantAtSchoolClock,
   schoolDayFromColumn,
   schoolDayOf,
@@ -818,6 +834,563 @@ export const programsRouter = createTRPCRouter({
             courses: readingsByStudent.get(studentId)!,
           };
         }),
+      };
+    }),
+
+  /**
+   * Where every fellow's whole-term figures will finish, for the two Trends tabs.
+   *
+   * **The same seven figures the Performance tab colors**, each counted over the whole term so
+   * far and over the last four weeks, then carried to the program's end by `project` in
+   * lib/programs/trajectory.ts. The term is what a graduation requirement is read over, and the
+   * four weeks are the pace.
+   *
+   * **Summed over the courses shown**, which are the running courses unless the address names
+   * others; see `shownCourseIds`. Attendance belongs to the program and counts whichever are shown.
+   *
+   * **The sessions still to come are counted from the schedule, and the work still to come is a
+   * total for the year less the work due so far.** The total is the instructor's when the address
+   * carries one at least as large as the work already due, and `estimatedTotal` otherwise.
+   *
+   * **Asked about one fellow, it also returns their history**: every figure as it stood at the end
+   * of each week of the term. A week's reading counts a submission only once it had been handed
+   * in, and counts it complete only once a grade saying so had been released. The release times
+   * come from the audit log's GRADE_APPROVED and COMPLETION_REMARKED events, because a submission
+   * row holds only its current verdict. A verdict with no event behind it is dated by `gradedAt`.
+   * Extensions and attendance corrections are read as they stand today.
+   *
+   * **One read per table**, as `performance` does, and for the same reason.
+   */
+  trajectory: programProcedure
+    .input(
+      z.object({
+        cohort: cohortSelectionInput,
+        /** One fellow, whatever their enrollment status, with their history. Absent means the roster. */
+        studentId: z.string().uuid().optional(),
+        /** The shown courses as the address carries them, comma separated. Absent means the default. */
+        courses: z.string().optional(),
+        /** The work the instructor expects the shown courses to set over the whole year, by kind. */
+        totals: z
+          .object({
+            MODULE: z.number().int().positive().optional(),
+            PROJECT: z.number().int().positive().optional(),
+            ASSESSMENT: z.number().int().positive().optional(),
+          })
+          .default({}),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const now = new Date();
+      const programId = input.programId;
+      const today = schoolDayOf(now);
+
+      const enrollments = await ctx.db.enrollment.findMany({
+        where: input.studentId
+          ? { programId, studentId: input.studentId }
+          : {
+              ...enrollmentsIn(programId, parseCohortSelection(input.cohort)),
+              status: "ACTIVE",
+              student: { testStudentNumber: null },
+            },
+        select: { id: true, student: { select: personSelect } },
+      });
+      const studentIds = enrollments.map((enrollment) => enrollment.student.id);
+
+      const [program, courses, units, cells, sessions, records, verdictEvents] = await Promise.all([
+        ctx.db.program.findUniqueOrThrow({
+          where: { id: programId },
+          select: { archivedAt: true, performanceBars: true },
+        }),
+        ctx.db.course.findMany({
+          where: { programId, publishedAt: { not: null } },
+          orderBy: [{ position: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, archivedAt: true },
+        }),
+        ctx.db.courseUnit.findMany({
+          where: { course: { programId, publishedAt: { not: null } } },
+          select: {
+            id: true,
+            courseId: true,
+            name: true,
+            position: true,
+            category: true,
+            assignments: {
+              select: {
+                id: true,
+                title: true,
+                dueAt: true,
+                courseUnitId: true,
+                distributedAt: true,
+              },
+            },
+          },
+        }),
+        ctx.db.submission.findMany({
+          where: { studentId: { in: studentIds }, assignment: { course: { programId } } },
+          select: {
+            id: true,
+            assignmentId: true,
+            studentId: true,
+            isComplete: true,
+            status: true,
+            submittedAt: true,
+            extendedDueAt: true,
+            gradedAt: true,
+            lastActivityAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        }),
+        // Every session on the schedule, since the ones after today are the sessions still to come.
+        ctx.db.attendanceSession.findMany({
+          where: { programId },
+          orderBy: { date: "asc" },
+          select: {
+            id: true,
+            date: true,
+            startedAt: true,
+            endsAt: true,
+            endedAt: true,
+            lateAfterMinutes: true,
+          },
+        }),
+        ctx.db.attendanceRecord.findMany({
+          where: {
+            programId,
+            enrollmentId: { in: enrollments.map((enrollment) => enrollment.id) },
+          },
+          select: { enrollmentId: true, sessionId: true, status: true },
+        }),
+        // Only a history reads these, and only one fellow's history is ever asked for.
+        input.studentId
+          ? ctx.db.auditEvent.findMany({
+              where: {
+                action: { in: ["GRADE_APPROVED", "COMPLETION_REMARKED"] },
+                subjectId: input.studentId,
+              },
+              orderBy: { occurredAt: "asc" },
+              select: { occurredAt: true, detail: true },
+            })
+          : [],
+      ]);
+
+      const bars = barsOf(program.performanceBars);
+      const programArchived = program.archivedAt !== null;
+
+      /* The released work of each course with any, and every dated assignment in it, drafts included. */
+      const emptyByCategory = <T>(): Record<CourseUnitCategory, T[]> => ({
+        MODULE: [],
+        PROJECT: [],
+        ASSESSMENT: [],
+      });
+      type Assignment = (typeof units)[number]["assignments"][number];
+      const withWork = courses.flatMap((course) => {
+        const own = units.filter((unit) => unit.courseId === course.id);
+        const grouped = groupByUnit(
+          own.flatMap((unit) => unit.assignments),
+          own,
+        );
+        const released = published(workOf(allUnits(grouped)));
+        return released.length === 0 ? [] : [{ course, grouped, released }];
+      });
+      const shownCourses = withWork.map(({ course }) => ({
+        id: course.id,
+        name: course.name,
+        archived: course.archivedAt !== null,
+      }));
+      const shownIds = shownCourseIds(input.courses ?? null, shownCourses, programArchived);
+
+      const work: Assignment[] = [];
+      const workByCategory = emptyByCategory<Assignment>();
+      const draftsIncluded = emptyByCategory<Assignment>();
+      for (const { course, grouped, released } of withWork) {
+        if (!shownIds.has(course.id)) continue;
+        work.push(...released);
+        for (const category of UNIT_CATEGORIES) {
+          workByCategory[category].push(...published(workOf(grouped[category])));
+          draftsIncluded[category].push(...workOf(grouped[category]));
+        }
+      }
+      const categories = UNIT_CATEGORIES.filter((category) => workByCategory[category].length > 0);
+
+      /* The term's two ends, as `performance` finds them, over every published course. */
+      const dueDays = units.flatMap((unit) =>
+        published(unit.assignments).flatMap((assignment) =>
+          assignment.dueAt ? [schoolDayOf(assignment.dueAt)] : [],
+        ),
+      );
+      const sessionDays = sessions.map((session) => schoolDayFromColumn(session.date));
+      const termStart = [...sessionDays.slice(0, 1), ...dueDays].reduce(
+        (earliest, day) => (day < earliest ? day : earliest),
+        today,
+      );
+      const programEnd = [...sessionDays.slice(-1), ...dueDays].reduce(
+        (latest, day) => (day > latest ? day : latest),
+        today,
+      );
+      /*
+        The weeks the shown courses have been setting work for, from their own first deadline. The
+        term's start can belong to a course the filter hides, such as a prework course that ended
+        months ago, and counting its weeks would spread the shown courses' work too thin.
+      */
+      const shownStart = work.reduce<SchoolDay | null>((earliest, assignment) => {
+        if (!assignment.dueAt) return earliest;
+        const day = schoolDayOf(assignment.dueAt);
+        return earliest === null || day < earliest ? day : earliest;
+      }, null);
+      const weeksElapsed =
+        shownStart === null ? 0 : Math.max(0, daysBetween(shownStart, today)) / 7;
+      const weeksRemaining = Math.max(0, daysBetween(today, programEnd)) / 7;
+
+      const isPastDue = (assignment: Assignment, at: Date) =>
+        assignment.dueAt !== null && assignment.dueAt.getTime() < at.getTime();
+      const totals = categories.map((category) => {
+        const dueSoFar = workByCategory[category].filter((assignment) =>
+          isPastDue(assignment, now),
+        ).length;
+        const knownLater = draftsIncluded[category].filter(
+          (assignment) => assignment.dueAt !== null && !isPastDue(assignment, now),
+        ).length;
+        const estimate = estimatedTotal(dueSoFar, knownLater, weeksElapsed, weeksRemaining);
+        const asked = input.totals[category];
+        // A total under the work already due cannot be the year's, so the estimate stands instead.
+        const total = asked !== undefined && asked >= dueSoFar ? asked : estimate;
+        return { category, dueSoFar, estimate, total, remaining: total - dueSoFar };
+      });
+      const remainingOf = (category: CourseUnitCategory) =>
+        totals.find((entry) => entry.category === category)?.remaining ?? 0;
+      const remainingWork = totals.reduce((sum, entry) => sum + entry.remaining, 0);
+
+      /* Attendance, by `summarize`, over the sessions that have come. */
+      const pastSessions = sessions.filter((session) => schoolDayFromColumn(session.date) <= today);
+      /*
+        The sessions still to come are the schedule's rows after today. A program with no schedule
+        has a row only for each session somebody started, so its sessions still to come are
+        estimated from the rate they have been held at, as the work's are.
+      */
+      const scheduledAhead = sessions.length - pastSessions.length;
+      const sessionsEstimated = scheduledAhead === 0 && weeksRemaining > 0;
+      const sessionWeeks =
+        pastSessions.length === 0
+          ? 0
+          : Math.max(0, daysBetween(schoolDayFromColumn(pastSessions[0].date), today)) / 7;
+      const remainingSessions = sessionsEstimated
+        ? estimatedTotal(pastSessions.length, 0, sessionWeeks, weeksRemaining) - pastSessions.length
+        : scheduledAhead;
+      const summarySessions = pastSessions.map((session) => ({
+        id: session.id,
+        day: schoolDayFromColumn(session.date),
+        unsettled: isUnsettled(session, now),
+      }));
+      const summaries = summarize(
+        summarySessions,
+        enrollments.map((enrollment) => ({
+          enrollmentId: enrollment.id,
+          studentId: enrollment.student.id,
+          displayName: enrollment.student.displayName,
+          email: enrollment.student.email,
+          githubUsername: enrollment.student.githubUsername,
+          testStudentNumber: enrollment.student.testStudentNumber,
+        })),
+        records,
+      );
+      const summaryByEnrollment = new Map(
+        summaries.map((summary) => [summary.fellow.enrollmentId, summary]),
+      );
+
+      const recentFrom = addSchoolDays(today, -(TRAJECTORY_RULE.recentWeeks * 7 - 1));
+      const recentWindow = { from: recentFrom, to: today };
+      const dueRecently = (list: Assignment[]) =>
+        list.filter(
+          (assignment) =>
+            assignment.dueAt !== null &&
+            inRecentWindow(schoolDayOf(assignment.dueAt), recentWindow),
+        );
+
+      /**
+       * Every figure's count for the students given, over the work given, as it stood at one
+       * instant. The whole term, the last four weeks and each week of a history are all this.
+       */
+      type Cell = (typeof cells)[number];
+      const tallies = (
+        ids: readonly string[],
+        pick: (list: Assignment[]) => Assignment[],
+        cellsThen: readonly Cell[],
+        window: { from: SchoolDay; to: SchoolDay },
+        at: Date,
+      ) => {
+        const picked = pick(work);
+        const onTimes = onTimeByStudent(ids, picked, cellsFor(cellsThen, picked), at);
+        const completions = categories.map((category) => {
+          const ofKind = pick(workByCategory[category]);
+          return [
+            category,
+            gradedCompletionByStudent(ids, ofKind, cellsFor(cellsThen, ofKind), at),
+          ] as const;
+        });
+        return (enrollmentId: string, studentId: string): Record<string, Tally> => {
+          const attendance = recentAttendance(
+            summaryByEnrollment.get(enrollmentId)!,
+            summarySessions,
+            window,
+          );
+          const onTime = onTimes.get(studentId)!;
+          return {
+            attendance: { done: attendance.missedOf - attendance.missed, of: attendance.missedOf },
+            arrivals: { done: attendance.lateOf - attendance.late, of: attendance.lateOf },
+            deadlines: { done: onTime.onTime, of: onTime.due },
+            submitted: { done: onTime.submitted, of: onTime.due },
+            ...Object.fromEntries(
+              completions.map(([category, byStudent]) => {
+                const completion = byStudent.get(studentId)!;
+                return [
+                  `completion:${category}`,
+                  { done: completion.complete, of: completion.possible },
+                ];
+              }),
+            ),
+          };
+        };
+      };
+
+      const termWindow = { from: termStart, to: today };
+      const termTallies = tallies(studentIds, (list) => list, cells, termWindow, now);
+      const recentTallies = tallies(studentIds, dueRecently, cells, recentWindow, now);
+
+      /** The figures in the order both screens draw them, with what each needs to be projected. */
+      const figureList = [
+        {
+          key: "attendance",
+          title: "Attendance",
+          unit: "session",
+          bar: bars.attendance,
+          repairable: false,
+          estimated: sessionsEstimated,
+          remaining: remainingSessions,
+          yearTotal: null,
+          category: null,
+        },
+        {
+          key: "arrivals",
+          title: "On-time Arrivals",
+          unit: "session",
+          bar: bars.arrivals,
+          repairable: false,
+          estimated: sessionsEstimated,
+          remaining: remainingSessions,
+          yearTotal: null,
+          category: null,
+        },
+        {
+          key: "deadlines",
+          title: "Deadlines Hit",
+          unit: "deadline",
+          bar: bars.deadlines,
+          repairable: false,
+          estimated: true,
+          remaining: remainingWork,
+          yearTotal: totals.reduce((sum, entry) => sum + entry.total, 0),
+          category: null,
+        },
+        {
+          key: "submitted",
+          title: "Assignments Submitted",
+          unit: "assignment",
+          bar: bars.submitted,
+          repairable: true,
+          estimated: true,
+          remaining: remainingWork,
+          yearTotal: totals.reduce((sum, entry) => sum + entry.total, 0),
+          category: null,
+        },
+        ...categories.map((category) => ({
+          key: `completion:${category}`,
+          title: completedTitle(category),
+          unit: CATEGORY_META[category].partNoun,
+          bar: bars.completion[category],
+          repairable: true,
+          estimated: true,
+          remaining: remainingOf(category),
+          yearTotal: totals.find((entry) => entry.category === category)?.total ?? 0,
+          category,
+        })),
+      ];
+
+      const fellows = enrollments.map((enrollment) => {
+        const term = termTallies(enrollment.id, enrollment.student.id);
+        const recent = recentTallies(enrollment.id, enrollment.student.id);
+        return {
+          enrollmentId: enrollment.id,
+          student: enrollment.student,
+          figures: figureList.map((figure) => {
+            const isAttendance = figure.key === "attendance" || figure.key === "arrivals";
+            // The attendance shares keep the drift rule's minimum; see `sessionShareOf`.
+            const tooFew = isAttendance && term[figure.key].of < DRIFT_RULE.windowNeedsAtLeast;
+            /*
+              Work still to come is the year's total less this fellow's own count, so work waiting
+              on a grade or under an extension, which their count leaves out, stays in their year.
+            */
+            const remaining =
+              figure.yearTotal === null
+                ? figure.remaining
+                : Math.max(0, figure.yearTotal - term[figure.key].of);
+            return {
+              ...figure,
+              remaining,
+              term: term[figure.key],
+              recent: recent[figure.key],
+              projection: tooFew
+                ? null
+                : project(
+                    term[figure.key],
+                    recent[figure.key],
+                    remaining,
+                    figure.bar,
+                    figure.repairable,
+                  ),
+            };
+          }),
+        };
+      });
+
+      /* One fellow's history, their weekly rates, and their projects and assessments one by one. */
+      let detail = null;
+      const only = input.studentId ? enrollments[0] : undefined;
+      if (only) {
+        const studentId = only.student.id;
+        const own = cells.filter((cell) => cell.studentId === studentId);
+
+        const eventsBySubmission = new Map<string, VerdictEvent[]>();
+        for (const event of verdictEvents) {
+          const { submissionId, isComplete } = asRecord(event.detail);
+          if (typeof submissionId !== "string" || typeof isComplete !== "boolean") continue;
+          const list = eventsBySubmission.get(submissionId) ?? [];
+          list.push({ at: event.occurredAt.getTime(), isComplete });
+          eventsBySubmission.set(submissionId, list);
+        }
+        /*
+          When the work arrived. `updatedAt` is left out because a later write unrelated to handing
+          in, such as a sync with Salesforce, moves it.
+        */
+        const handedInAt = (cell: Cell) =>
+          (cell.submittedAt ?? cell.lastActivityAt ?? cell.gradedAt ?? cell.createdAt).getTime();
+        /*
+          The released verdicts in order, ending with the row's own. Deleting released feedback and
+          resubmitting both clear the verdict without writing an event, so a row that disagrees
+          with its last event changed after it, by the time the row was last written.
+        */
+        const verdictsOf = (cell: Cell): VerdictEvent[] => {
+          const events = eventsBySubmission.get(cell.id);
+          if (!events) {
+            return cell.isComplete === null
+              ? []
+              : [{ at: (cell.gradedAt ?? cell.updatedAt).getTime(), isComplete: cell.isComplete }];
+          }
+          const last = events[events.length - 1];
+          if (last.isComplete === cell.isComplete) return events;
+          return [
+            ...events,
+            { at: Math.max(last.at, cell.updatedAt.getTime()), isComplete: cell.isComplete },
+          ];
+        };
+        const cellsAsOf = (at: Date): Cell[] =>
+          own.map((cell) => {
+            const arrived = handedIn(cell.status) && handedInAt(cell) <= at.getTime();
+            return arrived
+              ? { ...cell, isComplete: verdictAt(verdictsOf(cell), at.getTime()) }
+              : { ...cell, status: "NOT_STARTED", submittedAt: null, isComplete: null };
+          });
+
+        const days = weekEnds(termStart, today);
+        const history: Record<string, Tally[]> = Object.fromEntries(
+          figureList.map((figure) => [figure.key, []]),
+        );
+        for (const day of days) {
+          // The last point is today's figures exactly, so the line ends where the projection starts.
+          const isToday = day === today;
+          const at = isToday ? now : instantAtSchoolClock(day, END_OF_DAY);
+          const reading = tallies(
+            [studentId],
+            (list) => list,
+            isToday ? own : cellsAsOf(at),
+            { from: termStart, to: day },
+            at,
+          )(only.id, studentId);
+          for (const figure of figureList) history[figure.key].push(reading[figure.key]);
+        }
+
+        /* How many assignments a week the fellow handed in, and had graded complete, lately. */
+        const recentStart = instantAtSchoolClock(recentFrom, "00:00").getTime();
+        const perWeek = (list: Assignment[], counts: (cell: Cell) => boolean) =>
+          cellsFor(own, list).filter(counts).length / TRAJECTORY_RULE.recentWeeks;
+        const rates: Record<string, number> = {
+          submitted: perWeek(
+            work,
+            (cell) => handedIn(cell.status) && handedInAt(cell) >= recentStart,
+          ),
+          ...Object.fromEntries(
+            categories.map((category) => [
+              `completion:${category}`,
+              perWeek(
+                workByCategory[category],
+                (cell) =>
+                  cell.isComplete === true && verdictAt(verdictsOf(cell), recentStart) !== true,
+              ),
+            ]),
+          ),
+        };
+
+        const cellByAssignment = new Map(own.map((cell) => [cell.assignmentId, cell]));
+        const items = Object.fromEntries(
+          categories.map((category) => [
+            category,
+            workByCategory[category]
+              .filter((assignment) => isPastDue(assignment, now))
+              .sort((a, b) => a.dueAt!.getTime() - b.dueAt!.getTime())
+              .map((assignment) => {
+                const cell = cellByAssignment.get(assignment.id);
+                let state: "complete" | "incomplete" | "ungraded" | "missing" | "extended";
+                if (cell && handedIn(cell.status)) {
+                  state =
+                    cell.isComplete === null
+                      ? "ungraded"
+                      : cell.isComplete
+                        ? "complete"
+                        : "incomplete";
+                } else {
+                  state = isMissing(assignment, cell, now) ? "missing" : "extended";
+                }
+                return { id: assignment.id, title: assignment.title, state };
+              }),
+          ]),
+        ) as Partial<
+          Record<
+            CourseUnitCategory,
+            {
+              id: string;
+              title: string;
+              state: "complete" | "incomplete" | "ungraded" | "missing" | "extended";
+            }[]
+          >
+        >;
+
+        detail = { days, history, rates, items };
+      }
+
+      return {
+        today,
+        termStart,
+        /** The later of the last scheduled session and the last deadline, and never before today. */
+        programEnd,
+        weeksRemaining,
+        /** The courses the filter offers, in the program's order. */
+        courses: shownCourses,
+        programArchived,
+        /** The year's work by kind: what is due so far, the estimate, and the total projected with. */
+        totals,
+        fellows,
+        /** Present when one fellow was asked about. */
+        detail,
       };
     }),
 
