@@ -189,6 +189,7 @@ export function CoachingOverview({
       {sortConfirmation}
       <ExpandableFrame
         title="Coaching"
+        fit
         actions={
           <SortMenu
             options={sortOptions}
