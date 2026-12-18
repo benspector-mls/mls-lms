@@ -1140,7 +1140,11 @@ function RosterCell({
   const Icon = STATE_ICON[projection.state];
 
   return (
-    <TableCell className={cn(line, "p-0 tabular-nums", STATE_TONE[projection.state])}>
+    // `whitespace-normal` undoes the table cell's no-wrap rule, so a label longer than the column, such
+    // as "can leave ~14 incomplete", wraps inside its cell instead of running into the next column.
+    <TableCell
+      className={cn(line, "p-0 whitespace-normal tabular-nums", STATE_TONE[projection.state])}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -1154,7 +1158,7 @@ function RosterCell({
             className="size-3.5 shrink-0"
             aria-label={TRAJECTORY_STATE_LABEL[projection.state]}
           />
-          {allowanceLabel(figure)}
+          <span className="min-w-0">{allowanceLabel(figure)}</span>
         </TooltipTrigger>
         <TooltipContent className="max-w-sm text-left">
           {trajectorySentence(figure, weeksRemaining)}
