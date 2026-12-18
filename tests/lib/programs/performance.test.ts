@@ -18,7 +18,7 @@ import {
   type Measure,
   type WorkFigures,
 } from "@/lib/programs/performance";
-import { barsOf, DEFAULT_BARS, type Bars } from "@/lib/programs/bars";
+import { barsInput, barsOf, DEFAULT_BARS, type Bars } from "@/lib/programs/bars";
 import type { RecentAssignment, RecentCell } from "@/lib/gradebook/summary";
 import type { RecentAttendance } from "@/lib/attendance/summary";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
@@ -666,6 +666,17 @@ describe("the GCF requirement on the Performance tab", () => {
       mock: 600,
       minimum: 3,
     });
+  });
+
+  it("accepts only targets a sitting can reach", () => {
+    const saving = (gcf: Partial<Bars["gcf"]>) =>
+      barsInput.safeParse({ ...DEFAULT_BARS, gcf: { ...DEFAULT_BARS.gcf, ...gcf } }).success;
+    expect(saving({ proctored: 600, mock: 1800 })).toBe(true);
+    expect(saving({ proctored: 3890 })).toBe(false);
+    expect(saving({ proctored: 199 })).toBe(false);
+    expect(saving({ mock: 1801 })).toBe(false);
+    // A stored target out of range reads as the default rather than failing everybody.
+    expect(barsOf({ gcf: { proctored: 3890 } }).gcf.proctored).toBe(389);
   });
 
   it("is green once the passing sittings reach the smaller of those taken and the minimum", () => {

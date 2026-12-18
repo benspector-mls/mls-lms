@@ -104,6 +104,12 @@ export const GCF_TARGET = {
  */
 export const PROCTORED_SCALE = { min: 200, max: 600 } as const;
 
+/**
+ * The highest score a mock can carry: six tasks at 300, the longest mock a real export holds. A
+ * program's mock target above it could never be reached.
+ */
+export const MOCK_MAX = 1800;
+
 /** The parts of an attempt these read. Structural, so a test can build one in a line. */
 export type ScoredAttempt = {
   kind: GcfKind;

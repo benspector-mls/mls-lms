@@ -207,6 +207,12 @@ export type SearchScope = {
    * it, because every term runs the same courses under the same names.
    */
   labelPrograms: boolean;
+  /**
+   * Whether a fellow is offered their own GCF results: any program they have been enrolled in asks
+   * for the GCF, archived or left ones included. The sidebar's link and `gcf.mine` read the same
+   * rule, so search never offers a page the sidebar hides, or the reverse.
+   */
+  gcfOffered: boolean;
 };
 
 /**
@@ -276,6 +282,9 @@ export function searchScope({
       curriculumId: course.curriculumId,
     })),
     labelPrograms: scoped.length > 1,
+    gcfOffered:
+      role === "student" &&
+      programs.some((program) => program.enrolledAs !== null && program.gcfRequired),
   };
 }
 
@@ -420,7 +429,7 @@ export function instructorPageRows({
  */
 export function fellowPageRows({ scope }: { scope: SearchScope }): SearchRow[] {
   const rows: SearchRow[] = [row("page:dashboard", "pages", "Dashboard", null, "/dashboard")];
-  if (scope.programs.some((program) => program.gcfRequired)) {
+  if (scope.gcfOffered) {
     rows.push(row("page:gcf", "pages", "My GCF", null, gcfHref()));
   }
 

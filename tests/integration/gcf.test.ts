@@ -402,6 +402,28 @@ describe("recording, importing and reading GCF results", () => {
   });
 
   describe("a fellow's own record", () => {
+    it("refuses a sitting recorded for a program that does not ask for the GCF", async () => {
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: false } } },
+      });
+      const code = await refusal(() =>
+        asInstructor().gcf.record({
+          programId: world.programId,
+          studentId,
+          kind: "PROCTORED",
+          score: 450,
+          scorePossible: null,
+          takenOn: TYPED_DAY,
+        }),
+      );
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: true } } },
+      });
+      expect(code).toBe("PRECONDITION_FAILED");
+    });
+
     it("is not offered while none of their programs asks for the GCF", async () => {
       await tx().program.update({
         where: { id: world.programId },

@@ -32,6 +32,7 @@ import {
 } from "@/lib/competencies";
 import { competenciesHref, programsHref, rubricsHref, triageHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
+import { MOCK_MAX, PROCTORED_SCALE } from "@/lib/gcf";
 import type { Bars } from "@/lib/programs/bars";
 import { completedTitle } from "@/lib/programs/performance";
 import { formatDate } from "@/lib/status";
@@ -527,17 +528,18 @@ function GcfCard({ programId, bars }: { programId: string; bars: Bars }) {
     mock: Number(values.mock),
     minimum: Number(values.minimum),
   };
+  const within = (value: number, min: number, max: number) =>
+    Number.isInteger(value) && value >= min && value <= max;
   const valid =
-    [next.proctored, next.mock].every((value) => Number.isInteger(value) && value >= 1) &&
-    Number.isInteger(next.minimum) &&
-    next.minimum >= 1 &&
-    next.minimum <= 50;
+    within(next.proctored, PROCTORED_SCALE.min, PROCTORED_SCALE.max) &&
+    within(next.mock, 1, MOCK_MAX) &&
+    within(next.minimum, 1, 50);
   const changed = (["required", "proctored", "mock", "minimum"] as const).some(
     (key) => next[key] !== bars.gcf[key],
   );
 
   const field = (key: "proctored" | "mock" | "minimum", label: string) => (
-    <label className="flex items-center justify-between gap-3">
+    <label className="flex flex-col gap-1">
       <span className="text-xs font-medium">{label}</span>
       <Input
         value={values[key]}
@@ -573,7 +575,7 @@ function GcfCard({ programId, bars }: { programId: string; bars: Bars }) {
           <Checkbox checked={required} onCheckedChange={(value) => setRequired(value === true)} />
           Fellows in this program must pass the GCF
         </label>
-        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
+        <div className="flex flex-wrap gap-x-6 gap-y-3">
           {field("proctored", "Proctored score to reach")}
           {field("mock", "Mock score to reach")}
           {field("minimum", "Passing sittings needed")}
@@ -592,7 +594,8 @@ function GcfCard({ programId, bars }: { programId: string; bars: Bars }) {
       <p className="text-xs text-muted-foreground">
         Turning this on adds GCF to the program menu and to the Performance and Trends tabs, and
         shows it on every fellow&apos;s record. A sitting counts once it reaches the score for its
-        kind, and a sitting with an integrity flag never counts.
+        kind, and a sitting with an integrity flag never counts. A proctored score runs from{" "}
+        {PROCTORED_SCALE.min} to {PROCTORED_SCALE.max}, and a mock score from 1 to {MOCK_MAX}.
       </p>
     </section>
   );

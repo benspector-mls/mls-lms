@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { MOCK_MAX, PROCTORED_SCALE } from "@/lib/gcf";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 
 /**
@@ -51,7 +52,9 @@ export const DEFAULT_BARS: Bars = {
 };
 
 const percent = z.number().int().min(1).max(100);
-const gcfScore = z.number().int().min(1).max(10_000);
+/** A target a sitting of each kind can actually reach, so a typing slip cannot fail everybody. */
+const proctoredScore = z.number().int().min(PROCTORED_SCALE.min).max(PROCTORED_SCALE.max);
+const mockScore = z.number().int().min(1).max(MOCK_MAX);
 const gcfMinimum = z.number().int().min(1).max(50);
 
 /** What saving a program's bars accepts: every figure, each a whole percent from 1 to 100. */
@@ -63,8 +66,8 @@ export const barsInput = z.object({
   completion: z.object({ MODULE: percent, PROJECT: percent, ASSESSMENT: percent }),
   gcf: z.object({
     required: z.boolean(),
-    proctored: gcfScore,
-    mock: gcfScore,
+    proctored: proctoredScore,
+    mock: mockScore,
     minimum: gcfMinimum,
   }),
 });
@@ -95,8 +98,8 @@ export function barsOf(stored: unknown): Bars {
     },
     gcf: {
       required: gcf.required === true,
-      proctored: read(gcf.proctored, DEFAULT_BARS.gcf.proctored, gcfScore),
-      mock: read(gcf.mock, DEFAULT_BARS.gcf.mock, gcfScore),
+      proctored: read(gcf.proctored, DEFAULT_BARS.gcf.proctored, proctoredScore),
+      mock: read(gcf.mock, DEFAULT_BARS.gcf.mock, mockScore),
       minimum: read(gcf.minimum, DEFAULT_BARS.gcf.minimum, gcfMinimum),
     },
   };

@@ -54,6 +54,7 @@ const ONE_PROGRAM: SearchScope = {
     { id: WEB, name: "Web Development", programId: PROGRAM, curriculumId: null },
   ],
   labelPrograms: false,
+  gcfOffered: false,
 };
 
 const labels = (groups: ReturnType<typeof searchRows>) =>
@@ -194,6 +195,7 @@ describe("GCF in search", () => {
   const withGcf: SearchScope = {
     ...ONE_PROGRAM,
     programs: ONE_PROGRAM.programs.map((program) => ({ ...program, gcfRequired: true })),
+    gcfOffered: true,
   };
   const offered = (scope: SearchScope) =>
     labels(
@@ -374,6 +376,19 @@ describe("searchScope", () => {
     const scope = searchScope({ role: "instructor", programs, courses, addressProgramId: null });
     expect(scope.programs.map((program) => program.id)).toEqual([PROGRAM, OLD_PROGRAM]);
     expect(scope.labelPrograms).toBe(true);
+  });
+
+  it("offers a fellow their GCF through any program that asks for it, archived or left", () => {
+    const scope = searchScope({
+      role: "student",
+      programs: [
+        { ...programs[0], instructs: false, enrolledAs: "ACTIVE" },
+        { ...programs[1], instructs: false, enrolledAs: "REMOVED", gcfRequired: true },
+      ],
+      courses: [],
+      addressProgramId: null,
+    });
+    expect(scope.gcfOffered).toBe(true);
   });
 
   it("gives a fellow only the published courses of a program they are active in", () => {

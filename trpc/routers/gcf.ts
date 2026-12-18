@@ -195,6 +195,7 @@ export const gcfRouter = createTRPCRouter({
   previewImport: programProcedure
     .input(z.object({ rows: z.array(importRowInput).max(MAX_IMPORT_ROWS) }))
     .query(async ({ ctx, input }) => {
+      await assertAsksForGcf(ctx, input.programId);
       const enrollments = await ctx.db.enrollment.findMany({
         where: { programId: input.programId, status: "ACTIVE" },
         select: { student: { select: personSelect } },
@@ -287,6 +288,7 @@ export const gcfRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await assertAsksForGcf(ctx, input.programId);
       const enrollments = await ctx.db.enrollment.findMany({
         where: { programId: input.programId, status: "ACTIVE" },
         select: { studentId: true },
@@ -401,6 +403,7 @@ export const gcfRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await assertAsksForGcf(ctx, input.programId);
       await assertEnrolled(ctx, input.programId, input.studentId);
 
       const { programId: _programId, studentId, kind, takenOn, ...rest } = input;
@@ -470,6 +473,27 @@ type Ctx = Parameters<Parameters<typeof instructorProcedure.mutation>[0]>[0]["ct
  * a program they do not teach in — but the student id is a separate argument naming any profile
  * in the deployment, and nothing about teaching a program says anything about that person.
  */
+/**
+ * Refuses unless this program asks for the GCF.
+ *
+ * A program without the requirement shows GCF nowhere, so a sitting written into it from a tab
+ * left open, or a direct call, would be stored where no screen of that program can reach it to
+ * correct it. Reading is not refused: the GCF page checks the requirement itself.
+ */
+async function assertAsksForGcf(ctx: Ctx, programId: string): Promise<void> {
+  const program = await ctx.db.program.findUniqueOrThrow({
+    where: { id: programId },
+    select: { performanceBars: true },
+  });
+  if (!barsOf(program.performanceBars).gcf.required) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "This program does not ask for the GCF. Turn the requirement on in its Settings first.",
+    });
+  }
+}
+
 async function assertEnrolled(ctx: Ctx, programId: string, studentId: string): Promise<void> {
   const enrollment = await ctx.db.enrollment.findFirst({
     where: { programId, studentId },
