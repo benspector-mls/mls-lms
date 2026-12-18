@@ -7,12 +7,15 @@ import { useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { CourseFilter } from "@/components/instructor/course-filter";
 import { HelpTip } from "@/components/help-tip";
+import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
+import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { DRIFT_RULE } from "@/lib/attendance/summary";
 import { programStudentHref } from "@/lib/links";
+import { displayNameOf } from "@/lib/people";
 import { underBar } from "@/lib/programs/bars";
 import { COURSES_PARAM } from "@/lib/programs/performance";
 import {
@@ -29,6 +32,13 @@ import {
   type TrajectoryState,
 } from "@/lib/programs/trajectory";
 import { addSchoolDays, formatSchoolDayShort, type SchoolDay } from "@/lib/school-time";
+import {
+  offeredLevels,
+  sortRows,
+  type SortLevel,
+  type SortOption,
+  type SortValue,
+} from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -684,9 +694,15 @@ function ChartKey({ crossing }: { crossing: boolean }) {
  * **A cell says the one number that matters for its state**: the finish for a fellow on pace, the
  * share of the remaining opportunities needed for one who can reach the bar, the earlier work to
  * repair when the work still to come is not enough, and the best finish for one out of reach.
- * Its sentence is one hover away. Fellows with the most to make up are listed first.
+ * Its sentence is one hover away.
+ *
+ * **Sorted by the shared table rules**, as the Performance and Coaching tables are: press a header
+ * to sort by it, or build a sort of several columns in the Sort panel. The table opens with the
+ * fewest figures on track first, the count shown in its own column, and ties in name order.
  */
 export function RosterTrajectory({ data, programId }: { data: Trajectory; programId: string }) {
+  const [sort, setSort] = useState<SortLevel[]>(ROSTER_DEFAULT_SORT);
+
   /*
     The courses and totals chosen here go with the link to each record, so the record's Trends tab
     projects with the same numbers as the cell that was clicked. The cohort stays behind, since a
@@ -700,22 +716,51 @@ export function RosterTrajectory({ data, programId }: { data: Trajectory; progra
   }
   const carried = kept.size > 0 ? `?${kept.toString()}` : "";
   const figures = data.fellows[0]?.figures ?? [];
-  const weight: Record<TrajectoryState, number> = { "on-pace": 0, reachable: 1, "out-of-reach": 3 };
-  const rows = data.fellows
-    .map((fellow) => ({
-      fellow,
-      score: fellow.figures.reduce(
-        (sum, figure) => sum + (figure.projection ? weight[figure.projection.state] : 0),
-        0,
-      ),
-    }))
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        (a.fellow.student.displayName ?? "").localeCompare(b.fellow.student.displayName ?? ""),
-    );
 
-  if (rows.length === 0) return <p className="text-sm">No fellows on this roster.</p>;
+  const sortOptions: SortOption[] = [
+    { key: NAME, label: "Fellow", kind: "text", opens: "asc" },
+    { key: ON_TRACK, label: "Figures On Track", kind: "number", opens: "asc" },
+    ...figures.map((figure): SortOption => ({
+      key: figure.key,
+      label: figure.title,
+      kind: "number",
+      opens: "asc",
+    })),
+  ];
+  const appliedSort = offeredLevels(sort, sortOptions);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: sortOptions,
+    levels: appliedSort,
+    onChange: setSort,
+  });
+
+  if (data.fellows.length === 0) return <p className="text-sm">No fellows on this roster.</p>;
+
+  type Fellow = Trajectory["fellows"][number];
+  const nameOf = (fellow: Fellow) => displayNameOf(fellow.student, "Unnamed");
+  const valueOf: Record<string, (fellow: Fellow) => SortValue> = {
+    [NAME]: nameOf,
+    [ON_TRACK]: onTrack,
+  };
+  for (const [index, figure] of figures.entries()) {
+    valueOf[figure.key] = (fellow) => figureOrder(fellow.figures[index]?.projection ?? null);
+  }
+  const rows = sortRows(data.fellows, appliedSort, valueOf, (a, b) =>
+    nameOf(a).localeCompare(nameOf(b)),
+  );
+
+  const header = (key: string, label: string, bar?: number) => (
+    <th
+      key={key}
+      aria-sort={ariaSortFor(appliedSort, key)}
+      className="px-2 py-1 text-left align-bottom text-xs font-medium"
+    >
+      <SortButton label={label} sortKey={key} sort={appliedSort} onSort={sortBy} />
+      {bar !== undefined && (
+        <span className="block font-normal text-muted-foreground">bar {bar}%</span>
+      )}
+    </th>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -724,49 +769,85 @@ export function RosterTrajectory({ data, programId }: { data: Trajectory; progra
         <StatePill state="reachable" />
         <StatePill state="out-of-reach" />
       </p>
-      <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-1 text-sm">
-          <thead>
-            <tr>
-              <th className="px-2 py-1 text-left align-bottom text-xs font-medium text-muted-foreground">
-                Fellow
-              </th>
-              {figures.map((figure) => (
-                <th
-                  key={figure.key}
-                  className="px-2 py-1 text-left align-bottom text-xs font-medium text-muted-foreground"
-                >
-                  {figure.title}
-                  <span className="block font-normal">bar {figure.bar}%</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ fellow }) => (
-              <tr key={fellow.enrollmentId}>
-                <td className="pr-2 font-medium whitespace-nowrap">
-                  <Link
-                    href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
-                    className="hover:underline"
-                  >
-                    {fellow.student.displayName ?? fellow.student.email ?? "Unnamed"}
-                  </Link>
-                </td>
-                {fellow.figures.map((figure) => (
-                  <RosterCell
-                    key={figure.key}
-                    figure={figure}
-                    weeksRemaining={data.weeksRemaining}
-                  />
-                ))}
+      {sortConfirmation}
+      <ExpandableFrame
+        title="Trends"
+        actions={
+          <SortMenu
+            options={sortOptions}
+            levels={appliedSort}
+            defaults={ROSTER_DEFAULT_SORT}
+            onChange={setSort}
+            emptyText="No columns chosen, so the rows are in name order."
+          />
+        }
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full border-separate border-spacing-1 text-sm">
+            <thead>
+              <tr>
+                {header(NAME, "Fellow")}
+                {header(ON_TRACK, "Figures On Track")}
+                {figures.map((figure) => header(figure.key, figure.title, figure.bar))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map((fellow) => (
+                <tr key={fellow.enrollmentId}>
+                  <td className="pr-2 font-medium whitespace-nowrap">
+                    <Link
+                      href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
+                      className="hover:underline"
+                    >
+                      {nameOf(fellow)}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-1.5 tabular-nums">
+                    {onTrack(fellow)} of {fellow.figures.length}
+                  </td>
+                  {fellow.figures.map((figure) => (
+                    <RosterCell
+                      key={figure.key}
+                      figure={figure}
+                      weeksRemaining={data.weeksRemaining}
+                    />
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </ExpandableFrame>
     </div>
   );
+}
+
+const NAME = "name";
+const ON_TRACK = "on-track";
+
+/** The table opens with the fellows who have the fewest figures on track first. */
+const ROSTER_DEFAULT_SORT: SortLevel[] = [{ key: ON_TRACK, direction: "asc" }];
+
+/** How many of a fellow's figures are on pace to finish at or over their bar. */
+function onTrack(fellow: { figures: { projection: Projection | null }[] }): number {
+  return fellow.figures.filter((figure) => figure.projection?.state === "on-pace").length;
+}
+
+const STATE_RANK: Record<TrajectoryState, number> = {
+  "out-of-reach": 0,
+  reachable: 1,
+  "on-pace": 2,
+};
+
+/**
+ * A figure's place in its column's sort: by state first, out of reach before can reach the bar
+ * before on pace, then by projected finish within a state. The state goes first because a finish
+ * alone can put a fellow who can still reach the bar below one who cannot: a low recent pace with
+ * many sessions left projects lower than a better pace with too few. A figure with nothing to read
+ * is null, which the shared rules place last in either direction.
+ */
+function figureOrder(projection: Projection | null): SortValue {
+  return projection === null ? null : STATE_RANK[projection.state] + projection.finish;
 }
 
 function RosterCell({ figure, weeksRemaining }: { figure: Figure; weeksRemaining: number }) {
