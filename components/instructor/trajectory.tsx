@@ -122,7 +122,8 @@ export function TrajectoryFilters({ data }: { data: Trajectory }) {
         {data.totals.length > 0 && (
           <p className="max-w-sm text-xs text-muted-foreground">
             Estimated from the work due so far. Change a total to the number you expect, and every
-            projection uses it.
+            projection uses it. Recent pace is a fellow&apos;s performance over the last{" "}
+            {TRAJECTORY_RULE.recentWeeks} weeks, up to today.
           </p>
         )}
       </div>
