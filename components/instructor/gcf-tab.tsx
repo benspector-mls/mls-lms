@@ -1,17 +1,10 @@
 "use client";
 
 import * as React from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronsUpDown,
-  ListTree,
-  Plus,
-  Search,
-  Upload,
-  X,
-} from "lucide-react";
+import { ListTree, Plus, Search, Upload, X } from "lucide-react";
 
+import { SortableHead } from "@/components/instructor/gradebook-grid";
+import { SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Button } from "@/components/ui/button";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
@@ -37,6 +30,7 @@ import {
   targetLabel,
 } from "@/lib/gcf";
 import { searchStudents, studentLabel } from "@/lib/gradebook/filters";
+import { sortRows, type SortLevel, type SortOption, type SortValue } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import type { GcfKind } from "@/lib/gcf";
 import type { RouterOutputs } from "@/trpc/types";
@@ -66,12 +60,32 @@ type Gcf = RouterOutputs["gcf"]["forCourse"];
 type Student = Gcf["activeStudents"][number];
 type Attempt = Gcf["attempts"][number];
 
-type SortKey = "name" | GcfKind;
-type Sort = { by: SortKey; direction: "asc" | "desc" };
+/** The table opens in name order, which is the roster's own order. */
+const DEFAULT_SORT: SortLevel[] = [{ key: "name", direction: "asc" }];
+
+/**
+ * The columns the Sort panel offers: the student, and the best score of each kind. A score opens
+ * highest first, because the question behind sorting by a score is who is furthest along.
+ */
+const SORT_OPTIONS: SortOption[] = [
+  { key: "name", label: "Student", kind: "text", opens: "asc" },
+  ...GCF_KINDS.map((kind): SortOption => ({
+    key: kind,
+    label: "Best",
+    group: GCF_KIND_META[kind].label,
+    kind: "number",
+    opens: "desc",
+  })),
+];
 
 export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
   const [query, setQuery] = React.useState("");
-  const [sort, setSort] = React.useState<Sort>({ by: "name", direction: "asc" });
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: SORT_OPTIONS,
+    levels: sort,
+    onChange: setSort,
+  });
   const [importing, setImporting] = React.useState(false);
   const [open, setOpen] = React.useState<Student | null>(null);
   const [recording, setRecording] = React.useState(false);
@@ -87,32 +101,31 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
     return map;
   }, [data.attempts]);
 
-  const rows = React.useMemo(() => {
-    const searched = searchStudents(data.activeStudents, query);
-    const sign = sort.direction === "asc" ? 1 : -1;
+  /*
+    A fellow who has not sat a kind has an empty cell in its Best column, which goes last whichever
+    way the column points. Never having taken the assessment is not a low score, the same
+    distinction the gradebook's cells draw between an empty ring and a zero.
+  */
+  const order = React.useCallback(
+    (students: Student[]) => {
+      const valueOf: Record<string, (student: Student) => SortValue> = {
+        name: (student) => studentLabel(student),
+      };
+      for (const kind of GCF_KINDS) {
+        valueOf[kind] = (student) =>
+          standingFor(byStudent.get(student.id) ?? [], kind).best?.score ?? null;
+      }
+      return sortRows(students, sort, valueOf, (a, b) =>
+        studentLabel(a).localeCompare(studentLabel(b)),
+      );
+    },
+    [sort, byStudent],
+  );
 
-    return [...searched].sort((a, b) => {
-      if (sort.by === "name") return sign * studentLabel(a).localeCompare(studentLabel(b));
-
-      const best = (student: Student) =>
-        standingFor(byStudent.get(student.id) ?? [], sort.by as GcfKind).best?.score ?? null;
-
-      const left = best(a);
-      const right = best(b);
-
-      /*
-        A fellow who has not sat it goes last whichever way the column points. Never having taken
-        the assessment is not a low score, the same distinction the gradebook's cells draw between
-        an empty ring and a zero — and sorting by a column nobody has a value in should not
-        shuffle the roster into an arbitrary order.
-      */
-      if (left === null && right === null) return studentLabel(a).localeCompare(studentLabel(b));
-      if (left === null) return 1;
-      if (right === null) return -1;
-
-      return sign * (left - right) || studentLabel(a).localeCompare(studentLabel(b));
-    });
-  }, [data.activeStudents, query, sort, byStudent]);
+  const rows = React.useMemo(
+    () => order(searchStudents(data.activeStudents, query)),
+    [order, data.activeStudents, query],
+  );
 
   /*
     The scale each kind is measured on across this whole cohort. Over `data.attempts` rather than
@@ -125,15 +138,6 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
       ) as Record<GcfKind, string | null>,
     [data.attempts],
   );
-
-  const toggle = (by: SortKey) =>
-    setSort((current) =>
-      current.by === by
-        ? { by, direction: current.direction === "asc" ? "desc" : "asc" }
-        : // A name opens A-to-Z; a score opens highest first, because the question behind sorting
-          // by a score is who is furthest along.
-          { by, direction: by === "name" ? "asc" : "desc" },
-    );
 
   return (
     <div className="flex flex-col gap-4">
@@ -202,13 +206,24 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
           No student matches that search.
         </p>
       ) : (
-        <ExpandableFrame title="Gradebook · GCF">
+        <ExpandableFrame
+          title="Gradebook · GCF"
+          actions={
+            <SortMenu
+              options={SORT_OPTIONS}
+              levels={sort}
+              defaults={DEFAULT_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+          }
+        >
           <StandingsTable
             rows={rows}
             byStudent={byStudent}
             scales={scales}
             sort={sort}
-            onSort={toggle}
+            onSort={sortBy}
             onOpen={setOpen}
           />
         </ExpandableFrame>
@@ -223,16 +238,17 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
             </p>
           </div>
           <StandingsTable
-            rows={searchStudents(data.removedStudents, query)}
+            rows={order(searchStudents(data.removedStudents, query))}
             byStudent={byStudent}
             scales={scales}
             sort={sort}
-            onSort={toggle}
+            onSort={sortBy}
             onOpen={setOpen}
           />
         </section>
       )}
 
+      {sortConfirmation}
       <GcfImportDialog courseId={courseId} open={importing} onOpenChange={setImporting} />
 
       <GcfAttemptDialog
@@ -269,8 +285,9 @@ function StandingsTable({
    * removed students' tables cannot end up naming different scales for one kind.
    */
   scales: Record<GcfKind, string | null>;
-  sort: Sort;
-  onSort: (by: SortKey) => void;
+  sort: SortLevel[];
+  /** A press on a column's header, by the column's key. */
+  onSort: (key: string) => void;
   onOpen: (student: Student) => void;
 }) {
   /**
@@ -315,19 +332,20 @@ function StandingsTable({
           </TableRow>
 
           <TableRow>
-            <SortHead
+            <SortableHead
+              onSort={onSort}
               className={stickyColumn}
               label="Student"
-              active={sort.by === "name"}
-              direction={sort.direction}
-              onClick={() => onSort("name")}
+              sort={sort}
+              columnKey="name"
             />
             {GCF_KINDS.map((kind) => (
               <React.Fragment key={kind}>
                 <TableHead className="border-l-2 border-border text-center text-xs">
                   Attempts
                 </TableHead>
-                <SortHead
+                <SortableHead
+                  onSort={onSort}
                   center
                   label={
                     <span className="text-xs leading-tight">
@@ -336,9 +354,8 @@ function StandingsTable({
                       <span className="font-normal opacity-70">target {targetLabel(kind)}</span>
                     </span>
                   }
-                  active={sort.by === kind}
-                  direction={sort.direction}
-                  onClick={() => onSort(kind)}
+                  sort={sort}
+                  columnKey={kind}
                 />
                 <TableHead className="text-center text-xs">
                   <span className="block leading-tight">
@@ -466,44 +483,5 @@ function StandingsTable({
         </TableBody>
       </Table>
     </div>
-  );
-}
-
-function SortHead({
-  label,
-  active,
-  direction,
-  onClick,
-  className,
-  center,
-}: {
-  label: React.ReactNode;
-  active: boolean;
-  direction: "asc" | "desc";
-  onClick: () => void;
-  className?: string;
-  center?: boolean;
-}) {
-  return (
-    <TableHead className={className}>
-      <button
-        type="button"
-        onClick={onClick}
-        className={cn(
-          "flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          center && "mx-auto",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        {!active ? (
-          <ChevronsUpDown className="size-3 shrink-0" aria-hidden />
-        ) : direction === "asc" ? (
-          <ArrowUp className="size-3 shrink-0" aria-hidden />
-        ) : (
-          <ArrowDown className="size-3 shrink-0" aria-hidden />
-        )}
-      </button>
-    </TableHead>
   );
 }
