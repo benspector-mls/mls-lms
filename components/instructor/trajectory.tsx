@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
+import { DRIFT_RULE } from "@/lib/attendance/summary";
 import { programStudentHref } from "@/lib/links";
 import { underBar } from "@/lib/programs/bars";
 import { COURSES_PARAM } from "@/lib/programs/performance";
@@ -18,6 +19,7 @@ import {
   crossingAfter,
   daysBetween,
   shareAfter,
+  TOTAL_MAX,
   TOTAL_PARAMS,
   TRAJECTORY_RULE,
   TRAJECTORY_STATE_LABEL,
@@ -35,6 +37,7 @@ type Figure = Trajectory["fellows"][number]["figures"][number];
 type Detail = NonNullable<Trajectory["detail"]>;
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
+const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
 /** Projects and assessments have too few pieces of work for a share over time to mean anything. */
 const COUNTED_ONE_BY_ONE: readonly CourseUnitCategory[] = ["PROJECT", "ASSESSMENT"];
@@ -122,7 +125,11 @@ function TotalInput({ entry }: { entry: Trajectory["totals"][number] }) {
     const params = new URLSearchParams(searchParams.toString());
     const total = value.trim() === "" ? NaN : Number(value);
     const chosen =
-      Number.isInteger(total) && total > 0 && total >= entry.dueSoFar && total !== entry.estimate;
+      Number.isInteger(total) &&
+      total > 0 &&
+      total <= TOTAL_MAX &&
+      total >= entry.dueSoFar &&
+      total !== entry.estimate;
     if (chosen) params.set(param, String(total));
     else {
       params.delete(param);
@@ -143,6 +150,7 @@ function TotalInput({ entry }: { entry: Trajectory["totals"][number] }) {
         type="number"
         inputMode="numeric"
         min={entry.dueSoFar}
+        max={TOTAL_MAX}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onBlur={commit}
@@ -258,6 +266,9 @@ const ITEM_STYLE = {
   extended: { mark: "…", tone: "bg-muted", label: "not handed in, under an extension" },
 } as const;
 
+/** The most boxes drawn for work still to come; any more are counted in words. */
+const LATER_DRAWN = 30;
+
 function ItemsCard({
   figure,
   items,
@@ -301,7 +312,7 @@ function ItemsCard({
             </li>
           );
         })}
-        {Array.from({ length: later }, (_, index) => (
+        {Array.from({ length: Math.min(later, LATER_DRAWN) }, (_, index) => (
           <li
             key={`later-${index}`}
             className="grid size-8 place-items-center rounded-md border border-dashed border-border text-xs text-muted-foreground"
@@ -310,6 +321,11 @@ function ItemsCard({
             {items.length + index + 1}
           </li>
         ))}
+        {later > LATER_DRAWN && (
+          <li className="flex h-8 items-center px-1 text-xs text-muted-foreground">
+            +{later - LATER_DRAWN} more expected
+          </li>
+        )}
       </ul>
       <p className="text-xs text-muted-foreground">
         ✓ complete · ✕ incomplete or not handed in · … waiting · dashed: expected later
@@ -376,8 +392,17 @@ export function TrajectoryChart({
   const todayIndex = readings.findLastIndex((reading) => reading.kind === "past");
   const [active, setActive] = useState<number | null>(null);
 
-  if (readings.length === 0 || !projection) {
+  if (readings.length === 0) {
     return <p className="text-sm text-muted-foreground">Nothing counted yet.</p>;
+  }
+  if (!projection) {
+    // Only the attendance figures go unread with something counted: they keep a minimum of sessions.
+    return (
+      <p className="text-sm text-muted-foreground">
+        {plural(figure.term.of, figure.unit)} counted so far. A share is read once{" "}
+        {DRIFT_RULE.windowNeedsAtLeast} have been.
+      </p>
+    );
   }
 
   const lowest = Math.min(

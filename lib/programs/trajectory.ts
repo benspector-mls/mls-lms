@@ -178,11 +178,14 @@ export const TOTAL_PARAMS = {
   ASSESSMENT: "assessments",
 } as const;
 
-/** A total from the address, or undefined for one that is absent or not a whole number above zero. */
+/** The largest total for a year the Trends pages accept. */
+export const TOTAL_MAX = 9999;
+
+/** A total from the address, or undefined for one that is absent or not a whole number from 1 to `TOTAL_MAX`. */
 export function parseTotal(value: string | undefined): number | undefined {
-  if (!value || !/^\d{1,4}$/.test(value)) return undefined;
+  if (!value || !/^\d+$/.test(value)) return undefined;
   const total = Number(value);
-  return total > 0 ? total : undefined;
+  return total > 0 && total <= TOTAL_MAX ? total : undefined;
 }
 
 /** The words a figure's sentence is built from, by the figure's key. */

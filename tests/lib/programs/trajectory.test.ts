@@ -119,10 +119,12 @@ describe("weekEnds", () => {
 });
 
 describe("trajectoryQuery", () => {
-  it("keeps whole totals above zero and drops the rest", () => {
+  it("keeps whole totals from 1 to 9999 and drops the rest", () => {
     expect(parseTotal("120")).toBe(120);
     expect(parseTotal("0")).toBeUndefined();
     expect(parseTotal("1.5")).toBeUndefined();
+    expect(parseTotal("9999")).toBe(9999);
+    expect(parseTotal("12000")).toBeUndefined();
     expect(trajectoryQuery({ courses: "a,b", assignments: "120", projects: "x" })).toEqual({
       courses: "a,b",
       totals: { MODULE: 120, PROJECT: undefined, ASSESSMENT: undefined },

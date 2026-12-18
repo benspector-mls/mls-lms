@@ -1054,8 +1054,9 @@ export const programsRouter = createTRPCRouter({
         const estimate = estimatedTotal(dueSoFar, knownLater, weeksElapsed, weeksRemaining);
         const asked = input.totals[category];
         // A total under the work already due cannot be the year's, so the estimate stands instead.
-        const total = asked !== undefined && asked >= dueSoFar ? asked : estimate;
-        return { category, dueSoFar, estimate, total, remaining: total - dueSoFar };
+        const chosen = asked !== undefined && asked >= dueSoFar;
+        const total = chosen ? asked : estimate;
+        return { category, dueSoFar, estimate, total, chosen, remaining: total - dueSoFar };
       });
       const remainingOf = (category: CourseUnitCategory) =>
         totals.find((entry) => entry.category === category)?.remaining ?? 0;
@@ -1069,14 +1070,21 @@ export const programsRouter = createTRPCRouter({
         estimated from the rate they have been held at, as the work's are.
       */
       const scheduledAhead = sessions.length - pastSessions.length;
+      /*
+        A session that has come but not settled, such as this morning's before check-in closes, is
+        in no fellow's count yet, so it is still to come until it settles.
+      */
+      const unsettledSoFar = pastSessions.filter((session) => isUnsettled(session, now)).length;
       const sessionsEstimated = scheduledAhead === 0 && weeksRemaining > 0;
       const sessionWeeks =
         pastSessions.length === 0
           ? 0
           : Math.max(0, daysBetween(schoolDayFromColumn(pastSessions[0].date), today)) / 7;
       const remainingSessions = sessionsEstimated
-        ? estimatedTotal(pastSessions.length, 0, sessionWeeks, weeksRemaining) - pastSessions.length
-        : scheduledAhead;
+        ? estimatedTotal(pastSessions.length, 0, sessionWeeks, weeksRemaining) -
+          pastSessions.length +
+          unsettledSoFar
+        : scheduledAhead + unsettledSoFar;
       const summarySessions = pastSessions.map((session) => ({
         id: session.id,
         day: schoolDayFromColumn(session.date),
@@ -1187,7 +1195,8 @@ export const programsRouter = createTRPCRouter({
           unit: "deadline",
           bar: bars.deadlines,
           repairable: false,
-          estimated: true,
+          // Estimated unless the instructor has given a total for every kind of work.
+          estimated: totals.some((entry) => !entry.chosen),
           remaining: remainingWork,
           yearTotal: totals.reduce((sum, entry) => sum + entry.total, 0),
           category: null,
@@ -1198,7 +1207,7 @@ export const programsRouter = createTRPCRouter({
           unit: "assignment",
           bar: bars.submitted,
           repairable: true,
-          estimated: true,
+          estimated: totals.some((entry) => !entry.chosen),
           remaining: remainingWork,
           yearTotal: totals.reduce((sum, entry) => sum + entry.total, 0),
           category: null,
@@ -1209,7 +1218,7 @@ export const programsRouter = createTRPCRouter({
           unit: CATEGORY_META[category].partNoun,
           bar: bars.completion[category],
           repairable: true,
-          estimated: true,
+          estimated: !totals.find((entry) => entry.category === category)?.chosen,
           remaining: remainingOf(category),
           yearTotal: totals.find((entry) => entry.category === category)?.total ?? 0,
           category,
