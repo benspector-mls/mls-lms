@@ -338,17 +338,19 @@ export function StudentPerformance({
         )}
       </section>
 
-      <section id="gcf" className="flex scroll-mt-(--outline-offset) flex-col gap-2">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-lg font-semibold">General Coding Framework · {data.gcf.length}</h2>
-          <p className="text-xs text-muted-foreground">
-            Every sitting, including those from other programs.
-          </p>
-        </div>
+      {data.gcf !== null && (
+        <section id="gcf" className="flex scroll-mt-(--outline-offset) flex-col gap-2">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="text-lg font-semibold">General Coding Framework · {data.gcf.length}</h2>
+            <p className="text-xs text-muted-foreground">
+              Every sitting, including those from other programs.
+            </p>
+          </div>
 
-        {/* The same list the coaching form's GCF panel draws, from one component. */}
-        <GcfHistory attempts={data.gcf} />
-      </section>
+          {/* The same list the coaching form's GCF panel draws, from one component. */}
+          <GcfHistory attempts={data.gcf} />
+        </section>
+      )}
     </>
   );
 }

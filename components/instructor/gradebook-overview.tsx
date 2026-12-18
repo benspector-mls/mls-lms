@@ -17,7 +17,6 @@ import {
   stickyColumnContent,
 } from "@/components/ui/table";
 import { CATEGORY_META, UNIT_CATEGORIES, type CourseUnitCategory } from "@/lib/course-units";
-import { GCF_TARGET, PROCTORED_SCALE, targetLabel } from "@/lib/gcf";
 import {
   allUnits,
   countedUnits,
@@ -48,7 +47,6 @@ import type { RouterOutputs } from "@/trpc/types";
 import { cn } from "@/lib/utils";
 
 type Gradebook = RouterOutputs["courses"]["gradebook"];
-type Gcf = RouterOutputs["gcf"]["forCourse"];
 type Assignment = Gradebook["assignments"][number];
 type Cell = Gradebook["cells"][number];
 type Student = Gradebook["activeEnrollments"][number]["student"];
@@ -82,7 +80,6 @@ export function Overview({
   removed,
   cells,
   removedCells,
-  gcf,
   now,
 }: {
   courseId: string;
@@ -91,7 +88,6 @@ export function Overview({
   removed: Student[];
   cells: Cell[];
   removedCells: Cell[];
-  gcf: Gcf | null;
   /** The page's one clock, serialized across the boundary — what "missing" is measured at. */
   now: string;
 }) {
@@ -114,9 +110,6 @@ export function Overview({
     { key: "missing", label: "Missing", kind: "number", opens: "desc" },
     { key: "waiting", label: "Waiting on you", kind: "number", opens: "desc" },
     { key: "course", label: "Course", kind: "number", opens: "desc" },
-    ...(gcf !== null
-      ? [{ key: "gcf", label: "Best GCF", kind: "number", opens: "desc" } satisfies SortOption]
-      : []),
   ];
   const appliedSort = offeredLevels(sort, sortOptions);
   const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
@@ -147,7 +140,6 @@ export function Overview({
             students={active}
             cells={cells}
             countWaiting
-            gcf={gcf}
             now={now}
             sort={appliedSort}
             onSort={sortBy}
@@ -169,7 +161,6 @@ export function Overview({
             students={removed}
             cells={removedCells}
             countWaiting={false}
-            gcf={gcf}
             now={now}
             sort={appliedSort}
             onSort={sortBy}
@@ -182,8 +173,7 @@ export function Overview({
 
 /**
  * Sorting by the course column ranks the verdicts, further along first. "Pending" ranks lowest
- * rather than null: a fellow who has not finished is an answer, where a fellow with no GCF
- * sitting is the absence of one.
+ * rather than null: a fellow who has not finished is an answer, not an empty cell.
  */
 const VERDICT_RANK: Record<UnitVerdict, number> = { complete: 2, incomplete: 1, pending: 0 };
 
@@ -199,7 +189,6 @@ function OverviewTable({
   students,
   cells,
   countWaiting,
-  gcf,
   now,
   sort,
   onSort,
@@ -208,8 +197,6 @@ function OverviewTable({
   grouped: GroupedCourse<Assignment>;
   students: Student[];
   cells: Cell[];
-  /** The cohort's GCF results, for the one column here that is not this course's own work. */
-  gcf: Gcf | null;
   /**
    * Whether an ungraded submission counts as work outstanding.
    *
@@ -275,20 +262,6 @@ function OverviewTable({
 
   const awaiting = countWaiting ? awaitingByStudent(cells) : null;
 
-  /*
-    The one figure here that is not about this course's own work: a fellow's best proctored GCF.
-    Best rather than latest, and the same reading the GCF tab uses — a later, weaker sitting does
-    not take away a score somebody has already achieved.
-  */
-  const proctoredBest = new Map<string, number>();
-  for (const attempt of gcf?.attempts ?? []) {
-    if (attempt.kind !== "PROCTORED") continue;
-    const current = proctoredBest.get(attempt.studentId);
-    if (current === undefined || attempt.score > current) {
-      proctoredBest.set(attempt.studentId, attempt.score);
-    }
-  }
-
   const valueOf: Record<string, (student: Student) => SortValue> = {
     name: (student) => studentLabel(student),
     completed: (student) => completedAssignments.get(student.id)?.complete ?? 0,
@@ -296,7 +269,6 @@ function OverviewTable({
     late: (student) => late.get(student.id) ?? 0,
     missing: (student) => missing.get(student.id) ?? 0,
     course: (student) => VERDICT_RANK[courseVerdicts.get(student.id) ?? "pending"],
-    gcf: (student) => proctoredBest.get(student.id) ?? null,
   };
   for (const category of UNIT_CATEGORIES) {
     valueOf[categoryKey(category)] = (student) =>
@@ -381,29 +353,6 @@ function OverviewTable({
               center
               className="text-center"
             />
-            {gcf !== null && (
-              <SortableHead
-                onSort={onSort}
-                label={
-                  /*
-                    The scale and the target both said once in the heading, so the numbers beneath
-                    are bare — the same convention the GCF tab uses, since a reader moving between
-                    the two should not find one column of `512` and another of `512/600`.
-                  */
-                  <span className="block max-w-28 text-xs leading-tight">
-                    Best GCF
-                    <br />
-                    <span className="font-normal opacity-70">
-                      out of {PROCTORED_SCALE.max} · target {targetLabel("PROCTORED")}
-                    </span>
-                  </span>
-                }
-                sort={sort}
-                columnKey="gcf"
-                center
-                className="text-center"
-              />
-            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -474,19 +423,6 @@ function OverviewTable({
               <TableCell className="text-center">
                 <VerdictMark verdict={courseVerdicts.get(student.id) ?? "pending"} />
               </TableCell>
-
-              {gcf !== null && (
-                <TableCell
-                  className={cn(
-                    "text-center text-sm font-medium tabular-nums",
-                    (proctoredBest.get(student.id) ?? 0) >= GCF_TARGET.PROCTORED
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {proctoredBest.get(student.id) ?? "—"}
-                </TableCell>
-              )}
             </TableRow>
           ))}
         </TableBody>

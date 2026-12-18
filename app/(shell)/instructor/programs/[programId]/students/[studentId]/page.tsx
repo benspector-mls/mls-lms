@@ -64,7 +64,8 @@ async function Student({ params }: { params: Promise<{ programId: string; studen
       studentId={studentId}
       header={<StudentIdentity data={data} fellows={fellows} />}
       active="performance"
-      sections={SECTIONS.performance}
+      // The GCF section is drawn only for a program that asks for the GCF, so the outline follows.
+      sections={SECTIONS.performance.filter((section) => section.id !== "gcf" || data.gcf !== null)}
     >
       <StudentPerformance data={data} today={schoolDayOf(new Date())} />
     </RecordTabs>

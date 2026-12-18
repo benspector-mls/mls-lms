@@ -27,6 +27,7 @@ import {
   scaleLabel,
   standingFor,
   targetLabel,
+  type GcfTargets,
 } from "@/lib/gcf";
 import { searchStudents, studentLabel } from "@/lib/gradebook/filters";
 import { sortRows, type SortLevel, type SortOption, type SortValue } from "@/lib/table-sort";
@@ -55,7 +56,7 @@ import { GcfImportDialog } from "./gcf-import-dialog";
  * same fellow's 512 and 840 are not two measurements of one thing.
  */
 
-type Gcf = RouterOutputs["gcf"]["forCourse"];
+type Gcf = RouterOutputs["gcf"]["forProgram"];
 type Student = Gcf["activeStudents"][number];
 type Attempt = Gcf["attempts"][number];
 
@@ -77,7 +78,13 @@ const SORT_OPTIONS: SortOption[] = [
   })),
 ];
 
-export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
+export function GcfTab({ programId, data }: { programId: string; data: Gcf }) {
+  /** The program's own targets, which every "reached" in this table is measured against. */
+  const { proctored, mock } = data.requirement;
+  const targets: GcfTargets = React.useMemo(
+    () => ({ PROCTORED: proctored, MOCK: mock }),
+    [proctored, mock],
+  );
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
   const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
@@ -112,13 +119,13 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
       };
       for (const kind of GCF_KINDS) {
         valueOf[kind] = (student) =>
-          standingFor(byStudent.get(student.id) ?? [], kind).best?.score ?? null;
+          standingFor(byStudent.get(student.id) ?? [], kind, targets).best?.score ?? null;
       }
       return sortRows(students, sort, valueOf, (a, b) =>
         studentLabel(a).localeCompare(studentLabel(b)),
       );
     },
-    [sort, byStudent],
+    [sort, byStudent, targets],
   );
 
   const rows = React.useMemo(
@@ -184,7 +191,7 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
         {GCF_KINDS.map((kind) => (
           <li key={kind}>
             <span className="font-medium text-foreground">{GCF_KIND_META[kind].label}</span> —{" "}
-            {GCF_KIND_META[kind].blurb} Target {targetLabel(kind)}.
+            {GCF_KIND_META[kind].blurb} Target {targetLabel(kind, targets)}.
           </li>
         ))}
       </ul>
@@ -218,6 +225,7 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
           }
         >
           <StandingsTable
+            targets={targets}
             rows={rows}
             byStudent={byStudent}
             scales={scales}
@@ -237,6 +245,7 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
             </p>
           </div>
           <StandingsTable
+            targets={targets}
             rows={order(searchStudents(data.removedStudents, query))}
             byStudent={byStudent}
             scales={scales}
@@ -248,10 +257,10 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
       )}
 
       {sortConfirmation}
-      <GcfImportDialog courseId={courseId} open={importing} onOpenChange={setImporting} />
+      <GcfImportDialog programId={programId} open={importing} onOpenChange={setImporting} />
 
       <GcfAttemptDialog
-        courseId={courseId}
+        programId={programId}
         students={data.activeStudents}
         student={open}
         attempts={open ? (byStudent.get(open.id) ?? []) : []}
@@ -269,6 +278,7 @@ export function GcfTab({ courseId, data }: { courseId: string; data: Gcf }) {
 
 function StandingsTable({
   rows,
+  targets,
   byStudent,
   scales,
   sort,
@@ -276,6 +286,7 @@ function StandingsTable({
   onOpen,
 }: {
   rows: Student[];
+  targets: GcfTargets;
   byStudent: Map<string, Attempt[]>;
   /**
    * The scale each band's heading names, or null where this cohort's attempts do not share one.
@@ -350,7 +361,9 @@ function StandingsTable({
                     <span className="text-xs leading-tight">
                       Best
                       <br />
-                      <span className="font-normal opacity-70">target {targetLabel(kind)}</span>
+                      <span className="font-normal opacity-70">
+                        target {targetLabel(kind, targets)}
+                      </span>
                     </span>
                   }
                   sort={sort}
@@ -407,7 +420,7 @@ function StandingsTable({
                 </TableCell>
 
                 {GCF_KINDS.map((kind) => {
-                  const standing = standingFor(attempts, kind);
+                  const standing = standingFor(attempts, kind, targets);
 
                   return (
                     <React.Fragment key={kind}>

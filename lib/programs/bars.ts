@@ -17,6 +17,27 @@ export type Bars = {
   submitted: number;
   /** One bar per kind of work, for each Graded … Completed figure. */
   completion: Record<CourseUnitCategory, number>;
+  /** The GCF requirement, which only some programs have; see `GcfRequirement`. */
+  gcf: GcfRequirement;
+};
+
+/**
+ * What a program asks of its fellows' GCF sittings, when it asks anything.
+ *
+ * **Off unless a program turns it on**, because the GCF belongs to the software engineering
+ * fellowship and the data analytics programs have no such requirement. While it is off, the GCF
+ * appears nowhere for that program's fellows: no menu item, no column, no section of a record.
+ *
+ * **A score for each kind, and one count that either kind meets.** A proctored sitting is scored
+ * from 200 to 600 and a mock is scored out of 1200, so each has its own target, and a sitting at
+ * or above its own target is one passing sitting whichever kind it was. `minimum` is how many
+ * passing sittings the requirement asks for. A sitting with an integrity flag never counts.
+ */
+export type GcfRequirement = {
+  required: boolean;
+  proctored: number;
+  mock: number;
+  minimum: number;
 };
 
 /** What a program uses for any figure it has not set. */
@@ -26,9 +47,12 @@ export const DEFAULT_BARS: Bars = {
   deadlines: 75,
   submitted: 75,
   completion: { MODULE: 75, PROJECT: 100, ASSESSMENT: 100 },
+  gcf: { required: false, proctored: 389, mock: 600, minimum: 2 },
 };
 
 const percent = z.number().int().min(1).max(100);
+const gcfScore = z.number().int().min(1).max(10_000);
+const gcfMinimum = z.number().int().min(1).max(50);
 
 /** What saving a program's bars accepts: every figure, each a whole percent from 1 to 100. */
 export const barsInput = z.object({
@@ -37,6 +61,12 @@ export const barsInput = z.object({
   deadlines: percent,
   submitted: percent,
   completion: z.object({ MODULE: percent, PROJECT: percent, ASSESSMENT: percent }),
+  gcf: z.object({
+    required: z.boolean(),
+    proctored: gcfScore,
+    mock: gcfScore,
+    minimum: gcfMinimum,
+  }),
 });
 
 /**
@@ -47,8 +77,9 @@ export const barsInput = z.object({
 export function barsOf(stored: unknown): Bars {
   const record = asRecord(stored);
   const completion = asRecord(record.completion);
-  const read = (value: unknown, fallback: number) => {
-    const parsed = percent.safeParse(value);
+  const gcf = asRecord(record.gcf);
+  const read = (value: unknown, fallback: number, schema: z.ZodNumber = percent) => {
+    const parsed = schema.safeParse(value);
     return parsed.success ? parsed.data : fallback;
   };
 
@@ -61,6 +92,12 @@ export function barsOf(stored: unknown): Bars {
       MODULE: read(completion.MODULE, DEFAULT_BARS.completion.MODULE),
       PROJECT: read(completion.PROJECT, DEFAULT_BARS.completion.PROJECT),
       ASSESSMENT: read(completion.ASSESSMENT, DEFAULT_BARS.completion.ASSESSMENT),
+    },
+    gcf: {
+      required: gcf.required === true,
+      proctored: read(gcf.proctored, DEFAULT_BARS.gcf.proctored, gcfScore),
+      mock: read(gcf.mock, DEFAULT_BARS.gcf.mock, gcfScore),
+      minimum: read(gcf.minimum, DEFAULT_BARS.gcf.minimum, gcfMinimum),
     },
   };
 }

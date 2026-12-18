@@ -65,20 +65,20 @@ import { useTRPC } from "@/trpc/client";
 
 type Preview = ReturnType<typeof usePreview>["data"];
 
-function usePreview(courseId: string, rows: GcfImportRow[], enabled: boolean) {
+function usePreview(programId: string, rows: GcfImportRow[], enabled: boolean) {
   const trpc = useTRPC();
   return useQuery({
-    ...trpc.gcf.previewImport.queryOptions({ courseId, rows }),
+    ...trpc.gcf.previewImport.queryOptions({ programId, rows }),
     enabled: enabled && rows.length > 0,
   });
 }
 
 export function GcfImportDialog({
-  courseId,
+  programId,
   open,
   onOpenChange,
 }: {
-  courseId: string;
+  programId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -140,7 +140,7 @@ export function GcfImportDialog({
     [allRows, selectedNames],
   );
 
-  const preview = usePreview(courseId, selected, open);
+  const preview = usePreview(programId, selected, open);
 
   const commit = useMutation(
     trpc.gcf.commitImport.mutationOptions(
@@ -323,7 +323,7 @@ export function GcfImportDialog({
             }
             onClick={() =>
               commit.mutate({
-                courseId,
+                programId,
                 rows: selected,
                 assignments: Object.entries(assignments).map(([email, studentId]) => ({
                   email,

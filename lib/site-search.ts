@@ -182,7 +182,13 @@ export function searchRows(rows: SearchRow[], query: string, limit: number): Sea
 // ---------------------------------------------------------------------------------------------
 
 /** A program search covers. */
-export type ScopeProgram = { id: string; name: string; term: string };
+export type ScopeProgram = {
+  id: string;
+  name: string;
+  term: string;
+  /** Whether the program asks for the GCF, without which its GCF pages are not offered. */
+  gcfRequired: boolean;
+};
 
 /** A course search covers, with the program it belongs to. */
 export type ScopeCourse = {
@@ -227,6 +233,7 @@ export function searchScope({
     archivedAt: Date | null;
     instructs: boolean;
     enrolledAs: string | null;
+    gcfRequired: boolean;
   }[];
   courses: {
     id: string;
@@ -261,7 +268,7 @@ export function searchScope({
   }
 
   return {
-    programs: scoped.map(({ id, name, term }) => ({ id, name, term })),
+    programs: scoped.map(({ id, name, term, gcfRequired }) => ({ id, name, term, gcfRequired })),
     courses: coursesIn.map((course) => ({
       id: course.id,
       name: course.name,
@@ -346,6 +353,7 @@ export function instructorPageRows({
     const context = programContext(scope, program.id);
 
     for (const view of programViews) {
+      if (view.segment === "gcf" && !program.gcfRequired) continue;
       const tabs = PROGRAM_VIEW_TABS[view.segment];
       if (tabs) {
         for (const tab of tabs) {
@@ -406,14 +414,15 @@ export function instructorPageRows({
 }
 
 /**
- * The pages a fellow can open, as their sidebar lists them: the dashboard and their GCF results,
- * each program's attendance and goals, and each course with its lessons.
+ * The pages a fellow can open, as their sidebar lists them: the dashboard, their GCF results when
+ * one of their programs asks for the GCF, each program's attendance and goals, and each course
+ * with its lessons.
  */
 export function fellowPageRows({ scope }: { scope: SearchScope }): SearchRow[] {
-  const rows: SearchRow[] = [
-    row("page:dashboard", "pages", "Dashboard", null, "/dashboard"),
-    row("page:gcf", "pages", "My GCF", null, gcfHref()),
-  ];
+  const rows: SearchRow[] = [row("page:dashboard", "pages", "Dashboard", null, "/dashboard")];
+  if (scope.programs.some((program) => program.gcfRequired)) {
+    rows.push(row("page:gcf", "pages", "My GCF", null, gcfHref()));
+  }
 
   for (const program of scope.programs) {
     const context = programContext(scope, program.id);

@@ -97,7 +97,9 @@ export type PromptStanding = {
   /** `arrivalSentence`, or null when there are too few check-ins for an average. */
   arrivals: string | null;
   courses: PromptCourse[];
-  gcf: { kind: "PROCTORED" | "MOCK"; score: number; possible: number | null; takenOn: Day }[];
+  /** Null for a program that does not ask for the GCF, so the summary is told nothing of it. */
+  gcf:
+    { kind: "PROCTORED" | "MOCK"; score: number; possible: number | null; takenOn: Day }[] | null;
   /** Every completed session, newest first. */
   sessions: { heldOn: Day; temperature: number | null }[];
 };
@@ -253,13 +255,15 @@ function standingLines(standing: PromptStanding): string[] {
     );
   }
 
-  lines.push("", "### GCF");
-  if (standing.gcf.length === 0) lines.push("No GCF results recorded.");
-  for (const attempt of standing.gcf) {
-    const kind = attempt.kind === "PROCTORED" ? "Proctored" : "Mock";
-    const score =
-      attempt.possible === null ? `${attempt.score}` : `${attempt.score} of ${attempt.possible}`;
-    lines.push(`- ${attempt.takenOn}: ${kind}, ${score}.`);
+  if (standing.gcf !== null) {
+    lines.push("", "### GCF");
+    if (standing.gcf.length === 0) lines.push("No GCF results recorded.");
+    for (const attempt of standing.gcf) {
+      const kind = attempt.kind === "PROCTORED" ? "Proctored" : "Mock";
+      const score =
+        attempt.possible === null ? `${attempt.score}` : `${attempt.score} of ${attempt.possible}`;
+      lines.push(`- ${attempt.takenOn}: ${kind}, ${score}.`);
+    }
   }
 
   lines.push("", "### Coaching sessions held");

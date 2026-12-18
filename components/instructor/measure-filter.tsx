@@ -29,6 +29,7 @@ const COVERS: Record<Measure, string> = {
   deadlines: "Every Deadlines Hit",
   submissions: "Every Assignments Submitted",
   completion: "Every Graded … Completed",
+  gcf: "Passing Sittings",
 };
 
 /**
@@ -47,18 +48,27 @@ const COVERS: Record<Measure, string> = {
  * **The last ticked measure cannot be unticked.** A grid reading no measure would file every
  * fellow under too early to say, which answers no question.
  */
-export function MeasureFilter() {
+export function MeasureFilter({
+  offered = MEASURES,
+}: {
+  /** The measures this program has. GCF is one only for a program that asks for the GCF. */
+  offered?: readonly Measure[];
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const chosen = chosenMeasures(searchParams.get(MEASURES_PARAM));
-  const narrowed = chosen.size < MEASURES.length;
+  // A remembered choice holding none of the measures offered reads as all of them, as the grid does.
+  const asked = chosenMeasures(searchParams.get(MEASURES_PARAM));
+  const kept = offered.filter((measure) => asked.has(measure));
+  const chosen = new Set(kept.length > 0 ? kept : offered);
+  const chosenOffered = [...chosen];
+  const narrowed = chosenOffered.length < offered.length;
 
-  // Every measure is written as no parameter at all, so the plain address stays the default.
+  // Every offered measure is written as no parameter at all, so the plain address stays the default.
   function choose(next: ReadonlySet<Measure>) {
     const params = new URLSearchParams(searchParams.toString());
-    if (next.size === MEASURES.length) params.delete(MEASURES_PARAM);
-    else params.set(MEASURES_PARAM, MEASURES.filter((measure) => next.has(measure)).join(","));
+    if (offered.every((measure) => next.has(measure))) params.delete(MEASURES_PARAM);
+    else params.set(MEASURES_PARAM, offered.filter((measure) => next.has(measure)).join(","));
     rememberPerformanceFilter("measures", params.get(MEASURES_PARAM), pathname);
     const query = params.toString();
     router.replace(query ? `?${query}` : "?", { scroll: false });
@@ -82,7 +92,7 @@ export function MeasureFilter() {
             aria-label="Choose which measures to read"
           >
             <SlidersHorizontal data-icon="inline-start" />
-            {narrowed ? `${chosen.size} of ${MEASURES.length} measures` : "All measures"}
+            {narrowed ? `${chosenOffered.length} of ${offered.length} measures` : "All measures"}
           </Button>
         }
       />
@@ -92,11 +102,11 @@ export function MeasureFilter() {
             Which measures place a fellow in a group. Columns of a measure left out stay on the grid
             and are never coloured.
           </DropdownMenuLabel>
-          {MEASURES.map((measure) => (
+          {offered.map((measure) => (
             <DropdownMenuCheckboxItem
               key={measure}
               checked={chosen.has(measure)}
-              disabled={chosen.has(measure) && chosen.size === 1}
+              disabled={chosen.has(measure) && chosenOffered.length === 1}
               onCheckedChange={(checked) => toggle(measure, checked)}
               // Kept open, since choosing measures is usually several presses in a row.
               closeOnClick={false}
@@ -111,7 +121,7 @@ export function MeasureFilter() {
         {narrowed && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => choose(new Set(MEASURES))}>
+            <DropdownMenuItem onClick={() => choose(new Set(offered))}>
               Read every measure
             </DropdownMenuItem>
           </>

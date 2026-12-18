@@ -17,6 +17,8 @@ import {
   type SummaryInput,
   type SummaryTheme,
 } from "../coaching";
+import { barsOf } from "@/lib/programs/bars";
+
 import { attendanceStandingFor, courseFiguresFor, type EnrollmentKey } from "./snapshot";
 import type {
   CoachingSummaryInput,
@@ -93,7 +95,7 @@ function later(a: string | null, b: Date | null): string | null {
 }
 
 async function readStanding(db: Tx, enrollment: EnrollmentKey, at: Date): Promise<PromptStanding> {
-  const [figures, attendance, gcf, sessions] = await Promise.all([
+  const [figures, attendance, gcf, sessions, program] = await Promise.all([
     courseFiguresFor(db, enrollment, at),
     attendanceStandingFor(db, enrollment, at),
     // The record's own GCF read, without `integrityFlagged`: a flag awaiting review is not a
@@ -108,6 +110,11 @@ async function readStanding(db: Tx, enrollment: EnrollmentKey, at: Date): Promis
       where: { enrollmentId: enrollment.id, endedAt: { not: null } },
       orderBy: [{ heldOn: "desc" }, { endedAt: "desc" }],
       select: { heldOn: true, temperature: true },
+    }),
+    // Whether the program asks for the GCF. While it does not, the summary is told nothing of it.
+    db.program.findUniqueOrThrow({
+      where: { id: enrollment.programId },
+      select: { performanceBars: true },
     }),
   ]);
 
@@ -141,12 +148,14 @@ async function readStanding(db: Tx, enrollment: EnrollmentKey, at: Date): Promis
         recentWork: recentWorkSentence(course.recent),
         recentChecks: recentChecksSentence(course.checks),
       })),
-    gcf: gcf.map((attempt) => ({
-      kind: attempt.kind,
-      score: attempt.score,
-      possible: attempt.scorePossible,
-      takenOn: schoolDayFromColumn(attempt.takenOn),
-    })),
+    gcf: !barsOf(program.performanceBars).gcf.required
+      ? null
+      : gcf.map((attempt) => ({
+          kind: attempt.kind,
+          score: attempt.score,
+          possible: attempt.scorePossible,
+          takenOn: schoolDayFromColumn(attempt.takenOn),
+        })),
     sessions: sessions.map((session) => ({
       heldOn: schoolDayFromColumn(session.heldOn),
       temperature: session.temperature,

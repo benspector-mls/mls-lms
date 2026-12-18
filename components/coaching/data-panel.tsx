@@ -36,6 +36,8 @@ export function DataPanel({
   today: SchoolDay;
 }) {
   if (item.kind === "TOPICS" && completed) return null;
+  // A program that does not ask for the GCF shows it nowhere, its coaching forms included.
+  if (item.kind === "GCF" && data.gcf === null) return null;
 
   return (
     <section className="flex flex-col gap-3">
@@ -45,7 +47,7 @@ export function DataPanel({
             {item.heading}
             {item.kind === "TOPICS" && ` · ${data.topics.length}`}
             {item.kind === "GOALS" && ` · ${data.goals.length}`}
-            {item.kind === "GCF" && ` · ${data.gcf.length}`}
+            {item.kind === "GCF" && ` · ${data.gcf?.length ?? 0}`}
           </h3>
           <Badge variant="outline" className="font-normal text-muted-foreground">
             {item.kind === "TOPICS" || item.kind === "GOALS" ? "Theirs" : "Staff only"}
@@ -88,7 +90,7 @@ function Panel({
         />
       );
     case "GCF":
-      return <GcfHistory attempts={data.gcf} />;
+      return <GcfHistory attempts={data.gcf ?? []} />;
     case "ATTENDANCE_CALENDAR":
       return (
         <div className="flex flex-col gap-3">

@@ -39,6 +39,7 @@ import {
 import { isMissing } from "@/lib/gradebook/summary";
 import { handedIn } from "@/lib/status";
 import { DISCIPLINES } from "@/lib/competencies";
+import { gcfReading } from "@/lib/gcf";
 import { newSessionSecret } from "@/lib/attendance/code";
 import {
   SCHEDULE_MAX_DAYS,
@@ -242,6 +243,8 @@ export const programsRouter = createTRPCRouter({
             enrollments: { where: { status: "ACTIVE", student: { testStudentNumber: null } } },
           },
         },
+        // Whether the program asks for the GCF, which decides whether GCF is in its menu at all.
+        performanceBars: true,
         // The caller's own enrollment, so a card can say they have left this one.
         enrollments: {
           where: { studentId: ctx.profile.id },
@@ -258,8 +261,10 @@ export const programsRouter = createTRPCRouter({
       },
     });
 
-    return programs.map(({ instructors, enrollments, ...program }) => ({
+    return programs.map(({ instructors, enrollments, performanceBars, ...program }) => ({
       ...program,
+      /** Whether this program asks for the GCF; while it does not, GCF appears nowhere in it. */
+      gcfRequired: barsOf(performanceBars).gcf.required,
       instructs: isAdmin || instructors.length > 0,
       /** Null when the caller is not a fellow of this program — an instructor, or an admin. */
       enrolledAs: enrollments[0]?.status ?? null,
@@ -439,18 +444,21 @@ export const programsRouter = createTRPCRouter({
           fellow's own schedule and carries no program, so somebody who repeats a year has one history
           rather than two halves of it — see `gcfHref` for the same decision about the address.
         */
-        ctx.db.gcfAttempt.findMany({
-          where: { studentId: input.studentId },
-          orderBy: { takenOn: "desc" },
-          select: {
-            id: true,
-            kind: true,
-            score: true,
-            scorePossible: true,
-            takenOn: true,
-            integrityFlagged: true,
-          },
-        }),
+        // Read only for a program that asks for the GCF; for any other, GCF is nowhere on the record.
+        !barsOf(enrollment.program.performanceBars).gcf.required
+          ? null
+          : ctx.db.gcfAttempt.findMany({
+              where: { studentId: input.studentId },
+              orderBy: { takenOn: "desc" },
+              select: {
+                id: true,
+                kind: true,
+                score: true,
+                scorePossible: true,
+                takenOn: true,
+                integrityFlagged: true,
+              },
+            }),
       ]);
 
       const { performanceBars, ...program } = enrollment.program;
@@ -775,6 +783,24 @@ export const programsRouter = createTRPCRouter({
       }
 
       /*
+        Every fellow's GCF sittings, for a program that asks for the GCF. Over the whole record
+        whatever the dates: a passing sitting stays passed, and a fortnight usually holds none.
+      */
+      const bars = barsOf(program.performanceBars);
+      const gcfAttempts = bars.gcf.required
+        ? await ctx.db.gcfAttempt.findMany({
+            where: { studentId: { in: studentIds } },
+            select: {
+              studentId: true,
+              kind: true,
+              score: true,
+              scorePossible: true,
+              integrityFlagged: true,
+            },
+          })
+        : [];
+
+      /*
         Attendance, by `summarize` and the drift rule's window count, exactly as the fellow's record
         reads it: the settled sessions inside the dates, less any the fellow was excused for. A
         session that has not settled is not counted; see `recentAttendance`.
@@ -814,7 +840,7 @@ export const programsRouter = createTRPCRouter({
         /** A finished program is read across every course by default; see `defaultCourseIds`. */
         programArchived: program.archivedAt !== null,
         /** The program's bar for each figure, which every cell is colored against. */
-        bars: barsOf(program.performanceBars),
+        bars,
         fellows: enrollments.map((enrollment) => {
           const studentId = enrollment.student.id;
           const summary = summaryByEnrollment.get(enrollment.id)!;
@@ -832,6 +858,13 @@ export const programsRouter = createTRPCRouter({
              * across courses are `standingAcross` over whichever are shown.
              */
             courses: readingsByStudent.get(studentId)!,
+            /** Passing sittings against the requirement, or null for a program without one. */
+            gcf: bars.gcf.required
+              ? gcfReading(
+                  gcfAttempts.filter((attempt) => attempt.studentId === studentId),
+                  bars.gcf,
+                )
+              : null,
           };
         }),
       };
@@ -1225,6 +1258,27 @@ export const programsRouter = createTRPCRouter({
         })),
       ];
 
+      /*
+        Every fellow's GCF sittings, for a program that asks for the GCF: the passing ones against
+        its minimum by the end, over the whole record. See `gcfReading`.
+      */
+      const gcfAttempts = bars.gcf.required
+        ? await ctx.db.gcfAttempt.findMany({
+            where: { studentId: { in: studentIds } },
+            orderBy: { takenOn: "asc" },
+            select: {
+              studentId: true,
+              kind: true,
+              score: true,
+              scorePossible: true,
+              takenOn: true,
+              integrityFlagged: true,
+            },
+          })
+        : [];
+      const gcfOf = (studentId: string) =>
+        gcfAttempts.filter((attempt) => attempt.studentId === studentId);
+
       const fellows = enrollments.map((enrollment) => {
         const term = termTallies(enrollment.id, enrollment.student.id);
         const recent = recentTallies(enrollment.id, enrollment.student.id);
@@ -1232,6 +1286,8 @@ export const programsRouter = createTRPCRouter({
           enrollmentId: enrollment.id,
           cohortId: enrollment.cohortId,
           student: enrollment.student,
+          /** Passing sittings against the requirement, or null for a program without one. */
+          gcf: bars.gcf.required ? gcfReading(gcfOf(enrollment.student.id), bars.gcf) : null,
           figures: figureList.map((figure) => {
             const isAttendance = figure.key === "attendance" || figure.key === "arrivals";
             // The attendance shares keep the drift rule's minimum; see `sessionShareOf`.
@@ -1384,7 +1440,18 @@ export const programsRouter = createTRPCRouter({
           >
         >;
 
-        detail = { days, history, rates, items };
+        /* Their sittings in the order sat, each marked by whether it reached its kind's target. */
+        const sittings = gcfOf(studentId).map((attempt) => ({
+          takenOn: schoolDayFromColumn(attempt.takenOn),
+          kind: attempt.kind,
+          score: attempt.score,
+          integrityFlagged: attempt.integrityFlagged,
+          passed:
+            !attempt.integrityFlagged &&
+            attempt.score >= (attempt.kind === "PROCTORED" ? bars.gcf.proctored : bars.gcf.mock),
+        }));
+
+        detail = { days, history, rates, items, sittings };
       }
 
       return {
@@ -1398,6 +1465,8 @@ export const programsRouter = createTRPCRouter({
         programArchived,
         /** The year's work by kind: what is due so far, the estimate, and the total projected with. */
         totals,
+        /** The program's GCF requirement; GCF is drawn only while `required` is true. */
+        gcf: bars.gcf,
         fellows,
         /** Present when one fellow was asked about. */
         detail,
@@ -1706,6 +1775,7 @@ export const programsRouter = createTRPCRouter({
             ...stored,
             ...input.bars,
             completion: { ...storedCompletion, ...input.bars.completion },
+            gcf: { ...asRecord(stored.gcf), ...input.bars.gcf },
           },
         },
         select: { id: true, performanceBars: true },

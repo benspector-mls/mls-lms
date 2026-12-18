@@ -90,6 +90,7 @@ import {
   gradebookHref,
   gradingQueueHref,
   gcfHref,
+  programGcfHref,
   adminLessonsHref,
   courseLessonsHref,
   instructorLessonsHref,
@@ -423,7 +424,8 @@ function useBreadcrumbs(
       // The four tabs get no crumb of their own, the rule Attendance's tabs follow: the strip on
       // the page already says which is open, and the label a reader wants is the screen's.
       crumbs.push({ label: "Fellows" });
-    } else if (programRest[0] === "cohorts") crumbs.push({ label: "Cohorts" });
+    } else if (programRest[0] === "gcf") crumbs.push({ label: "GCF" });
+    else if (programRest[0] === "cohorts") crumbs.push({ label: "Cohorts" });
     else if (programRest[0] === "instructors") crumbs.push({ label: "Instructors" });
     else if (programRest[0] === "settings") crumbs.push({ label: "Settings" });
     else if (programRest[0] === "students") {
@@ -948,14 +950,15 @@ function CourseViewPanel({
 }
 
 /**
- * The three views a program has, in the order they are offered.
+ * The views a program has, in the order they are offered.
  *
- * Attendance leads, and it is the only item in either group touched at a fixed time every single
- * morning — being findable without thinking is most of what it needs. Fellows is second: the
- * roster an instructor opens to find one fellow by name, and beside it as tabs the Performance and
- * Coaching readings the cohort meeting is run from. The settings are last because they are read at
- * the start of a year and rarely after, and that is where enrolling fellows and placing them in
- * cohorts sit, beside the courses and the instructors.
+ * Fellows leads: the roster an instructor opens to find one fellow by name, and beside it as tabs
+ * the Performance, Trends and Coaching readings the cohort meeting is run from. Attendance is
+ * second, touched at a fixed time every morning. GCF is third, and **offered only by a program
+ * that asks for the GCF**: the results belong to the fellow across the whole program rather than
+ * to any one course, and a program without the requirement has nothing to show. The settings are
+ * last because they are read at the start of a year and rarely after, and that is where enrolling
+ * fellows and placing them in cohorts sit, beside the courses and the instructors.
  *
  * **Fellows is one view with tabs rather than a view per tab**, because both jobs an instructor
  * comes here for begin from the same list of people, and each tab has an address of its own so a
@@ -963,8 +966,9 @@ function CourseViewPanel({
  * rather than a reading of the fellows.
  */
 const PROGRAM_VIEWS = [
-  { title: "Attendance", href: attendanceHref, icon: CalendarCheck, segment: "attendance" },
   { title: "Fellows", href: fellowsHref, icon: Users, segment: "fellows" },
+  { title: "Attendance", href: attendanceHref, icon: CalendarCheck, segment: "attendance" },
+  { title: "GCF", href: programGcfHref, icon: Gauge, segment: "gcf" },
   { title: "Settings", href: programSettingsHref, icon: Settings, segment: "settings" },
 ] as const;
 
@@ -1002,6 +1006,9 @@ function MainNav({
   const pathname = usePathname();
   const activeCourseId = useActiveCourseId();
   const activeProgramId = useActiveProgramId();
+  const trpc = useTRPC();
+  // Already fetched for the breadcrumb, so this reads the cache: whether a program asks for the GCF.
+  const { data: programs } = useSuspenseQuery(trpc.programs.listMine.queryOptions());
 
   if (role === "student") {
     return (
@@ -1097,7 +1104,11 @@ function MainNav({
             to a question already answered.
           */}
           <SidebarMenu>
-            {PROGRAM_VIEWS.map((view) => (
+            {PROGRAM_VIEWS.filter(
+              (view) =>
+                view.segment !== "gcf" ||
+                programs.some((program) => program.id === navProgramId && program.gcfRequired),
+            ).map((view) => (
               <SidebarMenuItem key={view.segment}>
                 <SidebarMenuButton
                   isActive={isActiveProgramView(pathname, navProgramId, view.segment)}
@@ -1380,6 +1391,11 @@ function StudentPrograms({ courses, pathname }: { courses: StudentCourse[]; path
  * which would be claiming a result belonged to that year.
  */
 function StudentGcf({ pathname }: { pathname: string }) {
+  const trpc = useTRPC();
+  const { data: programs } = useSuspenseQuery(trpc.programs.listMine.queryOptions());
+  // Offered only to a fellow one of whose programs asks for the GCF; see `GcfRequirement`.
+  if (!programs.some((program) => program.enrolledAs !== null && program.gcfRequired)) return null;
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>

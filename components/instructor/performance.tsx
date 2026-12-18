@@ -34,6 +34,7 @@ import {
   comparison,
   completedTitle,
   COURSES_PARAM,
+  gcfBand,
   MEASURE_LABEL,
   MEASURES,
   MEASURES_PARAM,
@@ -148,7 +149,18 @@ export function ProgramPerformance({
 
   // The measure filter, read the same way: arithmetic here, not a request.
   const measuresParam = searchParams.get(MEASURES_PARAM);
-  const measures = React.useMemo(() => chosenMeasures(measuresParam), [measuresParam]);
+  /*
+    Only the measures this program has: GCF is one only while the program asks for the GCF. A
+    remembered choice holding nothing this program has reads every measure it has instead, as an
+    address naming no measure does.
+  */
+  const gcfRequired = data.bars.gcf.required;
+  const measures = React.useMemo(() => {
+    const offered = MEASURES.filter((measure) => measure !== "gcf" || gcfRequired);
+    const chosen = chosenMeasures(measuresParam);
+    const kept = offered.filter((measure) => chosen.has(measure));
+    return new Set(kept.length > 0 ? kept : offered);
+  }, [measuresParam, gcfRequired]);
 
   const grouped = searchParams.get(GROUPS_PARAM) !== UNGROUPED;
   const cohortParam = searchParams.get("cohort");
@@ -157,7 +169,14 @@ export function ProgramPerformance({
     () =>
       data.fellows.map((fellow): Fellow => ({
         ...fellow,
-        standing: standingAcross(fellow.attendance, courses, fellow.courses, data.bars, measures),
+        standing: standingAcross(
+          fellow.attendance,
+          courses,
+          fellow.courses,
+          data.bars,
+          measures,
+          fellow.gcf,
+        ),
       })),
     [data.fellows, courses, data.bars, measures],
   );
@@ -348,7 +367,8 @@ function GroupingHelp({
   bars: Bars;
   programId: string;
 }) {
-  const narrowed = measures.size < MEASURES.length;
+  // Against the measures this program has, so a program without the GCF is not read as narrowed.
+  const narrowed = measures.size < MEASURES.filter((m) => m !== "gcf" || bars.gcf.required).length;
 
   return (
     <Popover>
@@ -801,6 +821,42 @@ function columnsFor(
           share: sessionShareOf,
         }),
     },
+    /*
+      Passing sittings against what the program asks for so far: the smaller of the sittings taken
+      and its minimum, so one sitting passed reads "1 of 1". Over the fellow's whole record
+      whatever the dates, so it carries no arrow. Drawn only for a program that asks for the GCF.
+    */
+    ...(bars.gcf.required
+      ? [
+          {
+            key: "gcf",
+            band: { key: "gcf", label: "GCF", name: "GCF" },
+            measure: "gcf" as const,
+            title: "Passing Sittings",
+            // Furthest short of what is needed so far first, then fewest passing among equals.
+            sortValue: (f: Fellow) =>
+              f.gcf && f.gcf.taken > 0 ? f.gcf.passing - f.gcf.of + f.gcf.passing / 1000 : null,
+            render: (f: Fellow): CellContent => {
+              const reading = f.gcf;
+              if (!reading || reading.taken === 0) return EMPTY("not sat yet");
+              const band = gcfBand(reading);
+              return {
+                value: `${reading.passing} of ${reading.of}`,
+                detail: `${reading.taken} ${reading.taken === 1 ? "sitting" : "sittings"}`,
+                ...(band === null
+                  ? {}
+                  : {
+                      band,
+                      reason:
+                        band === "green"
+                          ? `At or above ${bars.gcf.proctored} proctored or ${bars.gcf.mock} mock in every sitting needed so far`
+                          : `Fewer sittings at or above ${bars.gcf.proctored} proctored or ${bars.gcf.mock} mock than needed so far`,
+                    }),
+              };
+            },
+          },
+        ]
+      : []),
     ...workColumns(allCourses, categories, (f) => f.standing, bars, wholeTerm),
   ];
 
@@ -899,8 +955,14 @@ function columnsFor(
  */
 function MeetingSummary({ shares, courses }: { shares: MeetingShare[]; courses: Course[] }) {
   const groups = [
-    { title: "Program", shares: shares.filter((share) => share.measure === "attendance") },
-    { title: "Coursework", shares: shares.filter((share) => share.measure !== "attendance") },
+    {
+      title: "Program",
+      shares: shares.filter((share) => share.measure === "attendance" || share.measure === "gcf"),
+    },
+    {
+      title: "Coursework",
+      shares: shares.filter((share) => share.measure !== "attendance" && share.measure !== "gcf"),
+    },
   ].filter((group) => group.shares.length > 0);
   /*
     A course with no released work has no figure on any row, and the attendance rows have none in

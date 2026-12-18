@@ -40,7 +40,10 @@ import {
   type Projection,
   type Tally,
   type TrajectoryState,
+  gcfSentence,
+  gcfState,
 } from "@/lib/programs/trajectory";
+import type { GcfReading } from "@/lib/gcf";
 import { addSchoolDays, formatSchoolDayShort, type SchoolDay } from "@/lib/school-time";
 import {
   offeredLevels,
@@ -227,9 +230,93 @@ export function FellowTrajectory({ data, id }: { data: Trajectory; id?: string }
               />
             ),
           )}
+          {fellow.gcf && (
+            <GcfCard
+              reading={fellow.gcf}
+              requirement={data.gcf}
+              sittings={detail.sittings}
+              weeksRemaining={data.weeksRemaining}
+            />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The fellow's GCF against the program's requirement: one box per sitting in the order sat, and a
+ * dashed box for each passing sitting still needed. A sitting with an integrity flag is drawn and
+ * marked, and never counts.
+ */
+function GcfCard({
+  reading,
+  requirement,
+  sittings,
+  weeksRemaining,
+}: {
+  reading: GcfReading;
+  requirement: Trajectory["gcf"];
+  sittings: Detail["sittings"];
+  weeksRemaining: number;
+}) {
+  const needed = Math.max(0, requirement.minimum - reading.passing);
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">GCF</h3>
+        <StatePill state={gcfState(reading, weeksRemaining)} />
+      </div>
+      <ul className="flex flex-wrap gap-1.5" aria-label="GCF sittings, one box each">
+        {sittings.map((sitting, index) => {
+          const label = `${sitting.kind === "PROCTORED" ? "Proctored" : "Mock"}, ${formatSchoolDayShort(sitting.takenOn)}: ${sitting.score}${
+            sitting.integrityFlagged
+              ? ", integrity flag, not counted"
+              : sitting.passed
+                ? ", reached the score"
+                : ", under the score"
+          }`;
+          return (
+            <li key={`${sitting.takenOn}:${sitting.kind}:${index}`}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={label}
+                      className={cn(
+                        "grid size-8 place-items-center rounded-md text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring",
+                        sitting.integrityFlagged
+                          ? "bg-muted"
+                          : sitting.passed
+                            ? "bg-emerald-500/15"
+                            : "bg-destructive/15",
+                      )}
+                    />
+                  }
+                >
+                  {sitting.integrityFlagged ? "!" : sitting.passed ? "✓" : "✕"}
+                </TooltipTrigger>
+                <TooltipContent>{label}</TooltipContent>
+              </Tooltip>
+            </li>
+          );
+        })}
+        {Array.from({ length: needed }, (_, index) => (
+          <li
+            key={`needed-${index}`}
+            className="grid size-8 place-items-center rounded-md border border-dashed border-border text-xs text-muted-foreground"
+            aria-label="A passing sitting still needed"
+          >
+            {reading.passing + index + 1}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        ✓ reached the score · ✕ under it · ! integrity flag, not counted · dashed: still needed
+      </p>
+      <p className="text-sm">{gcfSentence(reading, requirement)}</p>
+    </div>
   );
 }
 
@@ -736,6 +823,8 @@ export function RosterTrajectory({
   }
   const carried = kept.size > 0 ? `?${kept.toString()}` : "";
   const figures = data.fellows[0]?.figures ?? [];
+  // The GCF column and its group are drawn only for a program that asks for the GCF.
+  const gcfOn = data.gcf.required;
 
   const sortOptions: SortOption[] = [
     { key: NAME, label: "Fellow", kind: "text", opens: "asc" },
@@ -746,6 +835,9 @@ export function RosterTrajectory({
       kind: "number",
       opens: "asc",
     })),
+    ...(gcfOn
+      ? [{ key: GCF, label: "GCF", kind: "number", opens: "asc" } satisfies SortOption]
+      : []),
   ];
   const appliedSort = offeredLevels(sort, sortOptions);
   const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
@@ -761,6 +853,12 @@ export function RosterTrajectory({
   const valueOf: Record<string, (fellow: Fellow) => SortValue> = {
     [NAME]: nameOf,
     [ON_TRACK]: onTrack,
+    // By state, as a figure's column is, then by how many of the minimum are passed.
+    [GCF]: (fellow) =>
+      fellow.gcf === null
+        ? null
+        : STATE_RANK[gcfState(fellow.gcf, data.weeksRemaining)] +
+          fellow.gcf.passing / Math.max(1, data.gcf.minimum),
   };
   for (const [index, figure] of figures.entries()) {
     valueOf[figure.key] = (fellow) => figureOrder(fellow.figures[index]?.projection ?? null);
@@ -785,8 +883,13 @@ export function RosterTrajectory({
       groupStarts.add(figure.key);
     }
   }
+  if (gcfOn) {
+    groups.push({ title: "Timed Problem Solving", span: 1 });
+    groupStarts.add(GCF);
+  }
 
-  const width = `calc(var(--fellow-w) + var(--narrow-w) + ${figures.length} * var(--figure-w))`;
+  const columnCount = figures.length + (gcfOn ? 1 : 0);
+  const width = `calc(var(--fellow-w) + var(--narrow-w) + ${columnCount} * var(--figure-w))`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -820,6 +923,7 @@ export function RosterTrajectory({
               {figures.map((figure) => (
                 <col key={figure.key} style={{ width: "var(--figure-w)" }} />
               ))}
+              {gcfOn && <col style={{ width: "var(--figure-w)" }} />}
             </colgroup>
             <TableHeader>
               <TableRow>
@@ -872,6 +976,20 @@ export function RosterTrajectory({
                     <span className="block text-muted-foreground">bar {figure.bar}%</span>
                   </TableHead>
                 ))}
+                {gcfOn && (
+                  <TableHead
+                    aria-sort={ariaSortFor(appliedSort, GCF)}
+                    className={cn(
+                      "h-auto py-1.5 align-bottom text-xs font-normal whitespace-normal",
+                      HEADER_EDGE,
+                    )}
+                  >
+                    <SortButton label="GCF" sortKey={GCF} sort={appliedSort} onSort={sortBy} />
+                    <span className="block text-muted-foreground">
+                      {data.gcf.minimum} at {data.gcf.proctored} or {data.gcf.mock} mock
+                    </span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -900,7 +1018,7 @@ export function RosterTrajectory({
                     </div>
                   </TableCell>
                   <TableCell className="text-sm tabular-nums">
-                    {onTrack(fellow)} of {fellow.figures.length}
+                    {onTrack(fellow)} of {fellow.figures.length + (fellow.gcf ? 1 : 0)}
                   </TableCell>
                   {fellow.figures.map((figure) => (
                     <RosterCell
@@ -910,6 +1028,13 @@ export function RosterTrajectory({
                       edge={groupStarts.has(figure.key)}
                     />
                   ))}
+                  {fellow.gcf && (
+                    <GcfCell
+                      reading={fellow.gcf}
+                      requirement={data.gcf}
+                      weeksRemaining={data.weeksRemaining}
+                    />
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -943,14 +1068,19 @@ const FIGURE_GROUP: Record<string, string> = {
 };
 
 const NAME = "name";
+const GCF = "gcf";
 const ON_TRACK = "on-track";
 
 /** The table opens with the fellows who have the fewest figures on track first. */
 const ROSTER_DEFAULT_SORT: SortLevel[] = [{ key: ON_TRACK, direction: "asc" }];
 
-/** How many of a fellow's figures are on pace to finish at or over their bar. */
-function onTrack(fellow: { figures: { projection: Projection | null }[] }): number {
-  return fellow.figures.filter((figure) => figure.projection?.state === "on-pace").length;
+/** How many of a fellow's figures are on pace to finish at or over their bar, the GCF included. */
+function onTrack(fellow: {
+  figures: { projection: Projection | null }[];
+  gcf: GcfReading | null;
+}): number {
+  const figures = fellow.figures.filter((figure) => figure.projection?.state === "on-pace").length;
+  return figures + (fellow.gcf?.met ? 1 : 0);
 }
 
 const STATE_RANK: Record<TrajectoryState, number> = {
@@ -1017,6 +1147,44 @@ function RosterCell({
         </TooltipTrigger>
         <TooltipContent className="max-w-sm text-left">
           {trajectorySentence(figure, weeksRemaining)}
+        </TooltipContent>
+      </Tooltip>
+    </TableCell>
+  );
+}
+
+/**
+ * A fellow's GCF against the program's requirement by its end: passing sittings of the minimum,
+ * on pace once it is met. Its sentence is one hover away, as every other cell's is.
+ */
+function GcfCell({
+  reading,
+  requirement,
+  weeksRemaining,
+}: {
+  reading: GcfReading;
+  requirement: Trajectory["gcf"];
+  weeksRemaining: number;
+}) {
+  const state = gcfState(reading, weeksRemaining);
+  const Icon = STATE_ICON[state];
+
+  return (
+    <TableCell className={cn("border-l-2 border-border p-0 tabular-nums", STATE_TONE[state])}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="flex w-full items-center gap-1 p-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"
+            />
+          }
+        >
+          <Icon className="size-3.5 shrink-0" aria-label={TRAJECTORY_STATE_LABEL[state]} />
+          {reading.passing} of {requirement.minimum}
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm text-left">
+          {gcfSentence(reading, requirement)}
         </TooltipContent>
       </Tooltip>
     </TableCell>

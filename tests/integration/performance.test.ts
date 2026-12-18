@@ -377,6 +377,7 @@ describe("sorting a roster into the Performance groups", () => {
       deadlines: 90,
       submitted: 85,
       completion: { MODULE: 60, PROJECT: 100, ASSESSMENT: 95 },
+      gcf: { required: true, proctored: 400, mock: 650, minimum: 3 },
     };
 
     it("reads the defaults before any are saved", async () => {

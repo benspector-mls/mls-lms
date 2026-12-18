@@ -1,3 +1,4 @@
+import type { GcfReading } from "@/lib/gcf";
 import { addSchoolDays, type SchoolDay } from "@/lib/school-time";
 
 import { underBar } from "./bars";
@@ -313,4 +314,28 @@ export function trajectoryQuery(query: TrajectoryQuery): {
       ASSESSMENT: parseTotal(query[TOTAL_PARAMS.ASSESSMENT]),
     },
   };
+}
+
+/**
+ * Where a fellow stands against the program's GCF requirement by its end.
+ *
+ * **On pace once the passing sittings reach the minimum**, and able to reach it until then, since
+ * a fellow can sit again at any point before the program ends. Out of reach only once it has.
+ */
+export function gcfState(reading: GcfReading, weeksRemaining: number): TrajectoryState {
+  if (reading.met) return "on-pace";
+  return weeksRemaining > 0 ? "reachable" : "out-of-reach";
+}
+
+/** The GCF requirement in words, for a fellow's record and a roster cell's hover. */
+export function gcfSentence(
+  reading: GcfReading,
+  requirement: { proctored: number; mock: number; minimum: number },
+): string {
+  const target = `${requirement.proctored} proctored or ${requirement.mock} mock`;
+  if (reading.met) {
+    return `Met: ${plural(reading.passing, "sitting")} at or above ${target}, of the ${requirement.minimum} the program asks for.`;
+  }
+  const more = requirement.minimum - reading.passing;
+  return `Needs ${plural(more, "more sitting")} at or above ${target}. ${reading.passing} of ${requirement.minimum} so far, from ${plural(reading.taken, "sitting")}.`;
 }

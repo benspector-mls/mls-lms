@@ -139,6 +139,14 @@ export function fellowsHref(programId: string, tab: FellowsTab = "roster"): stri
   return tab === "roster" ? base : `${base}/${tab}`;
 }
 
+/**
+ * The program's GCF results: every fellow's sittings, the import from CodeSignal, and a sitting
+ * recorded by hand. Only a program that asks for the GCF offers it; see `GcfRequirement`.
+ */
+export function programGcfHref(programId: string): string {
+  return `/instructor/programs/${programId}/gcf`;
+}
+
 /** The program's own settings: what it is, its courses, who instructs it, and how it ends. */
 export function programSettingsHref(programId: string): string {
   return `/instructor/programs/${programId}/settings`;

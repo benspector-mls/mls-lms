@@ -14,6 +14,7 @@ import {
   scaleLabel,
   sortByTakenOn,
   standingFor,
+  type GcfTargets,
   targetLabel,
   type GcfKind,
 } from "@/lib/gcf";
@@ -38,9 +39,9 @@ import type { RouterOutputs } from "@/trpc/types";
  * mock is raw test-case correctness out of however many tasks it had.
  */
 
-type Attempt = RouterOutputs["gcf"]["mine"][number];
+type Attempt = NonNullable<RouterOutputs["gcf"]["mine"]>["attempts"][number];
 
-export function GcfHistory({ attempts }: { attempts: Attempt[] }) {
+export function GcfHistory({ attempts, targets }: { attempts: Attempt[]; targets: GcfTargets }) {
   if (attempts.length === 0) {
     return (
       <EmptyState
@@ -55,7 +56,7 @@ export function GcfHistory({ attempts }: { attempts: Attempt[] }) {
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 sm:grid-cols-2">
         {GCF_KINDS.map((kind) => (
-          <StandingCard key={kind} kind={kind} attempts={attempts} />
+          <StandingCard key={kind} kind={kind} attempts={attempts} targets={targets} />
         ))}
       </div>
 
@@ -71,8 +72,16 @@ export function GcfHistory({ attempts }: { attempts: Attempt[] }) {
   );
 }
 
-function StandingCard({ kind, attempts }: { kind: GcfKind; attempts: Attempt[] }) {
-  const standing = standingFor(attempts, kind);
+function StandingCard({
+  kind,
+  attempts,
+  targets,
+}: {
+  kind: GcfKind;
+  attempts: Attempt[];
+  targets: GcfTargets;
+}) {
+  const standing = standingFor(attempts, kind, targets);
   const meta = GCF_KIND_META[kind];
   /*
     The scale, named once in the heading so the scores beneath do not each repeat it. Null where
@@ -122,7 +131,7 @@ function StandingCard({ kind, attempts }: { kind: GcfKind; attempts: Attempt[] }
               fraction of the marks rather than the bottom of the range.
             */}
             <p className="text-xs text-muted-foreground">
-              {standing.reached ? "At or above" : "Aiming for"} {targetLabel(kind)}
+              {standing.reached ? "At or above" : "Aiming for"} {targetLabel(kind, targets)}
               {/*
                 Where the scale *starts*, which the heading's maximum does not say. A proctored
                 200 is the floor rather than zero, so without this a 250 reads as a small fraction

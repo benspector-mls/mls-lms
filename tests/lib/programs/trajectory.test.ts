@@ -1,6 +1,8 @@
 import {
   crossingAfter,
   estimatedTotal,
+  gcfSentence,
+  gcfState,
   parseTotal,
   project,
   successesFor,
@@ -167,6 +169,22 @@ describe("trajectorySentence", () => {
     };
     expect(trajectorySentence(submitted, 16, 2)).toBe(
       "Needs 56 more of an expected 120 assignments to reach 75%. Only 54 are still to come, so at least 2 earlier assignments must be handed in late. Over the last 4 weeks they handed in 2 a week. The bar takes about 3.5 a week for the 16 weeks left, while about 3.4 new ones come due each week.",
+    );
+  });
+});
+
+describe("the GCF requirement by the end of the program", () => {
+  const requirement = { proctored: 389, mock: 600, minimum: 2 };
+
+  it("is on pace once met, reachable while weeks remain, and out of reach after", () => {
+    expect(gcfState({ passing: 2, taken: 3, of: 2, met: true }, 10)).toBe("on-pace");
+    expect(gcfState({ passing: 1, taken: 1, of: 1, met: false }, 10)).toBe("reachable");
+    expect(gcfState({ passing: 1, taken: 1, of: 1, met: false }, 0)).toBe("out-of-reach");
+  });
+
+  it("says how many more passing sittings the requirement takes", () => {
+    expect(gcfSentence({ passing: 1, taken: 3, of: 2, met: false }, requirement)).toBe(
+      "Needs 1 more sitting at or above 389 proctored or 600 mock. 1 of 2 so far, from 3 sittings.",
     );
   });
 });
