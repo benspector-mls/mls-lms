@@ -400,9 +400,13 @@ Open a fellow from the roster and their record has four tabs under their details
 
 - **Unread comments** — questions fellows have written on their work. They come first because a fellow with a question is stopped until somebody answers, while work awaiting a grade is finished work sitting still. **Mark resolved** takes a question off the list when it needs no written answer, such as one already handled in person.
 - **Grade all ungraded submissions** — a button that opens one queue holding every ungraded submission in the course, across all of its assignments.
-- **Past due** — assignments whose due date has passed, the longest overdue first.
-- **Not yet due** — assignments due later, the soonest first. Assignments with no due date come last.
+- **Past due** — assignments whose due date has passed.
+- **Not yet due** — assignments due later. Assignments with no due date come last when the list is ordered by due date.
 - **Resubmissions** — work handed in again after a grade was released. These fellows already have feedback, so grade the first submissions above before these.
+
+**Each assignment's row carries up to three figures** about its submissions that are waiting for a grade. The yellow figure is how many are waiting. The red figure is how many of those were handed in late, and it is left off when none were; a fellow who met an agreed extension is not counted as late. The grey figure is how many days ago the oldest of them was handed in. For a resubmission the days are counted from the last time the fellow resubmitted or pushed to it, so a resubmission the fellow keeps pushing to shows fewer days than it has actually waited. Each figure has its own icon: a page for the count, a clock with an alert mark for the late count, and an hourglass for the days. On a narrow screen each figure is the icon and the number alone, in the same colors.
+
+**Sort**, beside the filter, changes the order of the assignments inside each pile: by due date with the oldest first (the order the screen opens in), by due date with the newest first, the most submissions first, the most late submissions first, or the longest-waiting submission first. Your choice is remembered for each course, in the browser you made it in, and **Grade all ungraded submissions** opens its list with the assignments in the same order.
 
 Only piles with work in them appear; an empty pile is left off the screen. Each pile can be folded closed from its heading, and every pile is open again the next time you visit.
 
@@ -417,6 +421,8 @@ Because it is the first screen of a course, it is also where a course name takes
 Open an assignment to get its **queue**: every fellow down one side, the work and the review pane on the other. Tabs for All, To do, and Graded. From a fellow's name anywhere you get the other axis — **one fellow's whole record in this course**, every assignment including the ones they never started. A second screen, reached from the roster, is about the *person* rather than the work: their attendance, their cohort, their GCF results, and a row per course of the program. Its **Last few weeks** card, on the Trends tab, is a recent window rather than the term: the last few mornings by the same rule as the attendance screen's list, when they arrive in the morning, overall and by weekday, and whether each course's work has slipped, by the same rule as the gradebook's list.
 
 **All ungraded submissions** is the same queue given a longer list: every submission in the course that is waiting for a grade, whichever assignment it belongs to. Open it with **Grade all ungraded submissions** on Triage, or choose it in the assignment picker above a queue. It follows the cohort picker, so it holds your half of the roster when you have chosen a cohort.
+
+**Sort**, above the list in a queue, changes the order of the submissions: by status (the order a queue opens in, with work waiting for a grade first), by when the work was first handed in with the oldest or the newest first, or by name. Work still to grade always stays above work already graded, and each of those two groups is sorted on its own. On **All ungraded submissions** the menu orders the assignments instead, with the same five choices as Triage, and it shares the choice you made there; the submissions under each assignment stay in the order they were first handed in. Previous and Next in grading mode follow the order you chose, and the choice is remembered for every assignment's queue, in the browser you made it in.
 
 **When work was handed in.** Each row in a queue says how long ago the work last changed, such as "3 hrs ago". Hold the pointer over the row to read the exact times. The first line is when the fellow first handed the work in, which is the time a **Late** badge is judged against. A second line, **Latest activity**, appears when the work changed after that, for example when the fellow handed it in again.
 
