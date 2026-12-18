@@ -68,7 +68,7 @@ async function Trends({
         selection.kind === "all" ? "this program" : cohortSelectionLabel(selection, cohorts.cohorts)
       }`}
     >
-      <TrajectoryFilters data={data} />
+      <TrajectoryFilters data={data} states />
       <RosterTrajectory data={data} programId={programId} cohortName={cohortName} />
     </FellowsPage>
   );

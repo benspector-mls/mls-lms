@@ -110,28 +110,50 @@ export function StatePill({ state }: { state: TrajectoryState }) {
  * has come due; see `estimatedTotal`. A changed total is kept in the address, like the course
  * filter, so it survives a reload and can be linked, and it is saved nowhere else.
  */
-export function TrajectoryFilters({ data }: { data: Trajectory }) {
+export function TrajectoryFilters({
+  data,
+  states = false,
+}: {
+  data: Trajectory;
+  /** Whether to list the three states under the totals, for the Fellows › Trends table. */
+  states?: boolean;
+}) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-3">
       <h2 className="text-sm font-medium">Filters</h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div>
         <CourseFilter
           courses={data.courses}
           programArchived={data.programArchived}
           remember={false}
         />
-        {data.totals.map((entry) => (
-          // Keyed on the total too, so a new estimate from the server replaces what the box holds.
-          <TotalInput key={`${entry.category}:${entry.total}`} entry={entry} />
-        ))}
-        {data.totals.length > 0 && (
-          <p className="max-w-sm text-xs text-muted-foreground">
-            Estimated from the work due so far. Change a total to the number you expect, and every
-            projection uses it. Recent pace is a fellow&apos;s performance over the last{" "}
-            {TRAJECTORY_RULE.recentWeeks} weeks, up to today.
-          </p>
-        )}
       </div>
+      {data.totals.length > 0 && (
+        <div className="flex flex-wrap items-end gap-3">
+          {data.totals.map((entry) => (
+            // Keyed on the total too, so a new estimate from the server replaces what the box holds.
+            <TotalInput key={`${entry.category}:${entry.total}`} entry={entry} />
+          ))}
+        </div>
+      )}
+      {data.totals.length > 0 && (
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          Change a total to the number you expect, and every projection uses it.
+        </p>
+      )}
+      {states && (
+        <p className="flex flex-wrap gap-2 text-xs">
+          <StatePill state="on-pace" />
+          <StatePill state="reachable" />
+          <StatePill state="out-of-reach" />
+        </p>
+      )}
+      {data.totals.length > 0 && (
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          Estimated from the work due so far. Recent pace is a fellow&apos;s performance over the
+          last {TRAJECTORY_RULE.recentWeeks} weeks, up to today.
+        </p>
+      )}
     </section>
   );
 }
@@ -905,14 +927,10 @@ export function RosterTrajectory({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="flex flex-wrap gap-2 text-xs">
-        <StatePill state="on-pace" />
-        <StatePill state="reachable" />
-        <StatePill state="out-of-reach" />
-      </p>
       {sortConfirmation}
       <ExpandableFrame
         title="Trends"
+        fit
         actions={
           <SortMenu
             options={sortOptions}
