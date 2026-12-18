@@ -892,7 +892,7 @@ export const programsRouter = createTRPCRouter({
               status: "ACTIVE",
               student: { testStudentNumber: null },
             },
-        select: { id: true, student: { select: personSelect } },
+        select: { id: true, cohortId: true, student: { select: personSelect } },
       });
       const studentIds = enrollments.map((enrollment) => enrollment.student.id);
 
@@ -1230,6 +1230,7 @@ export const programsRouter = createTRPCRouter({
         const recent = recentTallies(enrollment.id, enrollment.student.id);
         return {
           enrollmentId: enrollment.id,
+          cohortId: enrollment.cohortId,
           student: enrollment.student,
           figures: figureList.map((figure) => {
             const isAttendance = figure.key === "attendance" || figure.key === "arrivals";

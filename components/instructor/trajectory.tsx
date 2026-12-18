@@ -8,14 +8,24 @@ import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { CourseFilter } from "@/components/instructor/course-filter";
 import { HelpTip } from "@/components/help-tip";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  stickyColumn,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { DRIFT_RULE } from "@/lib/attendance/summary";
 import { programStudentHref } from "@/lib/links";
-import { displayNameOf } from "@/lib/people";
+import { displayNameOf, initials } from "@/lib/people";
 import { underBar } from "@/lib/programs/bars";
 import { COURSES_PARAM } from "@/lib/programs/performance";
 import {
@@ -700,7 +710,16 @@ function ChartKey({ crossing }: { crossing: boolean }) {
  * to sort by it, or build a sort of several columns in the Sort panel. The table opens with the
  * fewest figures on track first, the count shown in its own column, and ties in name order.
  */
-export function RosterTrajectory({ data, programId }: { data: Trajectory; programId: string }) {
+export function RosterTrajectory({
+  data,
+  programId,
+  cohortName,
+}: {
+  data: Trajectory;
+  programId: string;
+  /** Cohort id to name, so a row prints a name rather than searching the list for one. */
+  cohortName: Map<string, string>;
+}) {
   const [sort, setSort] = useState<SortLevel[]>(ROSTER_DEFAULT_SORT);
 
   /*
@@ -749,18 +768,24 @@ export function RosterTrajectory({ data, programId }: { data: Trajectory; progra
     nameOf(a).localeCompare(nameOf(b)),
   );
 
-  const header = (key: string, label: string, bar?: number) => (
-    <th
-      key={key}
-      aria-sort={ariaSortFor(appliedSort, key)}
-      className="px-2 py-1 text-left align-bottom text-xs font-medium"
-    >
-      <SortButton label={label} sortKey={key} sort={appliedSort} onSort={sortBy} />
-      {bar !== undefined && (
-        <span className="block font-normal text-muted-foreground">bar {bar}%</span>
-      )}
-    </th>
-  );
+  /*
+    The run of columns under each group heading. The figures arrive in group order, so each group is
+    one run; a group with no figure, such as Content Mastery in a program with no projects or
+    assessments, draws no heading.
+  */
+  const groups: { title: string; span: number }[] = [];
+  const groupStarts = new Set<string>();
+  for (const figure of figures) {
+    const title = FIGURE_GROUP[figure.key] ?? "Other";
+    const last = groups[groups.length - 1];
+    if (last && last.title === title) last.span += 1;
+    else {
+      groups.push({ title, span: 1 });
+      groupStarts.add(figure.key);
+    }
+  }
+
+  const width = `calc(var(--fellow-w) + var(--narrow-w) + ${figures.length} * var(--figure-w))`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -782,45 +807,139 @@ export function RosterTrajectory({ data, programId }: { data: Trajectory; progra
           />
         }
       >
-        <div className="overflow-x-auto">
-          <table className="w-full border-separate border-spacing-1 text-sm">
-            <thead>
-              <tr>
-                {header(NAME, "Fellow")}
-                {header(ON_TRACK, "Figures On Track")}
-                {figures.map((figure) => header(figure.key, figure.title, figure.bar))}
-              </tr>
-            </thead>
-            <tbody>
+        {/*
+          `overflow-hidden` clips the table to this rounded border; without it the frozen column paints
+          square over the corners.
+        */}
+        <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
+          <Table className={cn("table-fixed", COLUMN_WIDTHS)} style={{ width }}>
+            <colgroup>
+              <col style={{ width: "var(--fellow-w)" }} />
+              <col style={{ width: "var(--narrow-w)" }} />
+              {figures.map((figure) => (
+                <col key={figure.key} style={{ width: "var(--figure-w)" }} />
+              ))}
+            </colgroup>
+            <TableHeader>
+              <TableRow>
+                <TableHead
+                  rowSpan={2}
+                  aria-sort={ariaSortFor(appliedSort, NAME)}
+                  className={cn(stickyColumn, "align-bottom")}
+                >
+                  <SortButton label="Fellow" sortKey={NAME} sort={appliedSort} onSort={sortBy} />
+                </TableHead>
+                <TableHead
+                  rowSpan={2}
+                  aria-sort={ariaSortFor(appliedSort, ON_TRACK)}
+                  className="h-auto py-1.5 align-bottom text-xs font-normal whitespace-normal"
+                >
+                  <SortButton
+                    label="Figures On Track"
+                    sortKey={ON_TRACK}
+                    sort={appliedSort}
+                    onSort={sortBy}
+                  />
+                </TableHead>
+                {groups.map((group) => (
+                  <TableHead
+                    key={group.title}
+                    colSpan={group.span}
+                    scope="colgroup"
+                    className={cn("h-7 text-xs", HEADER_EDGE)}
+                  >
+                    {group.title}
+                  </TableHead>
+                ))}
+              </TableRow>
+              <TableRow>
+                {figures.map((figure) => (
+                  <TableHead
+                    key={figure.key}
+                    aria-sort={ariaSortFor(appliedSort, figure.key)}
+                    className={cn(
+                      "h-auto py-1.5 align-bottom text-xs font-normal whitespace-normal",
+                      groupStarts.has(figure.key) && HEADER_EDGE,
+                    )}
+                  >
+                    <SortButton
+                      label={figure.title}
+                      sortKey={figure.key}
+                      sort={appliedSort}
+                      onSort={sortBy}
+                    />
+                    <span className="block text-muted-foreground">bar {figure.bar}%</span>
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map((fellow) => (
-                <tr key={fellow.enrollmentId}>
-                  <td className="pr-2 font-medium whitespace-nowrap">
-                    <Link
-                      href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
-                      className="hover:underline"
-                    >
-                      {nameOf(fellow)}
-                    </Link>
-                  </td>
-                  <td className="px-2 py-1.5 tabular-nums">
+                <TableRow key={fellow.enrollmentId}>
+                  <TableCell className={stickyColumn}>
+                    <div className="flex items-center gap-3">
+                      <Avatar className="size-8 max-sm:hidden">
+                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                          {initials(fellow.student.displayName)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="flex min-w-0 flex-col">
+                        <Link
+                          href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
+                          className="truncate font-medium hover:underline"
+                        >
+                          {nameOf(fellow)}
+                        </Link>
+                        <span className="truncate text-xs text-muted-foreground max-sm:hidden">
+                          {fellow.cohortId === null
+                            ? "No cohort"
+                            : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
+                        </span>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums">
                     {onTrack(fellow)} of {fellow.figures.length}
-                  </td>
+                  </TableCell>
                   {fellow.figures.map((figure) => (
                     <RosterCell
                       key={figure.key}
                       figure={figure}
                       weeksRemaining={data.weeksRemaining}
+                      edge={groupStarts.has(figure.key)}
                     />
                   ))}
-                </tr>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       </ExpandableFrame>
     </div>
   );
 }
+
+const COLUMN_WIDTHS =
+  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:13rem] sm:[--figure-w:8.5rem]";
+
+/**
+ * The line before each group of figure columns, drawn in the header as the Performance grid draws its
+ * band lines: a border on a cell of a sticky header is left behind when the header sticks, so the
+ * cell paints the line itself; see `HEADER_EDGE` in components/instructor/performance.tsx.
+ */
+const HEADER_EDGE =
+  "relative before:pointer-events-none before:absolute before:inset-y-0 before:-left-px before:border-l-2 before:border-border";
+
+/** The heading each figure's column sits under in the table's top row. */
+const FIGURE_GROUP: Record<string, string> = {
+  attendance: "Reliable Presence",
+  arrivals: "Reliable Presence",
+  deadlines: "Reliable Delivery",
+  submitted: "Reliable Delivery",
+  "completion:MODULE": "Reliable Delivery",
+  "completion:PROJECT": "Content Mastery",
+  "completion:ASSESSMENT": "Content Mastery",
+};
 
 const NAME = "name";
 const ON_TRACK = "on-track";
@@ -850,10 +969,22 @@ function figureOrder(projection: Projection | null): SortValue {
   return projection === null ? null : STATE_RANK[projection.state] + projection.finish;
 }
 
-function RosterCell({ figure, weeksRemaining }: { figure: Figure; weeksRemaining: number }) {
+function RosterCell({
+  figure,
+  weeksRemaining,
+  edge,
+}: {
+  figure: Figure;
+  weeksRemaining: number;
+  /** The first column of a group, which draws a line on its left. */
+  edge: boolean;
+}) {
   const projection = figure.projection;
+  const line = edge && "border-l-2 border-border";
   if (!projection) {
-    return <td className="px-2 py-1.5 text-muted-foreground">Not enough yet</td>;
+    return (
+      <TableCell className={cn(line, "text-xs text-muted-foreground")}>Not enough yet</TableCell>
+    );
   }
 
   let text = percent(projection.finish);
@@ -867,15 +998,13 @@ function RosterCell({ figure, weeksRemaining }: { figure: Figure; weeksRemaining
   const Icon = STATE_ICON[projection.state];
 
   return (
-    <td
-      className={cn("rounded-md p-0 whitespace-nowrap tabular-nums", STATE_TONE[projection.state])}
-    >
+    <TableCell className={cn(line, "p-0 tabular-nums", STATE_TONE[projection.state])}>
       <Tooltip>
         <TooltipTrigger
           render={
             <button
               type="button"
-              className="flex w-full items-center gap-1 px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex w-full items-center gap-1 p-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"
             />
           }
         >
@@ -889,6 +1018,6 @@ function RosterCell({ figure, weeksRemaining }: { figure: Figure; weeksRemaining
           {trajectorySentence(figure, weeksRemaining)}
         </TooltipContent>
       </Tooltip>
-    </td>
+    </TableCell>
   );
 }

@@ -56,6 +56,7 @@ async function Trends({
     }),
   );
   const count = data.fellows.length;
+  const cohortName = new Map(cohorts.cohorts.map((cohort) => [cohort.id, cohort.name]));
 
   return (
     <FellowsPage
@@ -68,7 +69,7 @@ async function Trends({
       }`}
     >
       <TrajectoryFilters data={data} />
-      <RosterTrajectory data={data} programId={programId} />
+      <RosterTrajectory data={data} programId={programId} cohortName={cohortName} />
     </FellowsPage>
   );
 }

@@ -110,7 +110,7 @@ export function myGoalsHref(programId: string): string {
  * The tabs of the Fellows screen, in the order they are offered. Each is an address: the roster is
  * the bare `fellows` address, and the rest sit one segment beneath it.
  */
-export const FELLOWS_TABS = ["roster", "performance", "coaching", "trends"] as const;
+export const FELLOWS_TABS = ["roster", "performance", "trends", "coaching"] as const;
 export type FellowsTab = (typeof FELLOWS_TABS)[number];
 
 /** What each Fellows tab is called, on its tab strip and in search. */
@@ -148,7 +148,7 @@ export function programSettingsHref(programId: string): string {
  * The tabs of a fellow's record, in the order they are offered. They are the Fellows screen's tabs
  * less the roster, because the record is one row of it. Performance is the bare record address.
  */
-export const RECORD_TABS = ["performance", "coaching", "trends", "tutor"] as const;
+export const RECORD_TABS = ["performance", "trends", "coaching", "tutor"] as const;
 export type RecordTab = (typeof RECORD_TABS)[number];
 
 /**
