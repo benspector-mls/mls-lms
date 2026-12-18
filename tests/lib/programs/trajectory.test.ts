@@ -1,10 +1,12 @@
 import {
+  allowanceLabel,
   crossingAfter,
   estimatedTotal,
   gcfSentence,
   gcfState,
   parseTotal,
   project,
+  spareOf,
   successesFor,
   trajectoryQuery,
   trajectorySentence,
@@ -144,17 +146,33 @@ describe("trajectorySentence", () => {
     projection,
   });
 
-  it("states the count needed from the sessions still to come", () => {
+  it("leads with the failures still allowed, then counts what the recent pace would use", () => {
     const projection = project({ done: 77, of: 110 }, { done: 14, of: 20 }, 80, 75, false);
     expect(trajectorySentence(attendance(projection), 16)).toBe(
-      "Needs 65 of the 80 remaining sessions (81%) to reach 75%. The recent pace of 70% finishes at 70%.",
+      "They can have 15 more absences among the 80 remaining sessions and still reach 75%. At the recent pace of 70% they would have about 24 more, 9 too many, finishing at 70%.",
     );
   });
 
   it("states how much room a fellow on pace has", () => {
     const projection = project({ done: 100, of: 110 }, { done: 19, of: 20 }, 80, 75, false);
     expect(trajectorySentence(attendance(projection), 16)).toBe(
-      "On pace to finish at 93%, against a bar of 75%. 38 more absences would still meet the bar.",
+      "They can have 38 more absences among the 80 remaining sessions and still reach 75%. At the recent pace of 95% they would have about 4 more, finishing at 93%.",
+    );
+  });
+
+  it("never counts more failures at the pace than the spare for a fellow on pace", () => {
+    // 70 + 0.7175 × 80 is 127.4 of 160, which prints as 80 percent, though the bar's count is 128.
+    const projection = project({ done: 70, of: 80 }, { done: 287, of: 400 }, 80, 80, false);
+    expect(projection!.state).toBe("on-pace");
+    expect(trajectorySentence({ ...attendance(projection), bar: 80 }, 16)).toBe(
+      "They can have 22 more absences among the 80 remaining sessions and still reach 80%. At the recent pace of 72% they would have about 22 more, finishing at 80%.",
+    );
+  });
+
+  it("counts the failures past the bar for a figure out of reach", () => {
+    const projection = project({ done: 40, of: 110 }, { done: 14, of: 20 }, 80, 75, false);
+    expect(trajectorySentence(attendance(projection), 16)).toBe(
+      "Out of reach: they already have 22 more absences than a bar of 75% allows over the year. A perfect record from today finishes at 63%.",
     );
   });
 
@@ -168,7 +186,83 @@ describe("trajectorySentence", () => {
       projection: project({ done: 34, of: 66 }, { done: 8, of: 12 }, 54, 75, true),
     };
     expect(trajectorySentence(submitted, 16, 2)).toBe(
-      "Needs 56 more of an expected 120 assignments to reach 75%. Only 54 are still to come, so at least 2 earlier assignments must be handed in late. Over the last 4 weeks they handed in 2 a week. The bar takes about 3.5 a week for the 16 weeks left, while about 3.4 new ones come due each week.",
+      "At least 2 earlier assignments must be handed in late to reach 75%, even if every one of the estimated 54 remaining assignments is handed in. At the recent pace of 67% they finish at 58%. Over the last 4 weeks they handed in 2 a week. The bar takes about 3.5 a week for the 16 weeks left, while about 3.4 new ones come due each week.",
+    );
+  });
+});
+
+describe("the failures still allowed", () => {
+  const reading = (
+    key: string,
+    projection: FigureReading["projection"],
+    options: { bar?: number; repairable?: boolean; estimated?: boolean; unit?: string } = {},
+  ): FigureReading => ({
+    key,
+    unit: options.unit ?? "session",
+    bar: options.bar ?? 75,
+    repairable: options.repairable ?? false,
+    estimated: options.estimated ?? false,
+    projection,
+  });
+
+  it("is the failures the bar allows over the year less those so far, whatever the pace", () => {
+    // 190 sessions at a bar of 75 allow 48 absences; 33 so far leaves 15, at either pace.
+    const slow = project({ done: 77, of: 110 }, { done: 10, of: 20 }, 80, 75, false)!;
+    const fast = project({ done: 77, of: 110 }, { done: 20, of: 20 }, 80, 75, false)!;
+    expect(spareOf(slow)).toBe(15);
+    expect(spareOf(fast)).toBe(15);
+  });
+
+  it("names the room left, none left, or how far past the bar a fellow is", () => {
+    const room = project({ done: 77, of: 110 }, { done: 14, of: 20 }, 80, 75, false);
+    expect(allowanceLabel(reading("attendance", room))).toBe("can miss 15");
+    expect(allowanceLabel(reading("arrivals", room))).toBe("can be late 15");
+    // 157 of 190 is the fewest that prints as 83 percent, and 77 + 80 is 157.
+    const none = project({ done: 77, of: 110 }, { done: 14, of: 20 }, 80, 83, false);
+    expect(allowanceLabel(reading("attendance", none, { bar: 83 }))).toBe("0 to spare");
+    const past = project({ done: 40, of: 110 }, { done: 14, of: 20 }, 80, 75, false);
+    expect(allowanceLabel(reading("deadlines", past))).toBe("22 too many");
+    expect(allowanceLabel(reading("attendance", null))).toBeNull();
+  });
+
+  it("calls a bar met once nothing is left to come, however far over it the fellow is", () => {
+    const done = project({ done: 4, of: 4 }, { done: 1, of: 1 }, 0, 75, true);
+    expect(allowanceLabel(reading("completion:MODULE", done, { repairable: true }))).toBe(
+      "bar met",
+    );
+  });
+
+  it("names one failure in the singular", () => {
+    // 190 sessions at a bar of 75 allow 48 absences; 47 so far leaves 1.
+    const projection = project({ done: 63, of: 110 }, { done: 20, of: 20 }, 80, 75, false);
+    expect(trajectorySentence(reading("attendance", projection), 16)).toMatch(
+      /^They can have 1 more absence among/,
+    );
+  });
+
+  it("leaves the pace out once no more work is expected", () => {
+    const projection = project({ done: 2, of: 4 }, { done: 0, of: 1 }, 0, 100, true);
+    expect(
+      trajectorySentence(
+        reading("submitted", projection, { repairable: true, bar: 100, unit: "assignment" }),
+        0,
+      ),
+    ).toBe(
+      "At least 2 earlier assignments must be handed in late to reach 100%, since no more are expected.",
+    );
+  });
+
+  it("names the earlier work to repair, and marks a count made from an estimated total", () => {
+    const projection = project({ done: 34, of: 66 }, { done: 8, of: 12 }, 54, 75, true);
+    expect(
+      allowanceLabel(reading("submitted", projection, { repairable: true, estimated: true })),
+    ).toBe("hand in ~2 late");
+    expect(allowanceLabel(reading("completion:PROJECT", projection, { repairable: true }))).toBe(
+      "resubmit 2",
+    );
+    const room = project({ done: 77, of: 110 }, { done: 14, of: 20 }, 80, 75, true);
+    expect(allowanceLabel(reading("completion:MODULE", room, { repairable: true }))).toBe(
+      "can leave 15 incomplete",
     );
   });
 });

@@ -29,9 +29,11 @@ import { displayNameOf, initials } from "@/lib/people";
 import { underBar } from "@/lib/programs/bars";
 import { COURSES_PARAM } from "@/lib/programs/performance";
 import {
+  allowanceLabel,
   crossingAfter,
   daysBetween,
   shareAfter,
+  spareOf,
   TOTAL_MAX,
   TOTAL_PARAMS,
   TRAJECTORY_RULE,
@@ -320,6 +322,10 @@ function GcfCard({
   );
 }
 
+/**
+ * One figure on a fellow's record: the roster cell's count as its first line, so the record and
+ * the Fellows › Trends grid say the same thing, then the chart or boxes, then the sentence.
+ */
 function FigureCard({
   figure,
   sentence,
@@ -329,12 +335,18 @@ function FigureCard({
   sentence: string;
   children: React.ReactNode;
 }) {
+  const allowance = allowanceLabel(figure);
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{figure.title}</h3>
         {figure.projection && <StatePill state={figure.projection.state} />}
       </div>
+      {allowance && (
+        <p className="text-2xl font-semibold tabular-nums">
+          {allowance.charAt(0).toUpperCase() + allowance.slice(1)}
+        </p>
+      )}
       {children}
       <p className="text-sm">{sentence}</p>
     </div>
@@ -789,10 +801,10 @@ function ChartKey({ crossing }: { crossing: boolean }) {
 /**
  * Every fellow by every figure: on pace, able to reach the bar, or out of reach.
  *
- * **A cell says the one number that matters for its state**: the finish for a fellow on pace, the
- * share of the remaining opportunities needed for one who can reach the bar, the earlier work to
- * repair when the work still to come is not enough, and the best finish for one out of reach.
- * Its sentence is one hover away.
+ * **A cell says how many more failures the bar allows**, such as "can miss 22", or how far past it
+ * the fellow is: "4 too many", or the earlier work to repair for a figure that can be repaired. The
+ * count reads no pace, so the cell's color carries the pace: an amber "can miss 22" is a fellow
+ * whose last four weeks, kept up, would use more than 22. Its sentence is one hover away.
  *
  * **Sorted by the shared table rules**, as the Performance and Coaching tables are: press a header
  * to sort by it, or build a sort of several columns in the Sort panel. The table opens with the
@@ -1089,15 +1101,22 @@ const STATE_RANK: Record<TrajectoryState, number> = {
   "on-pace": 2,
 };
 
+/** Larger than any count of sessions or work, so a figure's state always sorts before its count. */
+const STATE_STRIDE = 1_000_000;
+
 /**
  * A figure's place in its column's sort: by state first, out of reach before can reach the bar
- * before on pace, then by projected finish within a state. The state goes first because a finish
- * alone can put a fellow who can still reach the bar below one who cannot: a low recent pace with
- * many sessions left projects lower than a better pace with too few. A figure with nothing to read
- * is null, which the shared rules place last in either direction.
+ * before on pace, then within a state by the count the cell shows, fewest failures left first. The
+ * state goes first because the count reads no pace: a fellow with 22 absences left whose recent
+ * pace would use 28 needs attention before one with 5 left who has missed none this month. A figure
+ * with nothing to read is null, which the shared rules place last in either direction.
  */
 function figureOrder(projection: Projection | null): SortValue {
-  return projection === null ? null : STATE_RANK[projection.state] + projection.finish;
+  if (projection === null) return null;
+  const spare = spareOf(projection);
+  // A bar met with nothing left to come has a spare of 0, so it is placed after every other count.
+  const count = projection.remaining === 0 && spare >= 0 ? STATE_STRIDE - 1 : spare;
+  return STATE_RANK[projection.state] * STATE_STRIDE + count;
 }
 
 function RosterCell({
@@ -1118,14 +1137,6 @@ function RosterCell({
     );
   }
 
-  let text = percent(projection.finish);
-  if (projection.state === "out-of-reach") text = `best ${percent(projection.best)}`;
-  else if (projection.state === "reachable") {
-    text =
-      projection.repairs > 0
-        ? `repair ${projection.repairs}`
-        : `needs ${percent(projection.needed / projection.remaining)}`;
-  }
   const Icon = STATE_ICON[projection.state];
 
   return (
@@ -1143,7 +1154,7 @@ function RosterCell({
             className="size-3.5 shrink-0"
             aria-label={TRAJECTORY_STATE_LABEL[projection.state]}
           />
-          {text}
+          {allowanceLabel(figure)}
         </TooltipTrigger>
         <TooltipContent className="max-w-sm text-left">
           {trajectorySentence(figure, weeksRemaining)}

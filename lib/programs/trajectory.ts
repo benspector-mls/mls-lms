@@ -109,6 +109,19 @@ export function project(
 }
 
 /**
+ * How many more failures a fellow can have and still meet the bar: the failures the bar allows over
+ * the whole program, less those so far, and never more than the opportunities still to come. It
+ * reads no pace, so two fellows with the same record so far have the same count however the last
+ * four weeks went; the state says whether the pace uses it up.
+ *
+ * Negative once the failures so far are more than the bar allows. For a figure that cannot be
+ * repaired that is out of reach; for one that can, it is the earlier work to repair, `repairs`.
+ */
+export function spareOf(projection: Projection): number {
+  return projection.remaining - projection.needed;
+}
+
+/**
  * How many opportunities, every one a success, it takes before the whole-term share first meets
  * the bar. Zero when it already does, and null when the remaining opportunities are too few.
  */
@@ -193,24 +206,48 @@ export function parseTotal(value: string | undefined): number | undefined {
 type FigureWords = {
   /** What one more failure is called, in the plural: "absences". */
   shortfall: string;
+  /** What one failure is called: "absence". */
+  one: string;
+  /** A roster cell's count of failures still allowed: "can miss 12". */
+  allowsCell: (count: string) => string;
   /** How earlier work becomes a success, for a repairable figure. */
   repair?: string;
+  /** A roster cell's count of earlier work to repair, for a repairable figure. */
+  repairCell?: (count: string) => string;
+  /** What each remaining opportunity must be for a perfect record: "handed in". */
+  success?: string;
   /** What the fellow did each week, for a repairable figure's weekly rate. */
   rate?: string;
 };
 
 const FIGURE_WORDS: Record<string, FigureWords> = {
-  attendance: { shortfall: "absences" },
-  arrivals: { shortfall: "late arrivals" },
-  deadlines: { shortfall: "missed deadlines" },
+  attendance: { shortfall: "absences", one: "absence", allowsCell: (count) => `can miss ${count}` },
+  arrivals: {
+    shortfall: "late arrivals",
+    one: "late arrival",
+    allowsCell: (count) => `can be late ${count}`,
+  },
+  deadlines: {
+    shortfall: "missed deadlines",
+    one: "missed deadline",
+    allowsCell: (count) => `can miss ${count}`,
+  },
   submitted: {
     shortfall: "assignments not handed in",
+    one: "assignment not handed in",
+    allowsCell: (count) => `can skip ${count}`,
     repair: "handed in late",
+    repairCell: (count) => `hand in ${count} late`,
+    success: "handed in",
     rate: "handed in",
   },
   completion: {
     shortfall: "incomplete pieces of work",
+    one: "incomplete piece of work",
+    allowsCell: (count) => `can leave ${count} incomplete`,
     repair: "resubmitted and graded complete",
+    repairCell: (count) => `resubmit ${count}`,
+    success: "graded complete",
     rate: "had graded complete",
   },
 };
@@ -238,10 +275,34 @@ export type FigureReading = {
 };
 
 /**
- * One figure's projection in words: whether the fellow is on pace, and if not, what the bar takes.
+ * A roster cell's text: how many more failures the bar allows, or how far past it the fellow is.
+ * Null when nothing has been counted yet.
  *
- * **A count before a share.** "Needs 66 of the 80 remaining sessions" is what a fellow can act
- * on; the share follows in brackets for the reader comparing figures.
+ * **A count from an estimate is marked with "~"**: work still to come is the estimated total for
+ * the year until an instructor types one, and so are sessions in a program with no schedule.
+ */
+export function allowanceLabel(figure: FigureReading): string | null {
+  const projection = figure.projection;
+  if (!projection) return null;
+
+  const words = wordsFor(figure.key);
+  const spare = spareOf(projection);
+  const count = (value: number) => `${figure.estimated ? "~" : ""}${value}`;
+
+  if (projection.remaining === 0 && spare >= 0) return "bar met";
+  if (spare > 0) return words.allowsCell(count(spare));
+  if (spare === 0) return `${count(0)} to spare`;
+  if (figure.repairable && words.repairCell) return words.repairCell(count(-spare));
+  return `${count(-spare)} too many`;
+}
+
+/**
+ * One figure's projection in words: how many more failures the bar allows, and what the recent
+ * pace would do with them.
+ *
+ * **The count comes first.** "They can have 15 more absences among the 80 remaining sessions" is
+ * what a fellow can act on, and it is the number the roster cell shows. The pace follows as a count
+ * of the same failures, then as the share it finishes at.
  *
  * **A repairable figure says how much earlier work must be repaired** when the work still to
  * come cannot supply the bar alone, and, when the fellow's weekly rate is given, how many a week
@@ -256,35 +317,67 @@ export function trajectorySentence(
   if (!projection) return "Not enough to read yet.";
 
   const words = wordsFor(figure.key);
-  const { remaining, needed } = projection;
+  const { remaining, needed, pace, finish } = projection;
+  const spare = spareOf(projection);
   const remainingPhrase = `the ${figure.estimated ? "estimated " : ""}${plural(remaining, `remaining ${figure.unit}`)}`;
+  const failures = (count: number) => `${count} more ${count === 1 ? words.one : words.shortfall}`;
 
-  if (projection.state === "on-pace") {
-    const spare = remaining - needed;
-    const room =
-      spare > 0
-        ? `${spare} more ${words.shortfall} would still meet the bar.`
-        : `Any more ${words.shortfall} would put it under the bar.`;
-    return `On pace to finish at ${percent(projection.finish)}, against a bar of ${figure.bar}%. ${room}`;
+  if (spare < 0 && !figure.repairable) {
+    return `Out of reach: they already have ${figure.estimated ? "an estimated " : ""}${failures(-spare)} than a bar of ${figure.bar}% allows over the year. A perfect record from today finishes at ${percent(projection.best)}.`;
+  }
+  if (spare >= 0 && remaining === 0) {
+    return `Nothing more is expected, and they finish at ${percent(finish)}, meeting the bar of ${figure.bar}%.`;
   }
 
-  if (projection.state === "out-of-reach") {
-    return `Out of reach: a perfect record from today finishes at ${percent(projection.best)}, under the bar of ${figure.bar}%.`;
-  }
-
-  if (!figure.repairable) {
-    return `Needs ${needed} of ${remainingPhrase} (${percent(needed / remaining)}) to reach ${figure.bar}%. The recent pace of ${percent(projection.pace)} finishes at ${percent(projection.finish)}.`;
-  }
-
-  const parts = [
-    `Needs ${needed} more of an expected ${plural(projection.total, figure.unit)} to reach ${figure.bar}%.`,
-  ];
-  if (projection.repairs > 0) {
+  const parts: string[] = [];
+  if (spare > 0) {
     parts.push(
-      `Only ${remaining} are still to come, so at least ${plural(projection.repairs, `earlier ${figure.unit}`)} must be ${words.repair}.`,
+      `They can have ${failures(spare)} among ${remainingPhrase} and still reach ${figure.bar}%.`,
+    );
+  } else if (spare === 0) {
+    parts.push(
+      `They have no ${words.shortfall} to spare: any more among ${remainingPhrase} would put them under the bar of ${figure.bar}%.`,
+    );
+  } else {
+    parts.push(
+      `At least ${plural(projection.repairs, `earlier ${figure.unit}`)} must be ${words.repair} to reach ${figure.bar}%${
+        remaining > 0
+          ? `, even if every one of ${remainingPhrase} is ${words.success}.`
+          : ", since no more are expected."
+      }`,
     );
   }
-  if (weeklyRate !== undefined && weeksRemaining >= 1) {
+
+  if (spare < 0) {
+    // With nothing left to come the pace changes nothing, so the sentence stops at the repairs.
+    if (remaining > 0) {
+      parts.push(`At the recent pace of ${percent(pace)} they finish at ${percent(finish)}.`);
+    }
+  } else {
+    /*
+      The state compares the whole percent a screen prints, so a pace can meet the bar while its raw
+      count of failures is a fraction over the spare, or miss it while the count rounds down to the
+      spare. The count is held to the side of the spare that the state is on.
+    */
+    const expected = Math.round((1 - pace) * remaining);
+    if (projection.state === "on-pace") {
+      parts.push(
+        `At the recent pace of ${percent(pace)} they would have about ${Math.min(expected, spare)} more, finishing at ${percent(finish)}.`,
+      );
+    } else {
+      const atPace = Math.max(expected, spare + 1);
+      parts.push(
+        `At the recent pace of ${percent(pace)} they would have about ${atPace} more, ${atPace - spare} too many, finishing at ${percent(finish)}.`,
+      );
+    }
+  }
+
+  if (
+    figure.repairable &&
+    projection.state !== "on-pace" &&
+    weeklyRate !== undefined &&
+    weeksRemaining >= 1
+  ) {
     const weeks = Math.round(weeksRemaining);
     parts.push(
       `Over the last ${TRAJECTORY_RULE.recentWeeks} weeks they ${words.rate} ${perWeek(weeklyRate)} a week. The bar takes about ${perWeek(needed / weeksRemaining)} a week for the ${plural(weeks, "week")} left, while about ${perWeek(remaining / weeksRemaining)} new ones come due each week.`,
