@@ -376,18 +376,58 @@ export function GradingQueue({
     under each header stay in the server's order, first handed in first. The server sends both
     lists already arranged in their default order, so the default changes nothing.
   */
+  // `groupByAssignment` reads the course from each row's assignment, which this list's rows do
+  // not carry, because every row belongs to the one course the page is open on.
+  const ungradedGroups =
+    queue.kind === "ungraded"
+      ? groupByAssignment(
+          (matching as UngradedRow[]).map((row) => ({
+            ...row,
+            assignment: { ...row.assignment, courseId: queue.courseId },
+          })),
+        )
+      : [];
+  const liveAssignmentOrder = sortGroups(ungradedGroups, assignmentSort);
+
+  /*
+    The order of the assignments on the ungraded list is recorded when the list opens, and again
+    whenever an order or a cohort is chosen, and the list keeps that order while the instructor
+    works down it.
+
+    Three of the orders rank an assignment by its waiting work: how many submissions, how many are
+    late, and how long the oldest has waited. Every release changes those numbers. Ranked again on
+    each refresh, the assignment being graded would sink as it emptied, and by its last submission
+    it would sit at the bottom of the list. `advanceAfterApproval` would then find nothing below the
+    released row and search upward, onto the last row of the assignment above it, so the instructor
+    would land at the end of the list instead of on the next assignment in the order they chose.
+
+    An assignment the record does not hold, because its first submission arrived after the list
+    opened, goes after the ones it does hold, in the chosen order.
+  */
+  const orderKey = `${assignmentSort}:${cohorts.cohort}`;
+  const [recordedOrder, setRecordedOrder] = React.useState(() => ({
+    key: orderKey,
+    assignmentIds: liveAssignmentOrder.map((group) => group.assignmentId),
+  }));
+  if (recordedOrder.key !== orderKey) {
+    setRecordedOrder({
+      key: orderKey,
+      assignmentIds: liveAssignmentOrder.map((group) => group.assignmentId),
+    });
+  }
+
   let filtered: Row[];
   let ungradedOpening: Row | null = null;
   if (queue.kind === "ungraded") {
-    // `groupByAssignment` reads the course from each row's assignment, which this list's rows do
-    // not carry, because every row belongs to the one course the page is open on.
-    const withCourse = (matching as UngradedRow[]).map((row) => ({
-      ...row,
-      assignment: { ...row.assignment, courseId: queue.courseId },
-    }));
-    const groups = groupByAssignment(withCourse);
-    filtered = sortGroups(groups, assignmentSort).flatMap((group) => group.rows);
-    ungradedOpening = sortGroups(groups, openingAssignmentSort)[0]?.rows[0] ?? null;
+    const recordedIds = recordedOrder.assignmentIds;
+    const recorded = liveAssignmentOrder
+      .filter((group) => recordedIds.includes(group.assignmentId))
+      .sort((a, b) => recordedIds.indexOf(a.assignmentId) - recordedIds.indexOf(b.assignmentId));
+    const arrived = liveAssignmentOrder.filter(
+      (group) => !recordedIds.includes(group.assignmentId),
+    );
+    filtered = [...recorded, ...arrived].flatMap((group) => group.rows);
+    ungradedOpening = sortGroups(ungradedGroups, openingAssignmentSort)[0]?.rows[0] ?? null;
   } else {
     const arrange = (rows: Row[]) => sortQueueRows(rows, sort, rowLabel);
     filtered = [
@@ -502,6 +542,36 @@ export function GradingQueue({
       : (submissions.find((row) => row.id === selectedId) ??
         asideSubmissions.find((row) => row.id === selectedId) ??
         fallback);
+
+  /*
+    The list opens with the open submission at its middle. A link from triage, a fellow's record or
+    a colleague can name a row far down a long roster, and a list that opened at the top would
+    leave the instructor scrolling to find the row whose report is already showing beside it.
+
+    The list checks the open row again whenever the tab or the order changes, because each change
+    can move the row. The remembered tab and order are read from storage after the first render,
+    so the scroll made on opening can already be out of date one render later. The list also checks
+    whenever the open submission changes, because Next in grading mode, a release, or a toast's Open
+    button can open a row the list is not showing.
+
+    A row the list already shows, even in part, is left where it is, so a row the instructor has
+    just clicked does not move out from under the pointer.
+
+    Only the list's own box is scrolled. `scrollIntoView` would also scroll every scrollable box
+    around it, and could move the page.
+  */
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const openRowId = selected?.id ?? selectedFellow?.id ?? null;
+  React.useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>("[data-active]");
+    if (!list || !row) return;
+    const listBox = list.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const listBottom = listBox.top + list.clientHeight;
+    if (rowBox.bottom > listBox.top && rowBox.top < listBottom) return;
+    list.scrollTop += rowBox.top + rowBox.height / 2 - (listBox.top + list.clientHeight / 2);
+  }, [filter, sort, recordedOrder, openRowId]);
 
   /*
     The assignment whose extensions the button grants, or null when there is no button.
@@ -793,7 +863,7 @@ export function GradingQueue({
             `sr-only` spans, which are absolutely positioned and would otherwise resolve against
             the shell and stretch the window past a long roster instead of scrolling with it.
           */}
-          <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+          <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto p-2">
             {filtered.length === 0 && notStarted.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
                 <Inbox className="size-8 text-muted-foreground" />
@@ -867,7 +937,11 @@ export function GradingQueue({
                   who to chase finds them in one place.
                 */}
                 {notStarted.map((student) => (
-                  <li key={student.id} className="relative">
+                  <li
+                    key={student.id}
+                    data-active={selectedFellow?.id === student.id || undefined}
+                    className="relative"
+                  >
                     {/*
                       Selecting behind, the name linking above — the arrangement `SubmissionRow`
                       uses, and for the same reason: a link inside a button is not valid HTML.

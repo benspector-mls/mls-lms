@@ -112,7 +112,8 @@ export function SubmissionRow({
   const exactTimes = timeLines.length > 0 ? timeLines.join("\n") : undefined;
 
   return (
-    <li className="relative">
+    // `data-active` lets a list find its open row to scroll to it.
+    <li data-active={active || undefined} className="relative">
       {/*
         Selecting the row, drawn as a layer behind the content rather than wrapped around it.
 

@@ -110,11 +110,30 @@ export function AssignmentPicker({
     router.push(query ? `${href}?${query}` : href);
   }
 
+  /*
+    The list opens with the assignment the queue is on at its middle, so an instructor partway
+    through a course does not scroll past every earlier module to see where they are.
+
+    The scroll waits until the open has finished, because the popup's height limit comes from its
+    position beside the trigger, and until then the list may not be a scrolling box at all. Only
+    the list's own box is scrolled, because `scrollIntoView` would also scroll the page behind it.
+  */
+  const listRef = React.useRef<HTMLDivElement>(null);
+  function showSelected(open: boolean) {
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>("[data-selected]");
+    if (!open || !list || !item) return;
+    const listBox = list.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    list.scrollTop += itemBox.top + itemBox.height / 2 - (listBox.top + list.clientHeight / 2);
+  }
+
   return (
     <Combobox.Root
       items={groups}
       value={selected}
       onValueChange={(next) => choose(next?.id ?? null)}
+      onOpenChangeComplete={showSelected}
       itemToStringLabel={(choice: AssignmentChoice) => choice.title}
       isItemEqualToValue={(a: AssignmentChoice, b: AssignmentChoice) => a.id === b.id}
     >
@@ -149,7 +168,7 @@ export function AssignmentPicker({
             <Combobox.Empty className="px-2.5 py-3 text-sm text-muted-foreground empty:hidden">
               No assignment matches.
             </Combobox.Empty>
-            <Combobox.List className="overflow-y-auto p-1">
+            <Combobox.List ref={listRef} className="overflow-y-auto p-1">
               {(group: { value: string; label: string; items: AssignmentChoice[] }) => (
                 <Combobox.Group
                   key={group.value}
