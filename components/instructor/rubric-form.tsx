@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { rubricHref, rubricsHref, ruleSetHref } from "@/lib/links";
+import { rubricsHref, ruleSetHref } from "@/lib/links";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -62,9 +62,9 @@ export function RubricForm({ rubric }: { rubric: RubricData | null }) {
   const create = useMutation(
     trpc.rubrics.create.mutationOptions(
       settled({
-        onSuccess: (result) => {
+        onSuccess: () => {
           toast.success(`Saved ${name}.`);
-          router.push(rubricHref(result.id));
+          router.push(rubricsHref());
         },
       }),
     ),
@@ -72,10 +72,12 @@ export function RubricForm({ rubric }: { rubric: RubricData | null }) {
   const update = useMutation(
     trpc.rubrics.update.mutationOptions(
       settled({
-        onSuccess: (result) =>
+        onSuccess: (result) => {
           toast.success(
             result.changed ? `Saved ${name} as version ${result.version}.` : `Saved ${name}.`,
-          ),
+          );
+          router.push(rubricsHref());
+        },
       }),
     ),
   );
@@ -249,9 +251,9 @@ export function RuleSetForm({
   const create = useMutation(
     trpc.rubrics.createRuleSet.mutationOptions(
       settled({
-        onSuccess: (result) => {
+        onSuccess: () => {
           toast.success(`Saved ${name}.`);
-          router.push(ruleSetHref(result.id));
+          router.push(rubricsHref());
         },
       }),
     ),
@@ -259,10 +261,12 @@ export function RuleSetForm({
   const update = useMutation(
     trpc.rubrics.updateRuleSet.mutationOptions(
       settled({
-        onSuccess: (result) =>
+        onSuccess: (result) => {
           toast.success(
             result.changed ? `Saved ${name} as version ${result.version}.` : `Saved ${name}.`,
-          ),
+          );
+          router.push(rubricsHref());
+        },
       }),
     ),
   );
