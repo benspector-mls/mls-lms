@@ -7,6 +7,8 @@ import * as React from "react";
 import { SkillFigureCell, SkillRuleNote } from "@/components/instructor/skill-figure";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { CodeSpans } from "@/components/code-spans";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
   Table,
@@ -102,6 +104,7 @@ export function ProgramSkills({
     const own: Column = {
       key: `group:${group.id}`,
       title: group.name,
+      definition: "",
       kind: "group",
       group,
       detailFlags: group.id === writingGroup?.id,
@@ -112,11 +115,12 @@ export function ProgramSkills({
       own,
       ...group.skills.flatMap((skill): Column[] => {
         const column = (
-          item: { id: string; name: string; canonicalId: string },
+          item: { id: string; name: string; canonicalId: string; definition: string },
           kind: "skill" | "subSkill",
         ): Column => ({
           key: `${kind}:${item.id}`,
           title: item.name,
+          definition: item.definition,
           kind,
           group,
           detailFlags: item.canonicalId === WRITING_SKILL,
@@ -244,6 +248,7 @@ export function ProgramSkills({
                         <SpanningHead
                           key={skill.id}
                           title={skill.name}
+                          definition={skill.definition}
                           span={skill.subSkills.length + 1}
                           what={`the sub-skills in ${skill.name}`}
                           className="bg-muted/30"
@@ -336,6 +341,8 @@ type Row = {
 type Column = {
   key: string;
   title: string;
+  /** The skill's definition from the taxonomy, shown on hovering its heading. Empty for a group. */
+  definition: string;
   kind: "group" | "skill" | "subSkill";
   group: Group;
   /** Whether the cell prints the proofreading count: Technical Writing and its group only. */
@@ -379,13 +386,16 @@ function LeafHead({
       )}
     >
       <span className="flex items-center justify-between gap-1">
-        <SortButton
-          label={label}
-          sortLabel={column.title}
-          sortKey={column.key}
-          sort={sort}
-          onSort={onSort}
-        />
+        {/* "Total" sits beneath a heading that already shows the skill's definition. */}
+        <DefinitionTip definition={label === column.title ? column.definition : ""}>
+          <SortButton
+            label={label}
+            sortLabel={column.title}
+            sortKey={column.key}
+            sort={sort}
+            onSort={onSort}
+          />
+        </DefinitionTip>
         {expand && <ExpandButton open={false} what={expand.what} onToggle={expand.onToggle} />}
       </span>
     </TableHead>
@@ -395,12 +405,15 @@ function LeafHead({
 /** The name of an open group or an open skill, across the columns beneath it, with the button that closes it. */
 function SpanningHead({
   title,
+  definition = "",
   span,
   what,
   className,
   onToggle,
 }: {
   title: string;
+  /** The open skill's definition, shown on hovering its name. Empty for a group. */
+  definition?: string;
   span: number;
   what: string;
   className?: string;
@@ -421,10 +434,35 @@ function SpanningHead({
         className="sticky flex w-fit items-center gap-1"
         style={{ left: `${FELLOW_REM + 0.5}rem` }}
       >
-        {title}
+        <DefinitionTip definition={definition}>
+          <span>{title}</span>
+        </DefinitionTip>
         <ExpandButton open what={what} onToggle={onToggle} />
       </span>
     </TableHead>
+  );
+}
+
+/**
+ * A skill's definition on hovering its heading, so a reader can check what a column measures
+ * without leaving the grid. The heading's sort button stays the element that is pressed, inside
+ * the wrapper that the tooltip is attached to, because a button cannot hold another button.
+ */
+function DefinitionTip({
+  definition,
+  children,
+}: {
+  definition: string;
+  children: React.ReactNode;
+}) {
+  if (definition === "") return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex min-w-0" />}>{children}</TooltipTrigger>
+      <TooltipContent className="block max-w-sm text-left">
+        <CodeSpans text={definition} codeClassName="bg-background/20" />
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

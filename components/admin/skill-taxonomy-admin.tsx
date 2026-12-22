@@ -1,12 +1,29 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { CodeSpans } from "@/components/code-spans";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerMutation } from "@/hooks/use-server-mutation";
@@ -17,8 +34,7 @@ import type { RouterOutputs } from "@/trpc/types";
 type Taxonomies = RouterOutputs["skills"]["all"];
 type Taxonomy = Taxonomies[number];
 type Group = Taxonomy["groups"][number];
-type Skill = Group["skills"][number];
-type SubSkill = Skill["subSkills"][number];
+type SubSkill = Group["skills"][number]["subSkills"][number];
 
 /**
  * Writing the skills taxonomies: one tab per discipline, and under it the groups with their
@@ -26,9 +42,11 @@ type SubSkill = Skill["subSkills"][number];
  *
  * **Editing this changes no grade.** A section of an assignment names its skills by id, and the
  * Skills tabs read a fellow's figures from approved rounds at request time, so renaming a skill
- * renames it on every tab at once and nothing else moves. The two things that could lose data are
- * refused by the procedures and not offered here: a skill that an assignment's section names
- * cannot be deleted until the section is re-tagged, and a group is deleted only once it is empty.
+ * renames it on every tab at once and nothing else moves. Moving a skill to another parent or
+ * group moves the figures it adds to, for the same reason, and the dialog says which. The two
+ * things that could lose data are refused by the procedures and not offered here: a skill that an
+ * assignment's section names cannot be deleted until the section is re-tagged, and a group is
+ * deleted only once it is empty.
  *
  * **The canonical id is the skill's name in the taxonomy document**, `reading-a-traceback` for
  * Reading a Traceback. It is unique within a taxonomy, and the form fills it in from the name
@@ -78,40 +96,42 @@ function TaxonomyPanel({ taxonomy }: { taxonomy: Taxonomy }) {
 
   return (
     <div className="flex flex-col gap-3 pt-2">
-      <p className="text-xs text-muted-foreground">
-        {taxonomy.groups.length === 1 ? "1 group" : `${taxonomy.groups.length} groups`} ·{" "}
-        {held === 1 ? "1 skill" : `${held} skills`}
-      </p>
-
-      {taxonomy.groups.length > 0 && (
-        <ul className="flex flex-col gap-3">
-          {taxonomy.groups.map((group) => (
-            <GroupCard key={group.id} group={group} />
-          ))}
-        </ul>
-      )}
-
-      {adding ? (
-        <GroupForm taxonomyId={taxonomy.id} group={null} onDone={() => setAdding(false)} />
-      ) : (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {taxonomy.groups.length === 1 ? "1 group" : `${taxonomy.groups.length} groups`} ·{" "}
+          {held === 1 ? "1 skill" : `${held} skills`}
+        </p>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="self-start"
           onClick={() => setAdding(true)}
           data-icon="inline-start"
         >
           <Plus aria-hidden />
           Add a group
         </Button>
+      </div>
+
+      {taxonomy.groups.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {taxonomy.groups.map((group) => (
+            <GroupCard key={group.id} group={group} groups={taxonomy.groups} />
+          ))}
+        </ul>
       )}
+
+      <AddGroupDialog taxonomyId={taxonomy.id} open={adding} onOpenChange={setAdding} />
     </div>
   );
 }
 
-/** One group: its name, the skills under it, and the way to add one. */
-function GroupCard({ group }: { group: Group }) {
+/**
+ * One group: its name with the controls that act on it, and its skills beneath. Skills and
+ * sub-skills are added from the group's own line, through one dialog that asks which skill, if
+ * any, a new one sits under.
+ */
+function GroupCard({ group, groups }: { group: Group; groups: Group[] }) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 
@@ -126,106 +146,180 @@ function GroupCard({ group }: { group: Group }) {
   );
 
   const held = group.skills.length;
+  const showSkills = open && held > 0;
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-border p-4">
+    <li className="flex flex-col overflow-clip rounded-lg border border-border">
       {/*
         Stuck under the shell's header while the group is being read, with the current skill's
         heading stuck beneath it, so an admin far down Python Programming's sub-skills still sees
         "Implementation" and "Python Programming". One line of a fixed height, because the
-        skill heading's offset is that height. The negative margins let the opaque background
-        reach the card's edges, so rows passing behind are covered. `--outline-chrome` is the
-        height of everything the shell sticks above a page.
+        skill heading's offset is that height. The background is opaque so rows passing behind
+        are covered. `--outline-chrome` is the height of everything the shell sticks above a page.
+        The line itself is square and the card clips it to the card's rounded corners, so once it
+        is stuck mid-card it has no rounded corners for the page behind to show through.
+        `overflow-clip` rather than `overflow-hidden`, because hidden makes the card a scrolling
+        box of its own and the line would stick inside the card rather than to the screen.
       */}
-      <div className="sticky top-(--outline-chrome) z-2 -mx-4 -mt-4 flex h-12 items-center gap-2 rounded-t-lg border-b border-border bg-background px-4">
-        <button
-          type="button"
-          onClick={() => setOpen((current) => !current)}
-          aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          {open ? (
-            <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          ) : (
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          )}
-          <span className="truncate text-sm font-medium">{group.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {held === 1 ? "1 skill" : `${held} skills`}
-          </span>
-        </button>
-
-        <Button type="button" variant="ghost" size="xs" onClick={() => setRenaming(true)}>
-          Rename
-        </Button>
-
-        {/*
-          Only offered on an empty group. The procedure refuses a full one and names the count,
-          but a control that is there and always fails teaches an admin to distrust the screen.
-        */}
-        {held === 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate({ groupId: group.id })}
-            className="text-destructive hover:text-destructive"
-          >
-            Delete
-          </Button>
+      <div
+        className={cn(
+          "sticky top-(--outline-chrome) z-2 flex h-12 items-center gap-2 bg-muted px-4",
+          showSkills && "border-b border-border",
         )}
-      </div>
+      >
+        {renaming ? (
+          <RenameGroupForm group={group} onDone={() => setRenaming(false)} />
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setOpen((current) => !current)}
+              aria-expanded={open}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            >
+              {open ? (
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="truncate text-sm font-medium">{group.name}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {held === 1 ? "1 skill" : `${held} skills`}
+              </span>
+            </button>
 
-      {renaming && <GroupForm taxonomyId={null} group={group} onDone={() => setRenaming(false)} />}
-
-      {open && (
-        <>
-          {held > 0 && (
-            <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
-              {group.skills.map((skill) => (
-                <SkillRow key={skill.id} skill={skill} subSkills={skill.subSkills} />
-              ))}
-            </ul>
-          )}
-
-          {adding ? (
-            <SkillForm
-              groupId={group.id}
-              parent={null}
-              skill={null}
-              onDone={() => setAdding(false)}
-            />
-          ) : (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="xs"
-              className="self-start"
               onClick={() => setAdding(true)}
               data-icon="inline-start"
             >
               <Plus aria-hidden />
               Add a skill
             </Button>
-          )}
-        </>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setRenaming(true)}>
+              Rename
+            </Button>
+
+            {/*
+              Only offered on an empty group. The procedure refuses a full one and names the count,
+              but a control that is there and always fails teaches an admin to distrust the screen.
+            */}
+            {held === 0 && (
+              <DeleteButton
+                name={group.name}
+                pending={remove.isPending}
+                onConfirm={() => remove.mutate({ groupId: group.id })}
+              />
+            )}
+          </>
+        )}
+      </div>
+
+      {showSkills && (
+        <div className="p-4">
+          <ul className="flex flex-col gap-3">
+            {group.skills.map((skill) => (
+              <SkillCard key={skill.id} group={group} groups={groups} skill={skill} />
+            ))}
+          </ul>
+        </div>
       )}
+
+      <SkillDialog
+        open={adding}
+        onOpenChange={setAdding}
+        group={group}
+        groups={groups}
+        skill={null}
+        parentSkillId={null}
+        subSkillCount={0}
+      />
     </li>
   );
 }
 
 /**
- * One skill or sub-skill: name, canonical id, definition, and the way to change or delete it. A
- * skill also lists its sub-skills beneath it and offers to add one; `subSkills` is null on a
- * sub-skill's own row, because a sub-skill holds none.
+ * One skill: its line with the icons that change or delete it, its definition, and its
+ * sub-skills beneath as cards of their own.
  */
-function SkillRow({ skill, subSkills }: { skill: SubSkill; subSkills: SubSkill[] | null }) {
+function SkillCard({
+  group,
+  groups,
+  skill,
+}: {
+  group: Group;
+  groups: Group[];
+  skill: Group["skills"][number];
+}) {
+  return (
+    <li className="flex flex-col overflow-clip rounded-md border border-blue-200 bg-blue-100 dark:border-blue-900 dark:bg-blue-950">
+      {/*
+        The skill's line sticks beneath its group's heading until the next skill's pushes it away.
+        A sub-skill's does not: it is a few lines tall, and three stuck headings would leave little
+        of the screen for the list. The definition stays in the page, since a stuck definition
+        would cover the sub-skills it introduces. The line's background is opaque, so the
+        sub-skills scrolling behind it are covered, and square, clipped to the card's corners as the
+        group's line is.
+      */}
+      <SkillLine
+        group={group}
+        groups={groups}
+        skill={skill}
+        parentSkillId={null}
+        subSkillCount={skill.subSkills.length}
+        className="sticky top-[calc(var(--outline-chrome)+3rem)] z-1 bg-blue-100 px-3 pt-2 pb-1 dark:bg-blue-950"
+      />
+
+      <div className="flex flex-col gap-3 px-3 pb-3">
+        {skill.definition !== "" && <Definition text={skill.definition} />}
+
+        {skill.subSkills.length > 0 && (
+          <ul className="flex flex-col gap-2 pl-4">
+            {skill.subSkills.map((sub) => (
+              <li
+                key={sub.id}
+                className="flex flex-col gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 dark:border-blue-900 dark:bg-background"
+              >
+                <SkillLine
+                  group={group}
+                  groups={groups}
+                  skill={sub}
+                  parentSkillId={skill.id}
+                  subSkillCount={0}
+                />
+                {sub.definition !== "" && <Definition text={sub.definition} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** A skill's or sub-skill's name and canonical id, with the pencil and trash icons. */
+function SkillLine({
+  group,
+  groups,
+  skill,
+  parentSkillId,
+  subSkillCount,
+  className,
+}: {
+  group: Group;
+  groups: Group[];
+  skill: SubSkill;
+  /** The skill a sub-skill sits under; null for a skill. */
+  parentSkillId: string | null;
+  subSkillCount: number;
+  className?: string;
+}) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 
   const [editing, setEditing] = React.useState(false);
-  const [adding, setAdding] = React.useState(false);
 
   const remove = useMutation(
     trpc.skills.removeSkill.mutationOptions(
@@ -234,101 +328,177 @@ function SkillRow({ skill, subSkills }: { skill: SubSkill; subSkills: SubSkill[]
   );
 
   return (
-    <li className="flex flex-col gap-2 px-3 py-2">
-      {/*
-        A skill's name line sticks beneath its group's heading until the next skill's pushes it
-        away. A sub-skill's does not: it is a few lines tall, and three stuck headings would
-        leave little of the screen for the list. The definition sits beneath the line and stays
-        in the page, since a stuck definition would cover the sub-skills it introduces.
-      */}
-      <div
-        className={cn(
-          "flex items-center gap-2",
-          subSkills !== null &&
-            "sticky top-[calc(var(--outline-chrome)+3rem)] z-1 -mx-3 -mt-2 border-b border-border bg-background px-3 py-1.5",
-        )}
+    <div className={cn("flex items-center gap-1", className)}>
+      <span className="min-w-0 flex-1 truncate text-sm">
+        <span className="font-medium">{skill.name}</span>
+        <span className="ml-2 font-mono text-xs text-muted-foreground">{skill.canonicalId}</span>
+      </span>
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={`Edit ${skill.name}`}
+        className="size-7 shrink-0 text-muted-foreground"
+        onClick={() => setEditing(true)}
       >
-        <span className="min-w-0 flex-1 truncate text-sm">
-          <span className="font-medium">{skill.name}</span>
-          <span className="ml-2 font-mono text-xs text-muted-foreground">{skill.canonicalId}</span>
-        </span>
-
-        <Button type="button" variant="ghost" size="xs" onClick={() => setEditing(true)}>
-          Edit
-        </Button>
-        {/* Only offered on a skill with no sub-skills, as a group's Delete is on an empty group. */}
-        {(subSkills === null || subSkills.length === 0) && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate({ skillId: skill.id })}
-            className="text-destructive hover:text-destructive"
-          >
-            Delete
-          </Button>
-        )}
-      </div>
-
-      {skill.definition !== "" && (
-        <span className="text-xs text-muted-foreground">{skill.definition}</span>
+        <Pencil className="size-3.5" aria-hidden />
+      </Button>
+      {/* Only offered on a skill with no sub-skills, as a group's delete is on an empty group. */}
+      {subSkillCount === 0 && (
+        <DeleteButton
+          name={skill.name}
+          pending={remove.isPending}
+          onConfirm={() => remove.mutate({ skillId: skill.id })}
+        />
       )}
 
-      {editing && (
-        <SkillForm groupId={null} parent={null} skill={skill} onDone={() => setEditing(false)} />
-      )}
-
-      {subSkills !== null && (
-        <div className="flex flex-col gap-2 pl-4">
-          {subSkills.length > 0 && (
-            <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
-              {subSkills.map((sub) => (
-                <SkillRow key={sub.id} skill={sub} subSkills={null} />
-              ))}
-            </ul>
-          )}
-          {adding ? (
-            <SkillForm
-              groupId={skill.groupId}
-              parent={skill}
-              skill={null}
-              onDone={() => setAdding(false)}
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="self-start"
-              onClick={() => setAdding(true)}
-              data-icon="inline-start"
-            >
-              <Plus aria-hidden />
-              Add a sub-skill
-            </Button>
-          )}
-        </div>
-      )}
-    </li>
+      <SkillDialog
+        open={editing}
+        onOpenChange={setEditing}
+        group={group}
+        groups={groups}
+        skill={skill}
+        parentSkillId={parentSkillId}
+        subSkillCount={subSkillCount}
+      />
+    </div>
   );
 }
 
-/** Adding a group to a taxonomy, or renaming one. */
-function GroupForm({
-  taxonomyId,
-  group,
-  onDone,
+function Definition({ text }: { text: string }) {
+  return (
+    <p className="text-sm text-foreground/80">
+      <CodeSpans text={text} />
+    </p>
+  );
+}
+
+/** The trash icon on a group, skill or sub-skill, which asks before it deletes. */
+function DeleteButton({
+  name,
+  pending,
+  onConfirm,
 }: {
-  /** The taxonomy a new group is added to; null when renaming. */
-  taxonomyId: string | null;
-  group: Group | null;
-  onDone: () => void;
+  name: string;
+  pending: boolean;
+  onConfirm: () => void;
 }) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={`Delete ${name}`}
+        className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+      >
+        <Trash2 className="size-3.5" aria-hidden />
+      </Button>
+
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete {name}?</DialogTitle>
+          <DialogDescription>Adding it back means entering it again.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline">Cancel</Button>} />
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => {
+              onConfirm();
+              setOpen(false);
+            }}
+          >
+            Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Renaming a group in place, in its own line, with Save and Cancel to the right of the name. */
+function RenameGroupForm({ group, onDone }: { group: Group; onDone: () => void }) {
   const trpc = useTRPC();
   const settled = useServerMutation();
 
-  const [name, setName] = React.useState(group?.name ?? "");
+  const [name, setName] = React.useState(group.name);
+
+  const rename = useMutation(
+    trpc.skills.renameGroup.mutationOptions(
+      settled({
+        onSuccess: () => {
+          toast.success("Group renamed.");
+          onDone();
+        },
+      }),
+    ),
+  );
+
+  return (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-2"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onDone();
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = name.trim();
+        if (trimmed === "") return;
+        rename.mutate({ groupId: group.id, name: trimmed });
+      }}
+    >
+      <Input
+        autoFocus
+        value={name}
+        aria-label="Group name"
+        onChange={(event) => setName(event.target.value)}
+        className="h-8 w-full min-w-0 bg-background sm:w-72"
+      />
+      <Button type="submit" size="sm" disabled={name.trim() === "" || rename.isPending}>
+        Save
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+        Cancel
+      </Button>
+    </form>
+  );
+}
+
+/** Adding a group at the end of a taxonomy, in a dialog over the page. */
+function AddGroupDialog({
+  taxonomyId,
+  open,
+  onOpenChange,
+}: {
+  taxonomyId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add a group</DialogTitle>
+        </DialogHeader>
+        {/* Its own component so the name starts empty each time the dialog opens. */}
+        <AddGroupForm taxonomyId={taxonomyId} onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddGroupForm({ taxonomyId, onDone }: { taxonomyId: string; onDone: () => void }) {
+  const trpc = useTRPC();
+  const settled = useServerMutation();
+
+  const [name, setName] = React.useState("");
 
   const add = useMutation(
     trpc.skills.addGroup.mutationOptions(
@@ -340,43 +510,32 @@ function GroupForm({
       }),
     ),
   );
-  const rename = useMutation(
-    trpc.skills.renameGroup.mutationOptions(
-      settled({
-        onSuccess: () => {
-          toast.success("Group renamed.");
-          onDone();
-        },
-      }),
-    ),
-  );
-  const pending = add.isPending || rename.isPending;
 
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmed = name.trim();
         if (trimmed === "") return;
-        if (group !== null) rename.mutate({ groupId: group.id, name: trimmed });
-        else if (taxonomyId !== null) add.mutate({ taxonomyId, name: trimmed });
+        add.mutate({ taxonomyId, name: trimmed });
       }}
     >
-      <Input
-        autoFocus
-        value={name}
-        placeholder="Technical Reasoning"
-        aria-label="Group name"
-        onChange={(event) => setName(event.target.value)}
-        className="w-full sm:w-72"
-      />
-      <Button type="submit" size="sm" disabled={name.trim() === "" || pending}>
-        {group === null ? "Add group" : "Save"}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-        Cancel
-      </Button>
+      <label className="flex flex-col gap-1 text-xs font-medium">
+        Name
+        <Input
+          autoFocus
+          value={name}
+          placeholder="Technical Reasoning"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline">Cancel</Button>} />
+        <Button type="submit" disabled={name.trim() === "" || add.isPending}>
+          Add group
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -390,18 +549,81 @@ function slugOf(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** Adding a skill to a group, adding a sub-skill to a skill, or changing either. */
-function SkillForm({
-  groupId,
-  parent,
+/** The Parent skill choice that puts a skill directly in its group. */
+const NO_PARENT = "none";
+
+/**
+ * Adding a skill or a sub-skill to a group, or changing either, in a dialog over the page.
+ *
+ * Parent skill offers the chosen group's skills, and not their sub-skills, because a sub-skill
+ * holds no sub-skills of its own. An existing skill can also be given another group, and a skill
+ * that holds sub-skills keeps no parent.
+ */
+function SkillDialog({
+  open,
+  onOpenChange,
+  group,
+  groups,
   skill,
+  parentSkillId,
+  subSkillCount,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  group: Group;
+  /** Every group of the taxonomy, which an existing skill can be moved to. */
+  groups: Group[];
+  /** The skill being changed; null when adding one. */
+  skill: SubSkill | null;
+  /** The skill a sub-skill being changed sits under; null for a skill, and when adding. */
+  parentSkillId: string | null;
+  subSkillCount: number;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {skill === null ? `Add a skill to ${group.name}` : `Edit ${skill.name}`}
+          </DialogTitle>
+        </DialogHeader>
+        {/*
+          A component of its own so that its fields start from the skill each time the dialog
+          opens: the dialog's content leaves the page when it closes, and the form's state goes
+          with it.
+        */}
+        <SkillForm
+          group={group}
+          groups={groups}
+          skill={skill}
+          parentSkillId={parentSkillId}
+          subSkillCount={subSkillCount}
+          onDone={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** "Python Programming", "Python Programming and Implementation", "A, B and C". */
+function listed(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function SkillForm({
+  group,
+  groups,
+  skill,
+  parentSkillId,
+  subSkillCount,
   onDone,
 }: {
-  /** The group a new skill is added to; null when editing, since a skill stays in its group. */
-  groupId: string | null;
-  /** The skill a new sub-skill is added under; null for a new skill and when editing. */
-  parent: SubSkill | null;
+  group: Group;
+  groups: Group[];
   skill: SubSkill | null;
+  parentSkillId: string | null;
+  subSkillCount: number;
   onDone: () => void;
 }) {
   const trpc = useTRPC();
@@ -412,12 +634,14 @@ function SkillForm({
   // Until the id is typed over, it follows the name; after that the name leaves it alone.
   const [idTyped, setIdTyped] = React.useState(skill !== null);
   const [definition, setDefinition] = React.useState(skill?.definition ?? "");
+  const [groupId, setGroupId] = React.useState(group.id);
+  const [parent, setParent] = React.useState(parentSkillId ?? NO_PARENT);
 
   const add = useMutation(
     trpc.skills.addSkill.mutationOptions(
       settled({
         onSuccess: () => {
-          toast.success(parent === null ? "Skill added." : "Sub-skill added.");
+          toast.success(parent === NO_PARENT ? "Skill added." : "Sub-skill added.");
           onDone();
         },
       }),
@@ -436,9 +660,47 @@ function SkillForm({
   const pending = add.isPending || save.isPending;
   const complete = name.trim() !== "" && canonicalId.trim() !== "";
 
+  const chosenGroup = groups.find((candidate) => candidate.id === groupId) ?? group;
+  const groupItems: Record<string, string> = {};
+  for (const candidate of groups) groupItems[candidate.id] = candidate.name;
+  const parentItems: Record<string, string> = { [NO_PARENT]: "None" };
+  for (const candidate of chosenGroup.skills) {
+    if (candidate.id !== skill?.id) parentItems[candidate.id] = candidate.name;
+  }
+
+  /*
+    What a move changes. A score counts toward the skill's parent and its group as well as the
+    skill, worked out when the Skills tabs are read, so a moved skill's past scores stop counting
+    toward what it leaves and start counting toward what it joins.
+  */
+  const towards = (inGroup: Group, parentId: string): { id: string; name: string }[] => {
+    const parentSkill = inGroup.skills.find((candidate) => candidate.id === parentId);
+    return parentSkill ? [parentSkill, inGroup] : [inGroup];
+  };
+  const before = towards(group, parentSkillId ?? NO_PARENT);
+  const after = towards(chosenGroup, parent);
+  const leaves = before
+    .filter((entry) => !after.some((other) => other.id === entry.id))
+    .map((entry) => entry.name);
+  const joins = after
+    .filter((entry) => !before.some((other) => other.id === entry.id))
+    .map((entry) => entry.name);
+  const whose = subSkillCount > 0 ? `${skill?.name} and its sub-skills` : skill?.name;
+  const notice =
+    skill === null || (leaves.length === 0 && joins.length === 0)
+      ? null
+      : leaves.length === 0
+        ? `Scores already given for ${whose} will also count toward ${listed(joins)}.`
+        : joins.length === 0
+          ? `Scores already given for ${whose} will stop counting toward ${listed(leaves)}.`
+          : `Scores already given for ${whose} will count toward ${listed(joins)} instead of ${listed(leaves)}.`;
+
+  const groupLabelId = `skill-group-${skill?.id ?? group.id}`;
+  const parentLabelId = `parent-skill-${skill?.id ?? group.id}`;
+
   return (
     <form
-      className="flex flex-col gap-3 rounded-md border border-border bg-background p-3"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!complete) return;
@@ -447,9 +709,15 @@ function SkillForm({
           canonicalId: canonicalId.trim(),
           definition: definition.trim(),
         };
-        if (skill !== null) save.mutate({ skillId: skill.id, ...fields });
-        else if (groupId !== null) {
-          add.mutate({ groupId, ...(parent ? { parentSkillId: parent.id } : {}), ...fields });
+        const parentSkill = parent === NO_PARENT ? null : parent;
+        if (skill !== null) {
+          save.mutate({ skillId: skill.id, ...fields, groupId, parentSkillId: parentSkill });
+        } else {
+          add.mutate({
+            groupId: group.id,
+            ...(parentSkill === null ? {} : { parentSkillId: parentSkill }),
+            ...fields,
+          });
         }
       }}
     >
@@ -480,24 +748,88 @@ function SkillForm({
         </label>
       </div>
 
+      <div className={cn("grid gap-3", skill !== null && "sm:grid-cols-2")}>
+        {skill !== null && (
+          <div className="flex flex-col gap-1 text-xs font-medium">
+            <span id={groupLabelId}>Group</span>
+            <Select
+              value={groupId}
+              onValueChange={(value) => {
+                if (value === null) return;
+                setGroupId(value);
+                // The parent has to be in the group, so another group starts with none, and
+                // returning to the skill's own group restores the parent it has now.
+                if (value !== groupId) {
+                  setParent(value === group.id ? (parentSkillId ?? NO_PARENT) : NO_PARENT);
+                }
+              }}
+              items={groupItems}
+            >
+              <SelectTrigger className="w-full" aria-labelledby={groupLabelId}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(groupItems).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1 text-xs font-medium">
+          <span id={parentLabelId}>Parent skill</span>
+          <Select
+            value={parent}
+            onValueChange={(value) => setParent(value ?? NO_PARENT)}
+            items={parentItems}
+            disabled={subSkillCount > 0}
+          >
+            <SelectTrigger className="w-full" aria-labelledby={parentLabelId}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(parentItems).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {subSkillCount > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {skill?.name} holds {subSkillCount === 1 ? "1 sub-skill" : `${subSkillCount} sub-skills`},
+          so it cannot become a sub-skill. Moving it to another group takes them with it.
+        </p>
+      )}
+
+      {notice !== null && (
+        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs">
+          {notice}
+        </p>
+      )}
+
       <label className="flex flex-col gap-1 text-xs font-medium">
         Definition
         <Textarea
           value={definition}
-          rows={2}
+          rows={3}
           placeholder="What a fellow can do when they have this skill, in one or two sentences."
           onChange={(event) => setDefinition(event.target.value)}
         />
       </label>
 
-      <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={!complete || pending}>
-          {skill !== null ? "Save" : parent === null ? "Add skill" : "Add sub-skill"}
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline">Cancel</Button>} />
+        <Button type="submit" disabled={!complete || pending}>
+          {skill !== null ? "Save" : parent === NO_PARENT ? "Add skill" : "Add sub-skill"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
