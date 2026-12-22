@@ -387,8 +387,37 @@ describe("what the Skills tabs read", () => {
       scores: { reflection: 8, writing: 4, effort: 5 },
     });
 
+    // A draft opened before the released review, and never marked superseded, is not read.
+    const stale = await tx().gradingDraft.create({
+      data: {
+        submissionId: fellowSubmission.id,
+        status: "READY",
+        createdAt: new Date("2020-01-01T00:00:00Z"),
+        sections: {
+          create: [
+            {
+              sectionKey: "reflection",
+              sectionType: "manual",
+              rubricItems: [],
+              reportMarkdown: "Graded by hand.",
+              scoreEarned: 2,
+              scorePossible: 10,
+              flags: [],
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    expect(rowOf(await read("all"), ids.fellow)).toMatchObject({
+      state: "released",
+      scores: { reflection: 8, writing: 4, effort: 5 },
+    });
+
     // Removed so that the tests below read the fixture as it was.
-    await tx().gradingDraft.deleteMany({ where: { id: { in: [waiting.id, blank.id] } } });
+    await tx().gradingDraft.deleteMany({
+      where: { id: { in: [waiting.id, blank.id, stale.id] } },
+    });
   });
 
   /*

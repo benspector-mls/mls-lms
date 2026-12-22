@@ -2231,7 +2231,8 @@ export const submissionsRouter = createTRPCRouter({
    * declares, so the page can average each section and name the weakest.
    *
    * **Which review is read.** A fellow's review that is waiting to be released where there is
-   * one with a score in it, and otherwise their latest released review. An instructor reading a class before
+   * one with a score in it, opened after their latest released review, and otherwise their latest
+   * released review. An instructor reading a class before
    * releasing its feedback needs the scores that are on the review screen now. `state` says which
    * of the two a row holds, so the page can mark a row that is not released yet. The instructor's
    * edited score is read where there is one.
@@ -2314,6 +2315,17 @@ export const submissionsRouter = createTRPCRouter({
             keys.has(section.sectionKey) &&
             (section.editedScoreEarned ?? section.scoreEarned) !== null,
         );
+      /*
+        A waiting review counts only when it was opened after the latest released one. Some
+        submissions still hold a draft from before an approval that was never marked superseded,
+        and reading it would replace the released scores with ones the fellow was never given.
+      */
+      const latestApproved = new Map<string, Date>();
+      for (const draft of drafts) {
+        if (draft.status !== "APPROVED") continue;
+        const held = latestApproved.get(draft.submissionId);
+        if (!held || draft.createdAt > held) latestApproved.set(draft.submissionId, draft.createdAt);
+      }
       const chosen = new Map<string, (typeof drafts)[number]>();
       const newer = (a: (typeof drafts)[number], b: (typeof drafts)[number]) => {
         const waitingA = a.status !== "APPROVED";
@@ -2324,6 +2336,8 @@ export const submissionsRouter = createTRPCRouter({
       };
       for (const draft of drafts) {
         if (draft.status !== "APPROVED" && !hasScore(draft)) continue;
+        const released = latestApproved.get(draft.submissionId);
+        if (draft.status !== "APPROVED" && released && draft.createdAt <= released) continue;
         const held = chosen.get(draft.submissionId);
         if (!held || newer(draft, held)) chosen.set(draft.submissionId, draft);
       }
