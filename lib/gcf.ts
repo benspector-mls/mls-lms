@@ -104,6 +104,12 @@ export const GCF_TARGET = {
  */
 export const PROCTORED_SCALE = { min: 200, max: 600 } as const;
 
+/**
+ * The highest score a mock can carry: six tasks at 300, the longest mock a real export holds. A
+ * program's mock target above it could never be reached.
+ */
+export const MOCK_MAX = 1800;
+
 /** The parts of an attempt these read. Structural, so a test can build one in a line. */
 export type ScoredAttempt = {
   kind: GcfKind;
@@ -111,9 +117,42 @@ export type ScoredAttempt = {
   scorePossible: number | null;
 };
 
+/** The score that reaches the bar for each kind: the school's standard, or a program's own. */
+export type GcfTargets = Record<GcfKind, number>;
+
 /** Whether an attempt reached the bar for its kind. */
-export function reachedTarget(attempt: ScoredAttempt): boolean {
-  return attempt.score >= GCF_TARGET[attempt.kind];
+export function reachedTarget(attempt: ScoredAttempt, targets: GcfTargets = GCF_TARGET): boolean {
+  return attempt.score >= targets[attempt.kind];
+}
+
+/**
+ * A program's GCF requirement against one fellow's sittings.
+ *
+ * - `passing` is the sittings that reached their kind's target, proctored and mock together.
+ * - `taken` is every sitting that could have counted. A sitting with an integrity flag is in
+ *   neither figure, because a flagged result is not one the requirement can rest on.
+ * - `of` is the smaller of `taken` and the program's minimum. **The Performance tab reads
+ *   `passing` against `of`**, so a fellow who has sat once and passed reads "1 of 1" and is
+ *   meeting the bar so far, where measuring them against a minimum of two would mark them down
+ *   for a sitting they have not had the chance to take.
+ * - `met` is whether `passing` has reached the minimum itself, which is what the requirement
+ *   asks by the end of the program and what the Trends tabs read.
+ */
+export type GcfReading = { passing: number; taken: number; of: number; met: boolean };
+
+export function gcfReading(
+  attempts: readonly (ScoredAttempt & { integrityFlagged: boolean })[],
+  requirement: { proctored: number; mock: number; minimum: number },
+): GcfReading {
+  const targets: GcfTargets = { PROCTORED: requirement.proctored, MOCK: requirement.mock };
+  const counted = attempts.filter((attempt) => !attempt.integrityFlagged);
+  const passing = counted.filter((attempt) => reachedTarget(attempt, targets)).length;
+  return {
+    passing,
+    taken: counted.length,
+    of: Math.min(counted.length, requirement.minimum),
+    met: passing >= requirement.minimum,
+  };
 }
 
 /**
@@ -177,8 +216,8 @@ export function sharedMaximum(attempts: readonly ScoredAttempt[], kind: GcfKind)
  * "Proctored GCF (out of 600)" — and a target written `389/600` beneath it would say the same
  * denominator a third time on the same screen.
  */
-export function targetLabel(kind: GcfKind): string {
-  return String(GCF_TARGET[kind]);
+export function targetLabel(kind: GcfKind, targets: GcfTargets = GCF_TARGET): string {
+  return String(targets[kind]);
 }
 
 /** The scale a heading names: `"out of 600"`, or null where the attempts do not share one. */
@@ -276,6 +315,7 @@ export type GcfStanding<A extends OrderedAttempt> = {
 export function standingFor<A extends OrderedAttempt>(
   attempts: readonly A[],
   kind: GcfKind,
+  targets: GcfTargets = GCF_TARGET,
 ): GcfStanding<A> {
   const own = ofKind(attempts, kind);
   const best = bestOf(own, kind);
@@ -290,6 +330,6 @@ export function standingFor<A extends OrderedAttempt>(
       later, weaker attempt takes away — a fellow who scored 420 in March and 380 in May has
       reached 389, and telling them otherwise would make practising afterwards a risk.
     */
-    reached: best !== null && reachedTarget(best),
+    reached: best !== null && reachedTarget(best, targets),
   };
 }

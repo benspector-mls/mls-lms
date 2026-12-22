@@ -1,4 +1,5 @@
 import type { CheckLevel } from "@/lib/generated/prisma/enums";
+import type { SortLevel, SortOption, SortValue } from "@/lib/table-sort";
 
 import { latestAttempt } from "./attempts";
 import { CHECK_LEVELS, type CheckCategory, effectiveLevel, levelCategory } from "./levels";
@@ -72,82 +73,43 @@ export function understandingTally(rows: readonly Row[]): UnderstandingTally {
   return tally;
 }
 
-export type AttemptsSortColumn = "name" | "first" | "current" | "attempts" | "submitted";
-
-export type AttemptsSort = { by: AttemptsSortColumn; direction: "asc" | "desc" };
-
-export const DEFAULT_ATTEMPTS_SORT: AttemptsSort = { by: "name", direction: "asc" };
+export const DEFAULT_ATTEMPTS_SORT: SortLevel[] = [{ key: "name", direction: "asc" }];
 
 /**
- * Which way a column opens when it is first clicked.
+ * The columns a sort can use, and which way each opens when it is first chosen.
  *
  * Levels open lowest first, because the fellows to talk to are the Blocked ones. Attempts and the
  * time submitted open highest and newest first, because those are the questions — who has tried
  * most, who answered last. Names open A to Z, as every list of people does.
  */
-const OPENS: Record<AttemptsSortColumn, "asc" | "desc"> = {
-  name: "asc",
-  first: "asc",
-  current: "asc",
-  attempts: "desc",
-  submitted: "desc",
-};
-
-/** Clicking a header: the same column reverses, a different column opens its own way. */
-export function toggleAttemptsSort(current: AttemptsSort, by: AttemptsSortColumn): AttemptsSort {
-  if (current.by === by) return { by, direction: current.direction === "asc" ? "desc" : "asc" };
-  return { by, direction: OPENS[by] };
-}
+export const ATTEMPTS_SORT_OPTIONS: SortOption[] = [
+  { key: "name", label: "Fellow", kind: "text", opens: "asc" },
+  { key: "first", label: "First attempt", kind: "number", opens: "asc" },
+  { key: "current", label: "Current", kind: "number", opens: "asc" },
+  { key: "attempts", label: "Attempts", kind: "number", opens: "desc" },
+  { key: "submitted", label: "Submitted", kind: "number", opens: "desc" },
+];
 
 /**
- * The rows in the order a sort puts them.
+ * What each column sorts a fellow by, for `sortRows`.
  *
- * **A fellow with nothing in the column sorts last in either direction**: somebody who has not
- * answered is not the lowest level or the oldest submission, and reversing the sort should not
- * float them to the top. Ties, and the rows with nothing, fall back to name order.
+ * **A fellow with nothing in the column has an empty cell, which sorts last in either direction**:
+ * somebody who has not answered is not the lowest level or the oldest submission, and reversing
+ * the sort should not float them to the top.
  */
-export function sortAttemptRows<T extends Row>(
-  rows: readonly T[],
-  sort: AttemptsSort,
+export function attemptSortValues<T extends Row>(
   nameOf: (row: T) => string,
-): T[] {
-  const sign = sort.direction === "asc" ? 1 : -1;
-
-  const valueOf = (row: T): number | string | null => {
-    switch (sort.by) {
-      case "name":
-        return nameOf(row).toLocaleLowerCase();
-      case "first": {
-        const first = firstAttempt(row.attempts);
-        const level = first ? effectiveLevel(first) : null;
-        return level ? CHECK_LEVELS.indexOf(level) : null;
-      }
-      case "current": {
-        const latest = latestAttempt(row.attempts);
-        const level = latest ? effectiveLevel(latest) : null;
-        return level ? CHECK_LEVELS.indexOf(level) : null;
-      }
-      case "attempts":
-        return row.attempts.length === 0 ? null : row.attempts.length;
-      case "submitted": {
-        const latest = latestAttempt(row.attempts);
-        return latest ? latest.submittedAt.getTime() : null;
-      }
-    }
+): Record<string, (row: T) => SortValue> {
+  const levelIndex = (attempt: Row["attempts"][number] | null) => {
+    const level = attempt ? effectiveLevel(attempt) : null;
+    return level ? CHECK_LEVELS.indexOf(level) : null;
   };
 
-  const byName = (a: T, b: T) => nameOf(a).localeCompare(nameOf(b));
-
-  return [...rows].sort((a, b) => {
-    const left = valueOf(a);
-    const right = valueOf(b);
-    if (left === null && right === null) return byName(a, b);
-    if (left === null) return 1;
-    if (right === null) return -1;
-    const compared =
-      typeof left === "string" && typeof right === "string"
-        ? left.localeCompare(right)
-        : (left as number) - (right as number);
-    return compared === 0 ? byName(a, b) : compared * sign;
-  });
+  return {
+    name: nameOf,
+    first: (row) => levelIndex(firstAttempt(row.attempts)),
+    current: (row) => levelIndex(latestAttempt(row.attempts)),
+    attempts: (row) => (row.attempts.length === 0 ? null : row.attempts.length),
+    submitted: (row) => latestAttempt(row.attempts)?.submittedAt.getTime() ?? null,
+  };
 }

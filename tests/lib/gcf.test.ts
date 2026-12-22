@@ -1,4 +1,5 @@
 import {
+  gcfReading,
   bestOf,
   GCF_KIND_META,
   GCF_KINDS,
@@ -304,5 +305,55 @@ describe("the order attempts are listed in", () => {
     const copy = [...original];
     sortByTakenOn(original);
     expect(original).toEqual(copy);
+  });
+});
+
+describe("a program's GCF requirement", () => {
+  const requirement = { proctored: 389, mock: 600, minimum: 2 };
+  const sitting = (kind: "PROCTORED" | "MOCK", score: number, integrityFlagged = false) => ({
+    kind,
+    score,
+    scorePossible: kind === "MOCK" ? 1200 : null,
+    integrityFlagged,
+  });
+
+  it.each([
+    ["nothing sat", [], { passing: 0, taken: 0, of: 0, met: false }],
+    [
+      "one sitting, passed",
+      [sitting("PROCTORED", 400)],
+      { passing: 1, taken: 1, of: 1, met: false },
+    ],
+    [
+      "one sitting, under",
+      [sitting("PROCTORED", 380)],
+      { passing: 0, taken: 1, of: 1, met: false },
+    ],
+    [
+      "two sittings, one passed",
+      [sitting("PROCTORED", 400), sitting("PROCTORED", 300)],
+      { passing: 1, taken: 2, of: 2, met: false },
+    ],
+    [
+      "three sittings, two passed",
+      [sitting("PROCTORED", 400), sitting("PROCTORED", 300), sitting("PROCTORED", 389)],
+      { passing: 2, taken: 3, of: 2, met: true },
+    ],
+  ])("reads %s against a minimum of two", (_, attempts, expected) => {
+    expect(gcfReading(attempts, requirement)).toEqual(expected);
+  });
+
+  it("counts a mock against the mock target and a proctored sitting against its own", () => {
+    expect(gcfReading([sitting("MOCK", 600), sitting("MOCK", 599)], requirement).passing).toBe(1);
+    expect(gcfReading([sitting("PROCTORED", 600)], requirement).passing).toBe(1);
+  });
+
+  it("never counts a sitting with an integrity flag, passing or not", () => {
+    expect(gcfReading([sitting("PROCTORED", 500, true)], requirement)).toEqual({
+      passing: 0,
+      taken: 0,
+      of: 0,
+      met: false,
+    });
   });
 });

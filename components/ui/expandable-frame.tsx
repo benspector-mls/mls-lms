@@ -48,12 +48,19 @@ import { cn } from "@/lib/utils";
 function ExpandableFrame({
   title,
   actions,
+  fit = false,
   children,
 }: {
   /** What the grid holds, shown in the bar while it fills the window. */
   title: string;
   /** Controls drawn beside the button, on the page and in full screen alike. */
   actions?: React.ReactNode;
+  /**
+   * Whether the frame is only as wide as its grid on the page, so the buttons sit over the grid's
+   * right edge rather than the page's. Only for a grid with a width of its own: a grid that fills
+   * its container would shrink to fit inside a frame that fits it.
+   */
+  fit?: boolean;
   children: React.ReactNode;
 }) {
   const [expanded, setExpanded] = React.useState(false);
@@ -96,6 +103,8 @@ function ExpandableFrame({
       tabIndex={expanded ? -1 : undefined}
       className={cn(
         "flex flex-col gap-2",
+        // Left off in full screen, where a width that fits the grid would undo `inset-0`.
+        fit && !expanded && "w-fit max-w-full",
         expanded && "fixed inset-0 z-40 gap-0 bg-background outline-none",
       )}
       style={

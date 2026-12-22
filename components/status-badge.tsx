@@ -38,16 +38,18 @@ import { RESOURCE_KIND_LABEL } from "@/lib/resources/spec";
 import {
   assignmentKindMeta,
   ATTENDANCE_STATUS_META,
+  completionMeta,
   CONFIDENCE_META,
   DRAFT_STATUS_META,
   flagMeta,
   formatDate,
   formatDueDateShort,
+  formatPercent,
   LATENESS_META,
+  meetsCompletionThreshold,
   STUDENT_STATUS_META,
   SUBMISSION_STATUS_META,
   TONE_CLASSES,
-  TONE_DOT,
   type StatusMeta,
 } from "@/lib/status";
 import { lateness, type LatenessFacts } from "@/lib/submissions/hand-in";
@@ -90,7 +92,16 @@ function WithExplanation({
   );
 }
 
-function BadgeShell({ meta, className }: { meta: StatusMeta; className?: string }) {
+function BadgeShell({
+  meta,
+  className,
+  children,
+}: {
+  meta: StatusMeta;
+  className?: string;
+  /** Drawn in place of `meta.label`, for a badge that carries a mark beside its words. */
+  children?: React.ReactNode;
+}) {
   return (
     <WithExplanation description={meta.description}>
       <span
@@ -100,11 +111,7 @@ function BadgeShell({ meta, className }: { meta: StatusMeta; className?: string 
           className,
         )}
       >
-        <span
-          aria-hidden="true"
-          className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[meta.tone])}
-        />
-        {meta.label}
+        {children ?? meta.label}
       </span>
     </WithExplanation>
   );
@@ -118,9 +125,9 @@ function BadgeShell({ meta, className }: { meta: StatusMeta; className?: string 
  * is designed not to have. So this is the neutral pill with a small scale on it: one dot filled for
  * Blocked, two for Understands facts, three for Making connections.
  *
- * Its own component rather than a `BadgeShell` because that draws one tone-coloured dot and this
- * draws three. The SOLO name and its definition are in the tooltip, so a fellow is not shown the
- * jargon unless they go looking for it. Both sides of the application use this one badge.
+ * Its own component rather than a `BadgeShell` because its tooltip and padding change with
+ * `dotsOnly`, which a `StatusMeta` has no way to say. The SOLO name and its definition are in the
+ * tooltip, so a fellow is not shown the jargon unless they go looking for it. Both sides of the application use this one badge.
  */
 export function CheckLevelBadge({
   level,
@@ -344,12 +351,55 @@ export function AttendanceStatusBadge({
 
 export function DraftStatusBadge({
   status,
+  score,
+  completionThreshold,
   className,
 }: {
   status: GradingDraftStatus;
+  /** What the draft would record if released now. Shown only on a draft awaiting approval. */
+  score?: { earned: number; possible: number } | null;
+  /**
+   * The assignment's completion threshold, as a share from 0 to 1. With a score, a draft that
+   * meets it carries a check mark, and the tooltip says which side of it the draft falls on.
+   */
+  completionThreshold?: number;
   className?: string;
 }) {
-  return <BadgeShell meta={DRAFT_STATUS_META[status]} className={className} />;
+  const meta = DRAFT_STATUS_META[status];
+  const awaitsApproval = status === "READY" || status === "NEEDS_MANUAL_REVIEW";
+  if (score && awaitsApproval) {
+    const label = `Draft ${score.earned}/${score.possible}`;
+    if (completionThreshold === undefined) {
+      return <BadgeShell meta={{ ...meta, label }} className={cn("tabular-nums", className)} />;
+    }
+
+    /*
+      The rule approval applies, so the check mark predicts the Complete or Incomplete the row
+      shows once this draft is released. Only a pass is marked: the score is printed beside it, so
+      a draft without the mark is below the threshold rather than unknown.
+
+      The verdict is also written out for a screen reader, which cannot see the mark and never
+      reaches the tooltip, because these badges add no tab stop.
+    */
+    const meets = meetsCompletionThreshold(score.earned, score.possible, completionThreshold);
+    const verdict = `${meets ? "Meets" : "Below"} the ${formatPercent(completionThreshold)} completion threshold.`;
+    return (
+      <BadgeShell
+        meta={{ ...meta, label, description: `${meta.description} ${verdict}` }}
+        className={cn("tabular-nums", className)}
+      >
+        {meets && (
+          <Check
+            aria-hidden="true"
+            className={cn("size-3 shrink-0", completionMeta(true)?.className)}
+          />
+        )}
+        {label}
+        <span className="sr-only"> — {verdict}</span>
+      </BadgeShell>
+    );
+  }
+  return <BadgeShell meta={meta} className={className} />;
 }
 
 /**

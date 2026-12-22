@@ -1,10 +1,20 @@
+"use client";
+
 import { CalendarRange } from "lucide-react";
+import * as React from "react";
 
 import { AttendanceGrid, LETTER_CLASS } from "@/components/instructor/attendance-grid";
 import { EmptyState } from "@/components/list-states";
+import { SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import type { ArrivalAverages } from "@/lib/attendance/arrival";
-import type { FellowSummary, SummarySession } from "@/lib/attendance/summary";
+import {
+  DEFAULT_TERM_SORT,
+  TERM_SORT_OPTIONS,
+  type FellowSummary,
+  type SummarySession,
+} from "@/lib/attendance/summary";
+import type { SortLevel } from "@/lib/table-sort";
 
 /**
  * The whole term: every fellow against every session, and when each of them usually arrives.
@@ -26,8 +36,8 @@ import type { FellowSummary, SummarySession } from "@/lib/attendance/summary";
  * The grid is `AttendanceGrid`, which opens on the last two weeks and brings the earlier dates in
  * on request; removed fellows get a second one below with their own explanation.
  *
- * A server component with no `"use client"`; the grid is a client island for the two pieces of
- * state it holds, its arrow's and its sort's.
+ * A client component because it holds the sort, which both grids follow and the Sort button in the
+ * frame changes. The grid holds the arrow's state itself.
  */
 
 type Term = {
@@ -40,6 +50,13 @@ type Term = {
 };
 
 export function AttendanceTerm({ programId, data }: { programId: string; data: Term }) {
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_TERM_SORT);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: TERM_SORT_OPTIONS,
+    levels: sort,
+    onChange: setSort,
+  });
+
   /*
     Nothing has been held yet. It points at Schedule rather than saying only that the tab is empty:
     a program whose term starts next Monday has done nothing wrong, and the days it will hold are
@@ -57,6 +74,7 @@ export function AttendanceTerm({ programId, data }: { programId: string; data: T
 
   return (
     <div className="flex flex-col gap-6">
+      {sortConfirmation}
       <section className="flex flex-col gap-2">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-sm font-medium">Every session</h2>
@@ -64,12 +82,25 @@ export function AttendanceTerm({ programId, data }: { programId: string; data: T
             <Legend />
           </p>
         </div>
-        <ExpandableFrame title="Attendance · Every session">
+        <ExpandableFrame
+          title="Attendance · Every session"
+          actions={
+            <SortMenu
+              options={TERM_SORT_OPTIONS}
+              levels={sort}
+              defaults={DEFAULT_TERM_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+          }
+        >
           <AttendanceGrid
             programId={programId}
             sessions={data.sessions}
             fellows={data.active}
             arrivals={data.arrivals}
+            sort={sort}
+            onSort={sortBy}
           />
         </ExpandableFrame>
       </section>
@@ -87,6 +118,8 @@ export function AttendanceTerm({ programId, data }: { programId: string; data: T
             sessions={data.sessions}
             fellows={data.removed}
             arrivals={data.arrivals}
+            sort={sort}
+            onSort={sortBy}
           />
         </section>
       )}

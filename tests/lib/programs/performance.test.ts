@@ -4,6 +4,7 @@ import {
   chosenMeasures,
   comparison,
   defaultCourseIds,
+  gcfBand,
   gradedCompletionByStudent,
   meetingShares,
   onTimeByStudent,
@@ -17,7 +18,7 @@ import {
   type Measure,
   type WorkFigures,
 } from "@/lib/programs/performance";
-import { DEFAULT_BARS, type Bars } from "@/lib/programs/bars";
+import { barsInput, barsOf, DEFAULT_BARS, type Bars } from "@/lib/programs/bars";
 import type { RecentAssignment, RecentCell } from "@/lib/gradebook/summary";
 import type { RecentAttendance } from "@/lib/attendance/summary";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
@@ -586,7 +587,7 @@ describe("gradedCompletionByStudent", () => {
 describe("chosenMeasures", () => {
   it("reads every measure when the address names none", () => {
     expect(chosenMeasures(null)).toEqual(
-      new Set(["attendance", "deadlines", "submissions", "completion"]),
+      new Set(["attendance", "gcf", "deadlines", "submissions", "completion"]),
     );
   });
 
@@ -645,5 +646,59 @@ describe("shownCourseIds", () => {
 
   it("shows none when the address names none of them", () => {
     expect(shownCourseIds("", courses, false).size).toBe(0);
+  });
+});
+
+describe("the GCF requirement on the Performance tab", () => {
+  const withGcf: Bars = { ...DEFAULT_BARS, gcf: { ...DEFAULT_BARS.gcf, required: true } };
+  const reading = (passing: number, taken: number) => ({
+    passing,
+    taken,
+    of: Math.min(taken, 2),
+    met: passing >= 2,
+  });
+
+  it("is off, at 389 proctored, 600 mock and two sittings, until a program sets it", () => {
+    expect(barsOf({}).gcf).toEqual({ required: false, proctored: 389, mock: 600, minimum: 2 });
+    expect(barsOf({ gcf: { required: true, minimum: 3 } }).gcf).toEqual({
+      required: true,
+      proctored: 389,
+      mock: 600,
+      minimum: 3,
+    });
+  });
+
+  it("accepts only targets a sitting can reach", () => {
+    const saving = (gcf: Partial<Bars["gcf"]>) =>
+      barsInput.safeParse({ ...DEFAULT_BARS, gcf: { ...DEFAULT_BARS.gcf, ...gcf } }).success;
+    expect(saving({ proctored: 600, mock: 1800 })).toBe(true);
+    expect(saving({ proctored: 3890 })).toBe(false);
+    expect(saving({ proctored: 199 })).toBe(false);
+    expect(saving({ mock: 1801 })).toBe(false);
+    // A stored target out of range reads as the default rather than failing everybody.
+    expect(barsOf({ gcf: { proctored: 3890 } }).gcf.proctored).toBe(389);
+  });
+
+  it("is green once the passing sittings reach the smaller of those taken and the minimum", () => {
+    expect(gcfBand(reading(1, 1))).toBe("green");
+    expect(gcfBand(reading(0, 1))).toBe("red");
+    expect(gcfBand(reading(1, 2))).toBe("red");
+    expect(gcfBand(reading(2, 3))).toBe("green");
+    expect(gcfBand(reading(3, 5))).toBe("green");
+  });
+
+  it("has no color before the first sitting", () => {
+    expect(gcfBand(reading(0, 0))).toBeNull();
+    expect(gcfBand(null)).toBeNull();
+  });
+
+  it("puts a red GCF cell in Not meeting the bar, only where the program asks for the GCF", () => {
+    const attendance = { dates: { missed: 0, missedOf: 10, late: 0, lateOf: 10, excused: 0 } };
+    const red = reading(1, 2);
+    expect(standingAcross(attendance, [], {}, withGcf, undefined, red).bucket).toBe("not-meeting");
+    expect(standingAcross(attendance, [], {}, DEFAULT_BARS, undefined, red).bucket).toBe("meeting");
+    expect(standingAcross(attendance, [], {}, withGcf, new Set(["attendance"]), red).bucket).toBe(
+      "meeting",
+    );
   });
 });

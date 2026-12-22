@@ -85,6 +85,11 @@ describe("recording, importing and reading GCF results", () => {
     stamp = crypto.randomUUID().slice(0, 8);
     world = await makeWorld(tx());
     studentId = world.student.studentId;
+    // A program that asks for the GCF, without which a fellow's own results are not offered.
+    await tx().program.update({
+      where: { id: world.programId },
+      data: { performanceBars: { gcf: { required: true } } },
+    });
 
     /*
       Somebody outside this program, holding an attempt of their own. Two checks rest on them: that
@@ -104,10 +109,10 @@ describe("recording, importing and reading GCF results", () => {
   });
 
   describe("reading", () => {
-    let before: Awaited<ReturnType<ReturnType<typeof asInstructor>["gcf"]["forCourse"]>>;
+    let before: Awaited<ReturnType<ReturnType<typeof asInstructor>["gcf"]["forProgram"]>>;
 
     beforeAll(async () => {
-      before = await asInstructor().gcf.forCourse({ courseId: world.courseId, cohort: "all" });
+      before = await asInstructor().gcf.forProgram({ programId: world.programId, cohort: "all" });
     });
 
     it("the course's tab lists the roster's active fellows", () => {
@@ -133,7 +138,7 @@ describe("recording, importing and reading GCF results", () => {
 
     beforeAll(async () => {
       recorded = await asInstructor().gcf.record({
-        courseId: world.courseId,
+        programId: world.programId,
         studentId,
         kind: "PROCTORED",
         score: 400,
@@ -162,7 +167,7 @@ describe("recording, importing and reading GCF results", () => {
 
       beforeAll(async () => {
         again = await asInstructor().gcf.record({
-          courseId: world.courseId,
+          programId: world.programId,
           studentId,
           kind: "PROCTORED",
           score: 415,
@@ -185,7 +190,7 @@ describe("recording, importing and reading GCF results", () => {
     // A different kind on the same day is a different attempt, not the same one edited.
     it("a mock on the same day is its own attempt", async () => {
       const mock = await asInstructor().gcf.record({
-        courseId: world.courseId,
+        programId: world.programId,
         studentId,
         kind: "MOCK",
         score: 900,
@@ -231,9 +236,9 @@ describe("recording, importing and reading GCF results", () => {
       let first: Awaited<ReturnType<ReturnType<typeof asInstructor>["gcf"]["commitImport"]>>;
 
       beforeAll(async () => {
-        preview = await asInstructor().gcf.previewImport({ courseId: world.courseId, rows });
+        preview = await asInstructor().gcf.previewImport({ programId: world.programId, rows });
         first = await asInstructor().gcf.commitImport({
-          courseId: world.courseId,
+          programId: world.programId,
           rows,
           assignments: [{ email: rows[0]!.email, studentId }],
         });
@@ -265,7 +270,7 @@ describe("recording, importing and reading GCF results", () => {
       let second: Awaited<ReturnType<ReturnType<typeof asInstructor>["gcf"]["previewImport"]>>;
 
       beforeAll(async () => {
-        second = await asInstructor().gcf.previewImport({ courseId: world.courseId, rows });
+        second = await asInstructor().gcf.previewImport({ programId: world.programId, rows });
       });
 
       it("a remembered address matches on the next upload", () => {
@@ -279,7 +284,7 @@ describe("recording, importing and reading GCF results", () => {
       it("importing the same file twice adds nothing", async () => {
         const before = await tx().gcfAttempt.count({ where: { studentId } });
         await asInstructor().gcf.commitImport({
-          courseId: world.courseId,
+          programId: world.programId,
           rows,
           assignments: [],
         });
@@ -298,7 +303,7 @@ describe("recording, importing and reading GCF results", () => {
 
       beforeAll(async () => {
         const typed = await asInstructor().gcf.record({
-          courseId: world.courseId,
+          programId: world.programId,
           studentId,
           kind: "PROCTORED",
           score: 300,
@@ -310,7 +315,7 @@ describe("recording, importing and reading GCF results", () => {
         typedId = typed.id;
 
         await asInstructor().gcf.commitImport({
-          courseId: world.courseId,
+          programId: world.programId,
           rows: [row({ takenOn: TYPED_DAY, score: 521, externalId: `later-${stamp}` })],
           assignments: [],
         });
@@ -342,7 +347,7 @@ describe("recording, importing and reading GCF results", () => {
   describe("who may do any of it", () => {
     it("a fellow cannot read the course's results", async () => {
       const code = await refusal(() =>
-        asStudent().gcf.forCourse({ courseId: world.courseId, cohort: "all" }),
+        asStudent().gcf.forProgram({ programId: world.programId, cohort: "all" }),
       );
       expect(code).toBe("FORBIDDEN");
     });
@@ -350,7 +355,7 @@ describe("recording, importing and reading GCF results", () => {
     it("a student cannot record an attempt", async () => {
       const code = await refusal(() =>
         asStudent().gcf.record({
-          courseId: world.courseId,
+          programId: world.programId,
           studentId,
           kind: "PROCTORED",
           score: 600,
@@ -371,7 +376,7 @@ describe("recording, importing and reading GCF results", () => {
     it("an instructor cannot record against somebody not in the cohort", async () => {
       const code = await refusal(() =>
         asInstructor().gcf.record({
-          courseId: world.courseId,
+          programId: world.programId,
           studentId: outsiderId,
           kind: "PROCTORED",
           score: 600,
@@ -387,7 +392,7 @@ describe("recording, importing and reading GCF results", () => {
     it("...nor assign an imported row to them", async () => {
       const code = await refusal(() =>
         asInstructor().gcf.commitImport({
-          courseId: world.courseId,
+          programId: world.programId,
           rows: [row({ takenOn: OTHER_DAY, score: 480 })],
           assignments: [{ email: `integration-${stamp}@example.com`, studentId: outsiderId }],
         }),
@@ -397,8 +402,42 @@ describe("recording, importing and reading GCF results", () => {
   });
 
   describe("a fellow's own record", () => {
+    it("refuses a sitting recorded for a program that does not ask for the GCF", async () => {
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: false } } },
+      });
+      const code = await refusal(() =>
+        asInstructor().gcf.record({
+          programId: world.programId,
+          studentId,
+          kind: "PROCTORED",
+          score: 450,
+          scorePossible: null,
+          takenOn: TYPED_DAY,
+        }),
+      );
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: true } } },
+      });
+      expect(code).toBe("PRECONDITION_FAILED");
+    });
+
+    it("is not offered while none of their programs asks for the GCF", async () => {
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: false } } },
+      });
+      expect(await asStudent().gcf.mine()).toBeNull();
+      await tx().program.update({
+        where: { id: world.programId },
+        data: { performanceBars: { gcf: { required: true } } },
+      });
+    });
+
     it("a fellow reads their own attempts", async () => {
-      const mine = await asStudent().gcf.mine();
+      const mine = (await asStudent().gcf.mine())!.attempts;
       expect(mine.length > 0 && mine.every((a) => a.studentId === studentId)).toBe(true);
     });
 
@@ -408,7 +447,7 @@ describe("recording, importing and reading GCF results", () => {
       a scoping check most needs to avoid.
     */
     it("...and not the ones that exist beside them", async () => {
-      const mine = await asStudent().gcf.mine();
+      const mine = (await asStudent().gcf.mine())!.attempts;
       const everyAttempt = await tx().gcfAttempt.count();
       expect(mine.length).toBeLessThan(everyAttempt);
     });

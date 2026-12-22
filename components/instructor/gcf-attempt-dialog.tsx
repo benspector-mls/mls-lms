@@ -29,7 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { formatTakenOn, GCF_KIND_META, GCF_KINDS, gcfScoreLabel, sortByTakenOn } from "@/lib/gcf";
 import { studentLabel } from "@/lib/gradebook/filters";
-import { studentHref } from "@/lib/links";
+import { programStudentHref } from "@/lib/links";
 import { useTRPC } from "@/trpc/client";
 import type { GcfKind } from "@/lib/gcf";
 import type { RouterOutputs } from "@/trpc/types";
@@ -47,7 +47,7 @@ import type { RouterOutputs } from "@/trpc/types";
  * morning. That is the property that makes typing one in safe rather than a thing to undo later.
  */
 
-type Gcf = RouterOutputs["gcf"]["forCourse"];
+type Gcf = RouterOutputs["gcf"]["forProgram"];
 type Student = Gcf["activeStudents"][number];
 type Attempt = Gcf["attempts"][number];
 
@@ -55,14 +55,14 @@ type Attempt = Gcf["attempts"][number];
 const DEFAULT_MOCK_POSSIBLE = 1200;
 
 export function GcfAttemptDialog({
-  courseId,
+  programId,
   students,
   student,
   attempts,
   open,
   onOpenChange,
 }: {
-  courseId: string;
+  programId: string;
   students: Student[];
   /** The fellow whose record is open, or null when recording from scratch. */
   student: Student | null;
@@ -124,15 +124,15 @@ export function GcfAttemptDialog({
         </DialogHeader>
 
         {/*
-          Where the other gradebook tabs go when a student's name is clicked.
+          Where a fellow's name leads everywhere else in a program: their record.
 
-          The GCF tab's first column opens this dialog instead, which is the one inconsistency in
-          the grid — so the destination it displaced is offered here rather than being lost. A
-          reader who wanted the record and got the attempts is one click from what they meant.
+          The GCF table's first column opens this dialog instead, so the destination it displaced
+          is offered here rather than being lost. A reader who wanted the record and got the
+          attempts is one click from what they meant.
         */}
         {student && (
           <Link
-            href={studentHref(courseId, student.id)}
+            href={programStudentHref(programId, student.id)}
             className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
             Open {studentLabel(student)}&apos;s full record
@@ -164,7 +164,7 @@ export function GcfAttemptDialog({
             if (!canSubmit) return;
 
             record.mutate({
-              courseId,
+              programId,
               studentId,
               kind,
               score: Math.round(scoreValue),

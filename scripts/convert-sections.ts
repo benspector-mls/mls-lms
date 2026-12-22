@@ -378,14 +378,19 @@ function isNeverGraded(path: string): boolean {
  * A template file is checked when the earlier rules would have sent it to the model for any of
  * the assignment's section types. "Files created by the student" is left off for every
  * assignment, because no repository assignment asks fellows to add a file of their own.
+ *
+ * An assignment with no Project Documents section also has its `docs/` files checked, because the
+ * earlier rules sent them to each coding section beside the code: they hold the fellow's account
+ * of the decisions behind it, and no other section would read them.
  */
 export function filesFromTemplate(types: readonly string[], paths: readonly string[]): string[] {
   const candidates = paths.filter((path) => !isNeverGraded(path));
+  const withDocuments = !types.includes("project_documents");
   const graded = new Set<string>();
   for (const type of new Set(types)) {
     if (!isSectionType(type)) continue;
     for (const path of candidates) {
-      if (belongsToSection(path, type)) graded.add(path);
+      if (belongsToSection(path, type, withDocuments)) graded.add(path);
     }
   }
   return [...graded].sort((x, y) => x.localeCompare(y));

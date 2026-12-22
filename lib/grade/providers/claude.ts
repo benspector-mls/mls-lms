@@ -12,9 +12,8 @@ import { gradingReportSchema, parseGradingReport } from "../schema";
  * Two things this does are the reason the interface passes a zod schema rather than
  * a JSON Schema document.
  *
- * `messages.parse()` with `zodOutputFormat()` derives the response format from the
- * same schema that validates the result, so there is no hand-written validator to
- * fall out of step with it.
+ * `zodOutputFormat()` derives the response format from the same schema that validates
+ * the result, so there is no hand-written validator to fall out of step with it.
  *
  * `cache_control` marks the system prompt as cacheable. That prompt — the tone
  * rules, the rubric section, and the sample report — is byte-for-byte identical for
@@ -58,11 +57,12 @@ function resolveEffort(): Effort {
  * `max_tokens` caps thinking plus response text together, so a limit sized to the
  * report alone would truncate it mid-sentence.
  *
- * 20,000 sits just under the SDK's ceiling for a request that is not streamed: it refuses any
- * `max_tokens` above 128,000 × 10 ÷ 60, about 21,333, because that much output could take
- * longer than ten minutes. Going higher means switching this call to streaming.
+ * A report for a project with many rubric rows is about 7,000 tokens of JSON, and at high effort
+ * the thinking before it has taken more than 13,000, which is how a limit of 20,000 cut a report
+ * off partway through. The request is streamed because the SDK refuses a request that is not
+ * streamed once `max_tokens` passes about 21,333.
  */
-const MAX_TOKENS = 20_000;
+const MAX_TOKENS = 32_000;
 
 /**
  * The user turn: the attachments, each as a document or image block, then the text.
@@ -116,25 +116,34 @@ export function createClaudeGenerator(): ReportGenerator {
 
     async generate(request: ReportRequest) {
       try {
-        const response = await client.messages.parse({
-          model,
-          max_tokens: MAX_TOKENS,
-          output_config: {
-            format: zodOutputFormat(gradingReportSchema),
-            effort,
-          },
-          // An array rather than a string, because cache_control attaches to a
-          // content block. The whole system prompt is one block and one cache
-          // breakpoint: everything before it is stable, everything after it varies.
-          system: [
-            {
-              type: "text",
-              text: request.system,
-              cache_control: { type: "ephemeral" },
+        /*
+          The format is sent without the SDK's own `parse` function, and the text is parsed below
+          after the stop reason has been read. With `parse` attached the SDK parses every response
+          as it arrives, so a report cut off at the token limit threw "Unterminated string in
+          JSON" from inside the SDK, and the check below that names the real cause never ran.
+        */
+        const format = zodOutputFormat(gradingReportSchema);
+        const response = await client.messages
+          .stream({
+            model,
+            max_tokens: MAX_TOKENS,
+            output_config: {
+              format: { type: format.type, schema: format.schema },
+              effort,
             },
-          ],
-          messages: [{ role: "user", content: userContent(request) }],
-        });
+            // An array rather than a string, because cache_control attaches to a
+            // content block. The whole system prompt is one block and one cache
+            // breakpoint: everything before it is stable, everything after it varies.
+            system: [
+              {
+                type: "text",
+                text: request.system,
+                cache_control: { type: "ephemeral" },
+              },
+            ],
+            messages: [{ role: "user", content: userContent(request) }],
+          })
+          .finalMessage();
 
         // Safety classifiers can decline a request, and that arrives as a normal
         // 200 with an empty content array. Checked before reading anything out of
@@ -155,16 +164,18 @@ export function createClaudeGenerator(): ReportGenerator {
           );
         }
 
-        if (!response.parsed_output) {
-          throw new ProviderError(
-            "Claude returned a response that did not parse against the report schema.",
-          );
+        const text = response.content.find((block) => block.type === "text")?.text;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text ?? "");
+        } catch {
+          throw new ProviderError("Claude returned a response that is not valid JSON.");
         }
 
         return {
           // Run through the same validator the other provider uses, so both sides
-          // enforce the schema identically rather than trusting parsed_output alone.
-          output: parseGradingReport(response.parsed_output),
+          // enforce the schema identically.
+          output: parseGradingReport(parsed),
           usage: {
             promptTokens: response.usage.input_tokens,
             completionTokens: response.usage.output_tokens,

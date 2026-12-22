@@ -65,9 +65,7 @@ export function DiffPanel({
 }) {
   // Where the changes below are measured from, said in the words each sentence about them uses.
   const changeScope =
-    sinceReview && comparedReview
-      ? `since Review ${comparedReview.number}`
-      : "in this pull request";
+    sinceReview && comparedReview ? `since Review ${comparedReview.number}` : "since the template";
 
   /*
     Whether each Markdown file shows Preview or Diff, held here rather than in the file's card. The
@@ -95,7 +93,14 @@ export function DiffPanel({
   ) : null;
 
   return (
-    <Card>
+    /*
+      `overflow-clip` replaces the card's `overflow-hidden`, because each file's header in
+      `DiffFileCard` sticks to the column that scrolls. An element with `overflow-hidden` counts as
+      a scrolling box of its own, so the headers would stick to this card, which never scrolls,
+      and never stay at the top of the column. `overflow-clip` trims the corners the same way
+      without that effect.
+    */
+    <Card className="overflow-clip">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -126,14 +131,6 @@ export function DiffPanel({
           {pullRequestLink}
         </div>
 
-        {/*
-          The limit of what this can show, said once for the panel and in the description rather
-          than behind a hover. A pull request's diff is measured against its base, and the base is
-          the template snapshot this student received — so a change they committed straight to
-          their own default branch before branching is *in* that base and does not appear here.
-          Students are taught to revert that, which means it happens; a card calling itself the
-          changed files and quietly omitting some would be the wrong place to be silent.
-        */}
         {sinceReview && comparedReview ? (
           <CardDescription>
             Only what changed after Review {comparedReview.number}, measured from the commit that
@@ -141,9 +138,16 @@ export function DiffPanel({
           </CardDescription>
         ) : (
           <CardDescription>
-            Measured against the template this student started from, which is the base of their pull
-            request. Anything they committed to their own <code className="font-mono">main</code>{" "}
-            before branching is part of that base and is not shown here.
+            Every change between the template this student started from, which is the first commit
+            of their repository, and the current commit.
+          </CardDescription>
+        )}
+        {diff && diff.mergedPullRequests > 0 && (
+          <CardDescription>
+            This student merged {diff.mergedPullRequests} pull{" "}
+            {diff.mergedPullRequests === 1 ? "request" : "requests"} into{" "}
+            <code className="font-mono">main</code> before review, so PR #{prNumber} on GitHub shows
+            only part of the work. The files below are complete.
           </CardDescription>
         )}
       </CardHeader>

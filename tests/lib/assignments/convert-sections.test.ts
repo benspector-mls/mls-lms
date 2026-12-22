@@ -421,9 +421,20 @@ describe("filesFromTemplate", () => {
 
   it("checks source files for a coding section, never tests, configuration or the README", () => {
     expect(filesFromTemplate(["coding_algorithm"], template)).toEqual([
+      "docs/DESIGN.md",
       "src/from-scratch.js",
       "src/modify.js",
     ]);
+  });
+
+  // The earlier rules sent docs/ to a coding section only where no Project Documents section read it.
+  it("checks the files under docs with the code unless a Project Documents section reads them", () => {
+    expect(filesFromTemplate(["coding_algorithm", "project_documents"], template)).toEqual([
+      "docs/DESIGN.md",
+      "src/from-scratch.js",
+      "src/modify.js",
+    ]);
+    expect(filesFromTemplate(["short_response"], template)).not.toContain("docs/DESIGN.md");
   });
 
   it("checks the files under docs for Project Documents", () => {
@@ -436,6 +447,7 @@ describe("filesFromTemplate", () => {
 
   it("joins the files of every type an assignment had", () => {
     expect(filesFromTemplate(["short_response", "coding_algorithm"], template)).toEqual([
+      "docs/DESIGN.md",
       "short_response.md",
       "src/from-scratch.js",
       "src/modify.js",

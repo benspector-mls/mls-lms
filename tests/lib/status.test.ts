@@ -25,7 +25,6 @@ import {
   STUDENT_STATUS_META,
   SUBMISSION_STATUS_META,
   TONE_CLASSES,
-  TONE_DOT,
 } from "@/lib/status";
 import type { SubmissionStatus } from "@/lib/generated/prisma/enums";
 
@@ -118,6 +117,11 @@ describe("meetsCompletionThreshold", () => {
     expect(meetsCompletionThreshold(14.5, 20, 0.75)).toBe(false);
   });
 
+  it("judges the score as shown, not the floating-point sum behind it", () => {
+    // 0.7 + 0.1 is 0.7999999999999999, which the screen shows as 0.8.
+    expect(meetsCompletionThreshold(0.7 + 0.1, 1, 0.8)).toBe(true);
+  });
+
   it("is false when no points are possible", () => {
     // A share of zero points has no answer, and dividing would give NaN or Infinity.
     expect(meetsCompletionThreshold(0, 0, 0.75)).toBe(false);
@@ -197,11 +201,7 @@ describe("flagMeta", () => {
   });
 });
 
-describe("every tone has a class and a dot", () => {
-  it.each(Object.keys(TONE_CLASSES))("%s", (tone) => {
-    expect(TONE_DOT[tone as keyof typeof TONE_DOT]).toBeDefined();
-  });
-
+describe("every tone has a class", () => {
   it("is used by every status map", () => {
     const tones = new Set(Object.keys(TONE_CLASSES));
     const maps = [SUBMISSION_STATUS_META, STUDENT_STATUS_META, DRAFT_STATUS_META, CONFIDENCE_META];

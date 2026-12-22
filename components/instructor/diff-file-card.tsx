@@ -92,8 +92,35 @@ export function DiffFileCard({
     [open, file.patch],
   );
 
+  /*
+    The whole file at the head commit, so a docstring or block comment that opens above the first
+    hunk is colored as one. Only for a modified or renamed file: an added or removed file's patch
+    already holds the whole file. Not for a file with a `bulkReason`, such as a lockfile or a
+    generated bundle, where exact colors are not worth a request per student. Shared with the Markdown preview's query, so a file read in one
+    view is not fetched again for the other. No retry, because a file GitHub will not return is
+    usually one too large to fetch, and the diff is colored from its hunks instead.
+  */
+  const trpc = useTRPC();
+  const wantsHeadFile =
+    hunks !== null &&
+    hunks.length > 0 &&
+    !showsPreview &&
+    file.language !== null &&
+    !file.bulkReason &&
+    (file.kind === "modified" || file.kind === "renamed");
+  const headFile = useQuery({
+    ...trpc.pullRequests.fileAtHead.queryOptions({ submissionId, path: file.path }),
+    enabled: wantsHeadFile,
+    retry: false,
+  });
+  const headFileSettled = !wantsHeadFile || !headFile.isPending;
+
   // Coloured only when the diff is what is showing; the preview has no use for the tokens.
-  const tokens = useDiffHighlight(showsPreview ? null : hunks, file.language);
+  const tokens = useDiffHighlight(
+    showsPreview || !headFileSettled ? null : hunks,
+    file.language,
+    headFile.data?.text ?? null,
+  );
 
   /*
     The lines of the new file this diff added or edited, which the preview marks. None for a file
@@ -147,15 +174,64 @@ export function DiffFileCard({
 
   const meta = DIFF_KIND_META[file.kind];
 
+  const itemRef = React.useRef<HTMLLIElement>(null);
+  const headerRef = React.useRef<HTMLDivElement>(null);
+
+  /*
+    Collapsing a long file from its stuck header would otherwise leave the column's scroll position
+    where it was, while everything below the file moves up by the height of the file. The
+    instructor would land partway through the next file, or in the test output, with no sign of
+    where the file they closed went.
+
+    So when the header has moved below the top of its own file, which happens only while the
+    header is stuck, the column scrolls up by that distance first and the file collapses second.
+    The header's natural place then lies exactly where it was stuck. Scrolling first means nothing
+    here depends on when the browser redraws: collapsing removes only what is below the header,
+    so the header stays where the scroll put it. A file whose top is already in view collapses
+    without any scroll, because nothing above it moves.
+
+    The distance is measured from inside the item's top border (`clientTop`), because `divide-y`
+    gives every file after the first a 1px border above its header, and measuring from the outer
+    edge would count every header as stuck. Only the nearest scrolling box is moved, rather than
+    using `scrollIntoView`, which also scrolls every scrollable ancestor and could move the page
+    around the pane.
+  */
+  const handleOpenChange = (next: boolean) => {
+    const item = itemRef.current;
+    const header = headerRef.current;
+    if (!next && item && header) {
+      const stuckBy =
+        header.getBoundingClientRect().top - (item.getBoundingClientRect().top + item.clientTop);
+      if (stuckBy > 0) {
+        let scroller = item.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+          scroller = scroller.parentElement;
+        }
+        scroller?.scrollBy({ top: -stuckBy });
+      }
+    }
+    onOpenChange(next);
+  };
+
   return (
-    <li>
-      <Collapsible open={open} onOpenChange={onOpenChange}>
+    <li ref={itemRef}>
+      <Collapsible open={open} onOpenChange={handleOpenChange}>
         {/*
           The trigger and the link out are siblings. Base UI's trigger renders a button, and an
           anchor inside a button is invalid markup and unreachable by keyboard — the same problem
           `UploadedFileRow` solves by putting its own trigger beside its download.
         */}
-        <div className="flex items-start gap-2 px-3 py-2">
+        {/*
+          Sticky within this file's own list item, so the header stays at the top of the column
+          while the file is being read and the next file's header pushes it away. `z-10` keeps it
+          above any positioned element in the file's content, which would otherwise scroll over it.
+          The top is `--sticky-top`, which the scrolling box in `GradingReview` sets to its own top
+          padding, negated, so the header reaches the box's edge instead of stopping at its padding.
+        */}
+        <div
+          ref={headerRef}
+          className="sticky top-[var(--sticky-top,0px)] z-10 flex items-start gap-2 bg-card px-3 py-2"
+        >
           <CollapsibleTrigger className="group flex min-w-0 flex-1 items-start gap-2 text-left">
             <Badge variant="outline" className={cn("shrink-0", TONE_CLASSES[meta.tone])}>
               {meta.label}

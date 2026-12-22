@@ -51,6 +51,7 @@ const context = (over: Partial<SubmissionContext> = {}): SubmissionContext => ({
   testResults: null,
   tamperedPaths: [],
   headBranch: "draft",
+  mergedPullRequests: 0,
   previousReview: null,
   ...over,
 });
@@ -380,5 +381,25 @@ describe("buildDocumentUserPrompt", () => {
     });
     expect(text).toContain("## Previous review");
     expect(text).toContain("written before this pull request existed");
+  });
+});
+
+describe("the submission process note, for merged pull requests", () => {
+  const user = (over: Partial<SubmissionContext> = {}) =>
+    buildUserPrompt({ assets, context: context(over) });
+
+  it("says nothing when the student merged no pull request", () => {
+    expect(user()).not.toContain("before the work was reviewed");
+  });
+
+  it("asks for a note that names how many pull requests were merged", () => {
+    const text = user({ mergedPullRequests: 4 });
+    expect(text).toContain("merged 4 pull requests into `main` before the work was reviewed");
+    expect(text).toContain("submissionProcessNote");
+    expect(text).toContain("do not deduct points");
+  });
+
+  it("writes one pull request in the singular", () => {
+    expect(user({ mergedPullRequests: 1 })).toContain("merged 1 pull request into `main`");
   });
 });

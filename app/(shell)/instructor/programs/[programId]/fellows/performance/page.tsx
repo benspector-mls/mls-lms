@@ -10,7 +10,7 @@ import { WindowFilter } from "@/components/instructor/window-filter";
 import { PageFallback } from "@/components/list-states";
 import { fellowsHref } from "@/lib/links";
 import { cohortSelectionLabel, parseCohortSelection } from "@/lib/programs/cohorts";
-import { COURSES_PARAM, MEASURES_PARAM } from "@/lib/programs/performance";
+import { COURSES_PARAM, MEASURES, MEASURES_PARAM } from "@/lib/programs/performance";
 import { PERFORMANCE_MEMORY, rememberedDates } from "@/lib/programs/performance-memory";
 import { resolveCohort } from "@/lib/programs/resolve-cohort";
 import { windowPreset } from "@/lib/recent-window";
@@ -135,7 +135,11 @@ async function Performance({
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-medium">Filters</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <MeasureFilter />
+          <MeasureFilter
+            offered={
+              data.bars.gcf.required ? MEASURES : MEASURES.filter((measure) => measure !== "gcf")
+            }
+          />
           <CourseFilter courses={data.courses} programArchived={data.programArchived} />
         </div>
         <WindowFilter

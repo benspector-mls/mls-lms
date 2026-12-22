@@ -32,6 +32,7 @@ type QueueRow = RouterOutputs["submissions"]["listForAssignment"]["submissions"]
 export function SubmissionRow({
   row,
   dueAt,
+  completionThreshold,
   primary,
   primaryHref,
   primaryDetail,
@@ -51,6 +52,11 @@ export function SubmissionRow({
    * one assignment for the whole list, a fellow's record has a different one on every row.
    */
   dueAt: Date | string | null;
+  /**
+   * The assignment's completion threshold, which the drafted score is judged against. A separate
+   * prop for the reason `dueAt` is.
+   */
+  completionThreshold: number;
   /** Who or what this row is about — a student's name, or an assignment's title. */
   primary: string;
   /**
@@ -106,7 +112,8 @@ export function SubmissionRow({
   const exactTimes = timeLines.length > 0 ? timeLines.join("\n") : undefined;
 
   return (
-    <li className="relative">
+    // `data-active` lets a list find its open row to scroll to it.
+    <li data-active={active || undefined} className="relative">
       {/*
         Selecting the row, drawn as a layer behind the content rather than wrapped around it.
 
@@ -157,10 +164,11 @@ export function SubmissionRow({
             The released grade, right-aligned so the column of scores can be read straight
             down the list without opening each submission. Only a grade that has actually
             gone out is shown here — a superseded score belongs to a report nobody reads
-            anymore.
+            anymore. It stays on a resubmission, where it is the score the student was last
+            given, so the drafted score in the badge below can be compared with it.
           */}
 
-          {row.status === "GRADED" && row.finalScore != null && (
+          {(row.status === "GRADED" || row.status === "RESUBMITTED") && row.finalScore != null && (
             <span
               className={cn(
                 "shrink-0 text-sm font-semibold tabular-nums",
@@ -197,7 +205,11 @@ export function SubmissionRow({
               reader.
             */}
           {draft && draftStatusAddsSomething(draft.status) && (
-            <DraftStatusBadge status={draft.status} />
+            <DraftStatusBadge
+              status={draft.status}
+              score={draft.score}
+              completionThreshold={completionThreshold}
+            />
           )}
           {row.draftIsStale && (
             <Badge

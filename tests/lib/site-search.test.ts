@@ -5,6 +5,7 @@ import {
   fellowsHref,
   gradebookHref,
   gradingQueueHref,
+  programGcfHref,
   programSettingsHref,
   staffHref,
   studentAssignmentHref,
@@ -35,6 +36,7 @@ const DRAFT = "44444444-4444-4444-8444-444444444444";
 const PROGRAM_VIEWS: SearchView[] = [
   { title: "Attendance", segment: "attendance", href: (id) => attendanceHref(id) },
   { title: "Fellows", segment: "fellows", href: (id) => fellowsHref(id) },
+  { title: "GCF", segment: "gcf", href: programGcfHref },
   { title: "Settings", segment: "settings", href: programSettingsHref },
 ];
 const COURSE_VIEWS: SearchView[] = [
@@ -44,12 +46,15 @@ const COURSE_VIEWS: SearchView[] = [
 ];
 
 const ONE_PROGRAM: SearchScope = {
-  programs: [{ id: PROGRAM, name: "Software Engineering Fellowship", term: "Fall 2026" }],
+  programs: [
+    { id: PROGRAM, name: "Software Engineering Fellowship", term: "Fall 2026", gcfRequired: false },
+  ],
   courses: [
     { id: INTRO, name: "Intro to Programming", programId: PROGRAM, curriculumId: "c" },
     { id: WEB, name: "Web Development", programId: PROGRAM, curriculumId: null },
   ],
   labelPrograms: false,
+  gcfOffered: false,
 };
 
 const labels = (groups: ReturnType<typeof searchRows>) =>
@@ -186,6 +191,37 @@ describe("an instructor's pages", () => {
   });
 });
 
+describe("GCF in search", () => {
+  const withGcf: SearchScope = {
+    ...ONE_PROGRAM,
+    programs: ONE_PROGRAM.programs.map((program) => ({ ...program, gcfRequired: true })),
+    gcfOffered: true,
+  };
+  const offered = (scope: SearchScope) =>
+    labels(
+      searchRows(
+        instructorPageRows({
+          scope,
+          programViews: PROGRAM_VIEWS,
+          courseViews: COURSE_VIEWS,
+          isAdmin: false,
+        }),
+        "gcf",
+        8,
+      ),
+    );
+
+  it("offers a program's GCF page only where the program asks for the GCF", () => {
+    expect(offered(ONE_PROGRAM)).toEqual([]);
+    expect(offered(withGcf)).toEqual(["GCF"]);
+  });
+
+  it("offers a fellow their own GCF only where one of their programs asks for it", () => {
+    expect(labels(searchRows(fellowPageRows({ scope: ONE_PROGRAM }), "my gcf", 8))).toEqual([]);
+    expect(labels(searchRows(fellowPageRows({ scope: withGcf }), "my gcf", 8))).toEqual(["My GCF"]);
+  });
+});
+
 describe("a fellow's pages", () => {
   it("lists each course, and its lessons only where it has some", () => {
     const rows = fellowPageRows({ scope: ONE_PROGRAM });
@@ -287,6 +323,7 @@ describe("searchScope", () => {
       archivedAt: null,
       instructs: true,
       enrolledAs: null,
+      gcfRequired: false,
     },
     {
       id: OLD_PROGRAM,
@@ -295,6 +332,7 @@ describe("searchScope", () => {
       archivedAt: null,
       instructs: true,
       enrolledAs: null,
+      gcfRequired: false,
     },
     {
       id: "archived",
@@ -303,6 +341,7 @@ describe("searchScope", () => {
       archivedAt: new Date(),
       instructs: true,
       enrolledAs: null,
+      gcfRequired: false,
     },
   ];
   const courses = [
@@ -337,6 +376,19 @@ describe("searchScope", () => {
     const scope = searchScope({ role: "instructor", programs, courses, addressProgramId: null });
     expect(scope.programs.map((program) => program.id)).toEqual([PROGRAM, OLD_PROGRAM]);
     expect(scope.labelPrograms).toBe(true);
+  });
+
+  it("offers a fellow their GCF through any program that asks for it, archived or left", () => {
+    const scope = searchScope({
+      role: "student",
+      programs: [
+        { ...programs[0], instructs: false, enrolledAs: "ACTIVE" },
+        { ...programs[1], instructs: false, enrolledAs: "REMOVED", gcfRequired: true },
+      ],
+      courses: [],
+      addressProgramId: null,
+    });
+    expect(scope.gcfOffered).toBe(true);
   });
 
   it("gives a fellow only the published courses of a program they are active in", () => {

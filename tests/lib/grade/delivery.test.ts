@@ -2,6 +2,7 @@ import {
   blankSectionRefusal,
   buildFeedbackMarkdown,
   deliveryOutcome,
+  draftScore,
   effectiveSection,
   hasSomewhereToPost,
   undeliveredApprovalWhere,
@@ -326,5 +327,45 @@ describe("blankSectionRefusal", () => {
         ),
       ).toBeNull();
     });
+  });
+});
+
+describe("draftScore", () => {
+  it("sums every section, preferring an instructor's edited score", () => {
+    expect(
+      draftScore([
+        { scoreEarned: 8, scorePossible: 10, editedScoreEarned: null },
+        { scoreEarned: 3, scorePossible: 5, editedScoreEarned: 4.5 },
+      ]),
+    ).toEqual({ earned: 12.5, possible: 15 });
+  });
+
+  it("counts an edited score of zero as a score", () => {
+    expect(draftScore([{ scoreEarned: 8, scorePossible: 10, editedScoreEarned: 0 }])).toEqual({
+      earned: 0,
+      possible: 10,
+    });
+  });
+
+  it("is null while any section has no score, so a partial total is never shown", () => {
+    expect(
+      draftScore([
+        { scoreEarned: 8, scorePossible: 10 },
+        { scoreEarned: null, scorePossible: 5 },
+      ]),
+    ).toBeNull();
+  });
+
+  it("is null for a draft with no sections", () => {
+    expect(draftScore([])).toBeNull();
+  });
+
+  it("rounds away floating point error", () => {
+    expect(
+      draftScore([
+        { scoreEarned: 0.1, scorePossible: 1 },
+        { scoreEarned: 0.2, scorePossible: 1 },
+      ]),
+    ).toEqual({ earned: 0.3, possible: 2 });
   });
 });

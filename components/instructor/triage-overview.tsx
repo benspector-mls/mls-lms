@@ -10,6 +10,9 @@ import {
   CalendarClock,
   ChevronRight,
   Clock,
+  ClockAlert,
+  FileText,
+  Hourglass,
   Inbox,
   MessageCircleQuestion,
   RotateCcw,
@@ -23,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
+import { TRIAGE_SORT_PARAM, TriageSortMenu } from "@/components/instructor/triage-sort-menu";
 import { WorkFilter } from "@/components/instructor/work-filter";
 import {
   cohortSelectionLabel,
@@ -30,10 +34,19 @@ import {
   type CohortChoice,
 } from "@/lib/programs/cohorts";
 import { filterIsActive, matchesColumnFilter, parseColumnFilter } from "@/lib/gradebook/filters";
-import { groupByAssignment, nameSubtext, type AssignmentGroup } from "@/lib/grade/triage-groups";
+import {
+  daysWaiting,
+  groupByAssignment,
+  lateCount,
+  nameSubtext,
+  oldestWaitingSince,
+  parseTriageSort,
+  sortGroups,
+  type AssignmentGroup,
+  type TriageSort,
+} from "@/lib/grade/triage-groups";
 import { gradingQueueHref, studentHref, ungradedQueueHref } from "@/lib/links";
-import { formatDueDateShort, formatRelative } from "@/lib/status";
-import { lateness } from "@/lib/submissions/hand-in";
+import { formatDueDateShort, formatRelative, TONE_CLASSES } from "@/lib/status";
 import type { AssignmentKind } from "@/lib/generated/prisma/enums";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
@@ -66,6 +79,18 @@ import type { RouterOutputs } from "@/trpc/types";
 type Triage = RouterOutputs["submissions"]["triage"];
 type Row = Triage["submissions"][number];
 type Waiting = Triage["awaitingReply"][number];
+
+/**
+ * The phrase that ends a section's description, so the description states the order the section
+ * is in.
+ */
+const SORT_ORDER_PHRASE: Record<TriageSort, string> = {
+  due_oldest: "the earliest due date first",
+  due_newest: "the latest due date first",
+  most_submissions: "the most submissions first",
+  most_late: "the most late submissions first",
+  longest_waiting: "the longest-waiting first",
+};
 
 export function TriageOverview({
   courseId,
@@ -152,15 +177,21 @@ export function TriageOverview({
     `RESUBMITTED` is the status handing in over a released grade writes (see `handInStatus`), and
     it stays until the new grade is approved.
   */
+  const sort = parseTriageSort(searchParams.get(TRIAGE_SORT_PARAM));
+  const order = SORT_ORDER_PHRASE[sort];
   const firstSubmissions = pending.filter((row) => row.status !== "RESUBMITTED");
-  const resubmissions = groupByAssignment(pending.filter((row) => row.status === "RESUBMITTED"));
+  const resubmissions = sortGroups(
+    groupByAssignment(pending.filter((row) => row.status === "RESUBMITTED")),
+    sort,
+  );
 
   /*
     Split at the present moment by the same rule the filter's "Past due" uses: due strictly before
     now. An assignment with no due date has no deadline to have passed, so it is not yet due, and
-    `groupByAssignment` puts it at the end of that list.
+    both orders by due date put it at the end of that list. The sort is applied before the split,
+    and `filter` keeps the order, so each section is in the chosen order.
   */
-  const groups = groupByAssignment(firstSubmissions);
+  const groups = sortGroups(groupByAssignment(firstSubmissions), sort);
   const pastDue = groups.filter(
     (group) => group.dueAt !== null && new Date(group.dueAt).getTime() < now.getTime(),
   );
@@ -172,13 +203,17 @@ export function TriageOverview({
   const waiting = questions.length;
 
   /*
-    The cohort in the address travels with the button, so the list opens on the same fellows. The
-    work filter does not: the ungraded view has no filter, so it always holds the whole course's
-    waiting work.
+    The cohort and the order in the address travel with the button, so the list opens on the same
+    fellows with its assignments in the same order. The work filter does not: the ungraded view has
+    no filter, so it always holds the whole course's waiting work.
   */
+  const ungradedParams = new URLSearchParams();
   const cohortParam = searchParams.get("cohort");
-  const ungradedHref = cohortParam
-    ? `${ungradedQueueHref(courseId)}?cohort=${encodeURIComponent(cohortParam)}`
+  if (cohortParam) ungradedParams.set("cohort", cohortParam);
+  if (searchParams.has(TRIAGE_SORT_PARAM)) ungradedParams.set(TRIAGE_SORT_PARAM, sort);
+  const ungradedQuery = ungradedParams.toString();
+  const ungradedHref = ungradedQuery
+    ? `${ungradedQueueHref(courseId)}?${ungradedQuery}`
     : ungradedQueueHref(courseId);
 
   return (
@@ -228,6 +263,7 @@ export function TriageOverview({
         taken out of the title, which then breaks across four lines.
       */}
       <div className="flex flex-wrap items-center gap-2">
+        <TriageSortMenu courseId={courseId} sort={sort} />
         <WorkFilter
           filter={filter}
           units={units}
@@ -290,31 +326,42 @@ export function TriageOverview({
           {pastDue.length > 0 && (
             <TriageDueSection
               label="Past due"
-              description="Assignments whose due date has passed, the longest overdue first."
+              description={`Assignments whose due date has passed, ${order}.`}
               icon={AlarmClock}
               tone="text-amber-600 dark:text-amber-400"
               accent="bg-amber-500/10"
               groups={pastDue}
+              now={now}
             />
           )}
           {notYetDue.length > 0 && (
             <TriageDueSection
               label="Not yet due"
-              description="Assignments due later, the soonest first. Assignments with no due date come last."
+              description={
+                sort === "due_oldest" || sort === "due_newest"
+                  ? `Assignments due later, ${order}. Assignments with no due date come last.`
+                  : sort === "most_late"
+                    ? // Work handed in before its deadline cannot be late, so every assignment
+                      // here ties at zero and the section keeps the order ties fall back to.
+                      `Assignments due later, ${SORT_ORDER_PHRASE.due_oldest}.`
+                    : `Assignments due later, ${order}.`
+              }
               icon={CalendarClock}
               tone="text-sky-600 dark:text-sky-400"
               accent="bg-sky-500/10"
               groups={notYetDue}
+              now={now}
             />
           )}
           {resubmissions.length > 0 && (
             <TriageDueSection
               label="Resubmissions"
-              description="Work handed in again after a grade was released, the earliest due first. These fellows already have feedback, so grade the first submissions above before these."
+              description={`Work handed in again after a grade was released, ${order}. These fellows already have feedback, so grade the first submissions above before these.`}
               icon={RotateCcw}
               tone="text-violet-600 dark:text-violet-400"
               accent="bg-violet-500/10"
               groups={resubmissions}
+              now={now}
             />
           )}
         </div>
@@ -481,7 +528,7 @@ function QuestionRow({ row, now }: { row: Waiting; now: Date }) {
   );
 }
 
-/** One section of the work list: the assignments in it, in the order they were grouped. */
+/** One section of the work list: the assignments in it, in the order they were given. */
 function TriageDueSection({
   label,
   description,
@@ -489,6 +536,7 @@ function TriageDueSection({
   tone,
   accent,
   groups,
+  now,
 }: {
   label: string;
   description: string;
@@ -496,6 +544,7 @@ function TriageDueSection({
   tone: string;
   accent: string;
   groups: AssignmentGroup<Row>[];
+  now: Date;
 }) {
   const count = groups.reduce((total, group) => total + group.rows.length, 0);
 
@@ -510,7 +559,7 @@ function TriageDueSection({
     >
       <div className="flex flex-col gap-1">
         {groups.map((group) => (
-          <AssignmentRow key={group.assignmentId} group={group} />
+          <AssignmentRow key={group.assignmentId} group={group} now={now} />
         ))}
       </div>
     </TriageSection>
@@ -518,7 +567,8 @@ function TriageDueSection({
 }
 
 /**
- * One assignment in the list: its title, how many are waiting, who they are, and when it was due.
+ * One assignment in the list: its title, three figures about its waiting submissions, who they
+ * are, and when it was due.
  *
  * **A row per assignment rather than per submission**, because that is the unit of work. Opening
  * it goes to the assignment's grading queue with nothing selected, which is where the twelve are
@@ -528,15 +578,27 @@ function TriageDueSection({
  * The names are the reason this stays scannable: an instructor looking for whether a particular
  * student is in the pile can see it without opening the assignment, and past three names the list
  * stops being scannable and becomes a paragraph.
+ *
+ * Below the `md` width each figure's words stay in the markup as `sr-only`, so a screen reader
+ * still announces which figure is which.
  */
-function AssignmentRow({ group }: { group: AssignmentGroup<Row> }) {
+function AssignmentRow({ group, now }: { group: AssignmentGroup<Row>; now: Date }) {
   const anyTestStudent = group.rows.some((row) => row.student.testStudentNumber !== null);
+  const total = group.rows.length;
   /*
     Late in the sense the school cares about: a missed deadline that was not renegotiated. A fellow
-    who agreed a new date and met it does not mark their whole assignment's pile as late — see
-    `lateness`, and `lateByStudent` for the same rule in the gradebook's column.
+    who agreed a new date and met it is not counted — see `lateness`, and `lateByStudent` for the
+    same rule in the gradebook's column.
   */
-  const anyLate = group.rows.some((row) => lateness({ ...row, dueAt: row.assignment.dueAt }) === "late");
+  const late = lateCount(group.rows);
+  const oldest = oldestWaitingSince(group.rows);
+  const days = oldest === null ? null : daysWaiting(oldest, now);
+  // `relative` keeps each badge's `sr-only` words, which are absolutely positioned, anchored to
+  // the badge. Without it they resolve against the page shell and can stretch a long list.
+  const badge =
+    "relative inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums";
+  const icon = "size-3 shrink-0";
+  const words = "sr-only md:not-sr-only";
 
   return (
     <Link
@@ -546,16 +608,52 @@ function AssignmentRow({ group }: { group: AssignmentGroup<Row> }) {
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <p className="truncate text-sm font-medium">{group.title}</p>
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
-            {group.rows.length}
+          <span
+            className={cn(badge, TONE_CLASSES.pending)}
+            title={`${total} ${total === 1 ? "submission" : "submissions"} waiting for a grade`}
+          >
+            <FileText aria-hidden="true" className={icon} />
+            {total}
+            <span className={words}>{total === 1 ? "submission" : "submissions"}</span>
           </span>
-          {/* So a pile of work to grade says which of it is a rehearsal. */}
-          {anyTestStudent && <TestStudentBadge />}
-          {anyLate && (
-            <span className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
-              Late
+          {late > 0 && (
+            <span
+              className={cn(badge, TONE_CLASSES.danger)}
+              title={`${late} of them handed in late`}
+            >
+              <ClockAlert aria-hidden="true" className={icon} />
+              {late}
+              <span className={words}>late</span>
             </span>
           )}
+          {days !== null && (
+            <span
+              className={cn(badge, TONE_CLASSES.neutral)}
+              title={
+                days === 0
+                  ? "The oldest of them was handed in less than a day ago"
+                  : `The oldest of them was handed in ${days} ${days === 1 ? "day" : "days"} ago`
+              }
+            >
+              <Hourglass aria-hidden="true" className={icon} />
+              <span className={words}>oldest:</span>
+              {days === 0 ? (
+                <>
+                  <span aria-hidden="true" className="md:hidden">
+                    0
+                  </span>
+                  <span className={words}>today</span>
+                </>
+              ) : (
+                <>
+                  {days}
+                  <span className={words}>{days === 1 ? "day" : "days"}</span>
+                </>
+              )}
+            </span>
+          )}
+          {/* So a pile of work to grade says which of it is a rehearsal. */}
+          {anyTestStudent && <TestStudentBadge />}
         </div>
         <p className="truncate text-sm text-muted-foreground">{nameSubtext(group.studentNames)}</p>
       </div>

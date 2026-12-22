@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 
-import { GcfTab } from "@/components/instructor/gcf-tab";
 import { GradebookGrid } from "@/components/instructor/gradebook-grid";
 import { Overview } from "@/components/instructor/gradebook-overview";
 import { EmptyState } from "@/components/list-states";
@@ -13,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
 /**
- * Every student against every piece of work, in five tabs.
+ * Every student against every piece of work, in four tabs.
  *
  * **Modules, projects, and assessments are read separately**, which is what the tabs are for:
  * "how is this student doing" has three answers, and one undifferentiated grid gives an average of
@@ -34,26 +33,19 @@ import type { RouterOutputs } from "@/trpc/types";
  * The grid on each category tab *is* a client component, because searching and sorting it are
  * things a reader does dozens of times a minute and a round trip per keystroke is not a control.
  * It receives one category's work, so three tabs' worth stays on the server.
- *
- * **The fifth tab is not coursework.** The General Coding Framework is sat at CodeSignal, outside
- * this application: there is no assignment behind a score and nothing was handed in. It is here
- * because this is where a cohort is read, and nowhere else — it takes no part in the completion
- * roll-up, since a course whose units are all finished is finished whether or not anybody has sat
- * an external benchmark yet.
  */
 
 type Gradebook = RouterOutputs["courses"]["gradebook"];
-type Gcf = RouterOutputs["gcf"]["forCourse"];
 
 /**
- * The five tabs, in the order they are offered.
+ * The four tabs, in the order they are offered.
  *
  * Overview first because it is the one that answers a question about the whole cohort; then the
  * three categories in the order `UNIT_CATEGORIES` names them, so the tab strip and every other
- * list of the categories in the application read the same way round; and the GCF last, because it
- * is the one thing here that is not this course's own work.
+ * list of the categories in the application read the same way round. The GCF is not here: it
+ * belongs to the program rather than to any course, and has its own page there.
  */
-export const GRADEBOOK_TABS = ["overview", ...UNIT_CATEGORIES, "GCF"] as const;
+export const GRADEBOOK_TABS = ["overview", ...UNIT_CATEGORIES] as const;
 
 export type GradebookTab = (typeof GRADEBOOK_TABS)[number];
 
@@ -61,15 +53,14 @@ export type GradebookTab = (typeof GRADEBOOK_TABS)[number];
  * What each tab is called.
  *
  * A map of its own rather than `CATEGORY_META[tab].tabLabel`, which is what this was and which
- * only worked while every tab but the overview was a `CourseUnitCategory`. The GCF is not one —
- * it is not coursework at all — so the lookup had to become something that covers all five.
+ * only worked while every tab but the overview was a `CourseUnitCategory`, and the overview is not
+ * one, so the lookup had to become something that covers all four.
  */
 const TAB_LABEL: Record<GradebookTab, string> = {
   overview: "Overview",
   MODULE: CATEGORY_META.MODULE.tabLabel,
   PROJECT: CATEGORY_META.PROJECT.tabLabel,
   ASSESSMENT: CATEGORY_META.ASSESSMENT.tabLabel,
-  GCF: "GCF",
 };
 
 /**
@@ -88,19 +79,11 @@ export function parseGradebookTab(value: string | undefined): GradebookTab {
 
 export function Gradebook({
   data,
-  gcf,
   tab,
   cohort,
   now,
 }: {
   data: Gradebook;
-  /**
-   * The selected fellows' GCF results, or null on a tab that does not read them.
-   *
-   * Fetched by the page only for the two tabs that show them, so opening the Assignments tab does
-   * not also pull a term of CodeSignal results nobody asked for.
-   */
-  gcf: Gcf | null;
   tab: GradebookTab;
   /** The cohort the grid was built for, carried into every tab link. */
   cohort: string;
@@ -153,9 +136,6 @@ export function Gradebook({
     MODULE: workOf(grouped.MODULE).length,
     PROJECT: workOf(grouped.PROJECT).length,
     ASSESSMENT: workOf(grouped.ASSESSMENT).length,
-    // Sittings rather than students, which is the same reading as the other three: how much is on
-    // the other side of the tab.
-    GCF: gcf?.attempts.length ?? null,
   };
 
   return (
@@ -170,13 +150,8 @@ export function Gradebook({
           removed={removed}
           cells={data.cells}
           removedCells={data.removedCells}
-          gcf={gcf}
           now={now}
         />
-      ) : tab === "GCF" ? (
-        gcf === null ? null : (
-          <GcfTab courseId={data.course.id} data={gcf} />
-        )
       ) : (
         <GradebookGrid
           courseId={data.course.id}
@@ -224,9 +199,9 @@ function TabStrip({
   };
 
   /*
-    The strip scrolls sideways rather than sizing itself to its five pills. On a phone the five of
+    The strip scrolls sideways rather than sizing itself to its pills. On a phone the four of
     them are wider than the screen, and the shell holds the page itself to the window's width on
-    purpose — so a strip that overflowed simply had its last tab, the GCF, cut off with nothing to
+    purpose — so a strip that overflowed simply had its last tab cut off with nothing to
     scroll and no way to reach it. Scrolling within the strip is the arrangement every wide table
     on this page already uses, and it leaves the tab reachable by keyboard either way: tabbing to a
     link scrolls it into view.

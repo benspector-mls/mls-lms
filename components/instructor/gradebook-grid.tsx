@@ -3,8 +3,15 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as React from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 
+import {
+  ariaSortFor,
+  SortableHead,
+  SortIndicator,
+  SortMenu,
+  useHeaderSort,
+} from "@/components/sort-menu";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,12 +34,7 @@ import {
   filterIsActive,
   parseColumnFilter,
   searchStudents,
-  sortStudents,
-  namesSameColumn,
   studentLabel,
-  toggleSort,
-  type RowSort,
-  type SortColumn,
 } from "@/lib/gradebook/filters";
 import {
   awaitingByStudent,
@@ -47,6 +49,13 @@ import {
 import { gradingQueueHref, studentHref } from "@/lib/links";
 import { formatDueDate, scoreLabel, scorePercent, SUBMISSION_STATUS_META } from "@/lib/status";
 import { lateness } from "@/lib/submissions/hand-in";
+import {
+  offeredLevels,
+  sortRows,
+  type SortLevel,
+  type SortOption,
+  type SortValue,
+} from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import type { AssignmentKind } from "@/lib/generated/prisma/enums";
 import type { RouterOutputs } from "@/trpc/types";
@@ -77,6 +86,12 @@ type Student = Gradebook["activeEnrollments"][number]["student"];
 /** Whether an ungraded submission is work outstanding, or simply never got graded. */
 type Pending = "waiting" | "not-graded";
 
+/** The grid opens in name order, which is the roster's own order. */
+const DEFAULT_SORT: SortLevel[] = [{ key: "name", direction: "asc" }];
+
+/** The key of an assignment's column, for the sort. */
+const assignmentKey = (assignmentId: string) => `assignment:${assignmentId}`;
+
 export function GradebookGrid({
   courseId,
   category,
@@ -105,7 +120,7 @@ export function GradebookGrid({
   now: string;
 }) {
   const [query, setQuery] = React.useState("");
-  const [sort, setSort] = React.useState<RowSort>({ by: "name", direction: "asc" });
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
 
   const at = React.useMemo(() => new Date(now), [now]);
 
@@ -154,6 +169,43 @@ export function GradebookGrid({
 
   const work = React.useMemo(() => visible.flatMap((entry) => entry.work), [visible]);
 
+  /*
+    The columns the Sort panel offers: the student, the four summary figures, and every assignment
+    the filter leaves on screen, under its unit's name. A number opens highest first, because the
+    question behind sorting by "waiting on you" is who has the most.
+  */
+  const sortOptions = React.useMemo(
+    (): SortOption[] => [
+      { key: "name", label: "Student", kind: "text", opens: "asc" },
+      {
+        key: "completed",
+        label: "Completed work",
+        group: "Summary",
+        kind: "number",
+        opens: "desc",
+      },
+      { key: "waiting", label: "Waiting on you", group: "Summary", kind: "number", opens: "desc" },
+      { key: "late", label: "Handed in late", group: "Summary", kind: "number", opens: "desc" },
+      { key: "missing", label: "Missing", group: "Summary", kind: "number", opens: "desc" },
+      ...visible.flatMap((entry) =>
+        entry.work.map((assignment): SortOption => ({
+          key: assignmentKey(assignment.id),
+          label: assignment.title,
+          group: entry.unit.name,
+          kind: "number",
+          opens: "desc",
+        })),
+      ),
+    ],
+    [visible],
+  );
+  const appliedSort = React.useMemo(() => offeredLevels(sort, sortOptions), [sort, sortOptions]);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: sortOptions,
+    levels: appliedSort,
+    onChange: setSort,
+  });
+
   const meta = CATEGORY_META[category];
 
   if (units.length === 0) {
@@ -192,7 +244,18 @@ export function GradebookGrid({
         </p>
       ) : (
         <>
-          <ExpandableFrame title={`Gradebook · ${meta.tabLabel}`}>
+          <ExpandableFrame
+            title={`Gradebook · ${meta.tabLabel}`}
+            actions={
+              <SortMenu
+                options={sortOptions}
+                levels={appliedSort}
+                defaults={DEFAULT_SORT}
+                onChange={setSort}
+                emptyText="No columns chosen, so the rows are in name order."
+              />
+            }
+          >
             <Band
               courseId={courseId}
               units={visible}
@@ -202,8 +265,8 @@ export function GradebookGrid({
               work={work}
               pending="waiting"
               at={at}
-              sort={sort}
-              onSort={setSort}
+              sort={appliedSort}
+              onSort={sortBy}
               emptySearch={active.length > 0}
             />
           </ExpandableFrame>
@@ -231,8 +294,8 @@ export function GradebookGrid({
                 work={work}
                 pending="not-graded"
                 at={at}
-                sort={sort}
-                onSort={setSort}
+                sort={appliedSort}
+                onSort={sortBy}
                 emptySearch={removed.length > 0}
               />
             </section>
@@ -241,6 +304,7 @@ export function GradebookGrid({
       )}
 
       <CellLegend />
+      {sortConfirmation}
     </div>
   );
 }
@@ -361,8 +425,9 @@ function Band({
   pending: Pending;
   /** When the page was rendered, which is the instant "past due" is judged against. */
   at: Date;
-  sort: RowSort;
-  onSort: (sort: RowSort) => void;
+  sort: SortLevel[];
+  /** A press on a column's header, by the column's key. */
+  onSort: (key: string) => void;
   emptySearch: boolean;
 }) {
   const shown = React.useMemo(() => cellsFor(cells, work), [cells, work]);
@@ -451,21 +516,30 @@ function Band({
     return progress != null && progress.possible > 0 && progress.complete === progress.possible;
   };
 
-  const rows = React.useMemo(
-    () =>
-      sortStudents(students, sort, {
-        completed: (studentId) => acrossRow.get(studentId)?.complete ?? 0,
-        waiting: (studentId) => awaiting?.get(studentId) ?? 0,
-        late: (studentId) => late.get(studentId) ?? 0,
-        missing: (studentId) => missing.get(studentId) ?? 0,
-        score: (studentId, assignmentId) => {
-          const cell = byKey.get(`${assignmentId}:${studentId}`);
-          if (!cell || cell.finalScore == null) return null;
-          return scorePercent(cell.finalScore, cell.finalScorePossible) ?? cell.finalScore;
-        },
-      }),
-    [students, sort, acrossRow, awaiting, late, missing, byKey],
-  );
+  /*
+    An assignment's column sorts by the score as a fraction, and a student with no score on it has
+    an empty cell, which goes last whichever way the column points: a missing score is not a low
+    one, the same distinction the cells draw between an empty ring and a zero.
+  */
+  const rows = React.useMemo(() => {
+    const valueOf: Record<string, (student: Student) => SortValue> = {
+      name: (student) => studentLabel(student),
+      completed: (student) => acrossRow.get(student.id)?.complete ?? 0,
+      waiting: (student) => awaiting?.get(student.id) ?? 0,
+      late: (student) => late.get(student.id) ?? 0,
+      missing: (student) => missing.get(student.id) ?? 0,
+    };
+    for (const assignment of work) {
+      valueOf[assignmentKey(assignment.id)] = (student) => {
+        const cell = byKey.get(`${assignment.id}:${student.id}`);
+        if (!cell || cell.finalScore == null) return null;
+        return scorePercent(cell.finalScore, cell.finalScorePossible) ?? cell.finalScore;
+      };
+    }
+    return sortRows(students, sort, valueOf, (a, b) =>
+      studentLabel(a).localeCompare(studentLabel(b)),
+    );
+  }, [students, sort, work, acrossRow, awaiting, late, missing, byKey]);
 
   if (students.length === 0) {
     return (
@@ -517,13 +591,14 @@ function Band({
 
           <TableRow>
             <SortableHead
+              onSort={onSort}
               className={stickyColumn}
               label="Student"
               sort={sort}
-              column={{ by: "name" }}
-              onSort={onSort}
+              columnKey="name"
             />
             <SortableHead
+              onSort={onSort}
               className="border-l-2 border-border"
               label={
                 <span className="mx-auto block max-w-28 text-xs leading-tight">
@@ -533,11 +608,11 @@ function Band({
                 </span>
               }
               sort={sort}
-              column={{ by: "completed" }}
-              onSort={onSort}
+              columnKey="completed"
               center
             />
             <SortableHead
+              onSort={onSort}
               label={
                 <span className="mx-auto block max-w-28 text-xs leading-tight">
                   Waiting
@@ -546,8 +621,7 @@ function Band({
                 </span>
               }
               sort={sort}
-              column={{ by: "waiting" }}
-              onSort={onSort}
+              columnKey="waiting"
               center
             />
             {/*
@@ -557,6 +631,7 @@ function Band({
               "Late" invites reading one as the other. The phrase says which of the two is meant.
             */}
             <SortableHead
+              onSort={onSort}
               label={
                 <span className="mx-auto block max-w-28 text-xs leading-tight">
                   Handed in
@@ -565,15 +640,14 @@ function Band({
                 </span>
               }
               sort={sort}
-              column={{ by: "late" }}
-              onSort={onSort}
+              columnKey="late"
               center
             />
             <SortableHead
+              onSort={onSort}
               label={<span className="mx-auto block max-w-28 text-xs leading-tight">Missing</span>}
               sort={sort}
-              column={{ by: "missing" }}
-              onSort={onSort}
+              columnKey="missing"
               center
             />
 
@@ -608,6 +682,7 @@ function Band({
                 {entry.work.map((assignment) => (
                   <TableHead
                     key={assignment.id}
+                    aria-sort={ariaSortFor(sort, assignmentKey(assignment.id))}
                     className="w-24 min-w-24 py-2 text-center align-middle whitespace-normal sm:w-40 sm:min-w-40"
                   >
                     <div className="flex items-start justify-center gap-1">
@@ -626,19 +701,15 @@ function Band({
                       >
                         {assignment.title}
                       </Link>
-                      <SortArrow
-                        active={namesSameColumn(sort, {
-                          by: "assignment",
-                          assignmentId: assignment.id,
-                        })}
-                        direction={sort.direction}
-                        label={`Sort by ${assignment.title}`}
-                        onClick={() =>
-                          onSort(
-                            toggleSort(sort, { by: "assignment", assignmentId: assignment.id }),
-                          )
-                        }
-                      />
+                      {/* A button of its own beside the title, so the title stays a link. */}
+                      <button
+                        type="button"
+                        onClick={() => onSort(assignmentKey(assignment.id))}
+                        aria-label={`Sort by ${assignment.title}`}
+                        className="flex h-4 shrink-0 items-center justify-center rounded-sm transition-colors hover:text-foreground"
+                      >
+                        <SortIndicator levels={sort} columnKey={assignmentKey(assignment.id)} />
+                      </button>
                     </div>
                   </TableHead>
                 ))}
@@ -819,83 +890,6 @@ function Band({
         </TableBody>
       </Table>
     </div>
-  );
-}
-
-/**
- * A header that sorts the rows, with the arrow showing which way when it is the active one.
- *
- * Exported for the Overview table, which sorts by the same gesture — the `VerdictMark` precedent
- * for a piece of this grid that the gradebook's other table renders too.
- */
-export function SortableHead({
-  label,
-  sort,
-  column,
-  onSort,
-  className,
-  center,
-}: {
-  label: React.ReactNode;
-  sort: RowSort;
-  column: SortColumn;
-  onSort: (sort: RowSort) => void;
-  className?: string;
-  center?: boolean;
-}) {
-  const active = namesSameColumn(sort, column);
-
-  return (
-    <TableHead className={className}>
-      <button
-        type="button"
-        onClick={() => onSort(toggleSort(sort, column))}
-        className={cn(
-          "flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
-          center && "mx-auto",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        <SortIcon active={active} direction={sort.direction} />
-      </button>
-    </TableHead>
-  );
-}
-
-/** The arrow beside an assignment's title, which is a button of its own so the title stays a link. */
-function SortArrow({
-  active,
-  direction,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  direction: "asc" | "desc";
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className={cn(
-        "flex size-4 shrink-0 items-center justify-center rounded-sm transition-colors hover:text-foreground",
-        active ? "text-foreground" : "text-muted-foreground/60",
-      )}
-    >
-      <SortIcon active={active} direction={direction} />
-    </button>
-  );
-}
-
-function SortIcon({ active, direction }: { active: boolean; direction: "asc" | "desc" }) {
-  if (!active) return <ChevronsUpDown className="size-3 shrink-0" aria-hidden />;
-  return direction === "asc" ? (
-    <ArrowUp className="size-3 shrink-0" aria-hidden />
-  ) : (
-    <ArrowDown className="size-3 shrink-0" aria-hidden />
   );
 }
 

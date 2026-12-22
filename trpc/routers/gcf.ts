@@ -2,10 +2,11 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { assertInstructsProgram, enrollmentsIn } from "@/lib/courses/membership";
+import { barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import { dateColumnFor, schoolDayFromColumn, schoolDaySchema } from "@/lib/school-time";
 
-import { createTRPCRouter, courseProcedure, instructorProcedure, profileProcedure } from "../init";
+import { createTRPCRouter, instructorProcedure, profileProcedure, programProcedure } from "../init";
 import { personSelect } from "../selects";
 
 /**
@@ -20,11 +21,11 @@ import { personSelect } from "../selects";
  * Which makes the authorization here a different shape from every other router. There is no
  * course on the row to gate on, so:
  *
- * - **reading a cohort's results** gates on the *course* named in the input and then narrows to
+ * - **reading a cohort's results** gates on the *program* named in the input and then narrows to
  *   the students enrolled in it, so an instructor sees the fellows they teach and nobody else;
  * - **reading your own** takes no student id at all — `mine` is scoped to `ctx.profile.id`, which
  *   is what makes pointing it at somebody else impossible rather than merely refused;
- * - **writing** gates on a course the caller teaches *and* checks the student is enrolled in it,
+ * - **writing** gates on a program the caller teaches *and* checks the student is enrolled in it,
  *   because a bare `studentId` would otherwise let any instructor write a score onto any person
  *   in the deployment.
  *
@@ -96,26 +97,27 @@ export const gcfRouter = createTRPCRouter({
   /**
    * Every attempt by the students of one cohort.
    *
-   * Narrowed to the enrollments of the named course — and to a group where one is chosen, the
+   * Narrowed to the enrollments of the named program — and to a group where one is chosen, the
    * same way the gradebook is — so the tab lists the fellows an instructor teaches. A student who
    * has never sat one simply has no rows, and the tab renders that as a row of dashes rather than
    * omitting them: "has not sat it" is the thing an instructor most needs to see.
    */
-  forCourse: courseProcedure
+  forProgram: programProcedure
     .input(z.object({ cohort: cohortSelectionInput.default("all") }))
     .query(async ({ ctx, input }) => {
       const selection = parseCohortSelection(input.cohort);
 
-      const course = await ctx.db.course.findUniqueOrThrow({
-        where: { id: input.courseId },
-        select: { programId: true },
-      });
-
-      const enrollments = await ctx.db.enrollment.findMany({
-        where: enrollmentsIn(course.programId, selection),
-        orderBy: [{ status: "asc" }, { createdAt: "asc" }],
-        select: { status: true, student: { select: personSelect } },
-      });
+      const [program, enrollments] = await Promise.all([
+        ctx.db.program.findUniqueOrThrow({
+          where: { id: input.programId },
+          select: { performanceBars: true },
+        }),
+        ctx.db.enrollment.findMany({
+          where: enrollmentsIn(input.programId, selection),
+          orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+          select: { status: true, student: { select: personSelect } },
+        }),
+      ]);
 
       const studentIds = enrollments.map((enrollment) => enrollment.student.id);
 
@@ -132,6 +134,8 @@ export const gcfRouter = createTRPCRouter({
         : [];
 
       return {
+        /** The program's requirement: whether it has one, and the scores and count it asks for. */
+        requirement: barsOf(program.performanceBars).gcf,
         /*
           Active and everything else, as complements rather than two filters naming values —
           the same reason the gradebook partitions this way. A third status added later lands in
@@ -155,11 +159,26 @@ export const gcfRouter = createTRPCRouter({
    * `/gcf` is a top-level page rather than a course-scoped one — a GCF record follows a person.
    */
   mine: profileProcedure.query(async ({ ctx }) => {
-    return ctx.db.gcfAttempt.findMany({
+    /*
+      Null for a fellow none of whose programs asks for the GCF, which is how the page and its
+      sidebar link know to stay away. The targets shown are the first such program's.
+    */
+    const programs = await ctx.db.program.findMany({
+      where: { enrollments: { some: { studentId: ctx.profile.id } } },
+      orderBy: { createdAt: "desc" },
+      select: { performanceBars: true },
+    });
+    const requirement = programs
+      .map((program) => barsOf(program.performanceBars).gcf)
+      .find((gcf) => gcf.required);
+    if (!requirement) return null;
+
+    const attempts = await ctx.db.gcfAttempt.findMany({
       where: { studentId: ctx.profile.id },
       orderBy: [{ takenOn: "desc" }],
       select: attemptFields,
     });
+    return { requirement, attempts };
   }),
 
   /**
@@ -173,15 +192,12 @@ export const gcfRouter = createTRPCRouter({
    * resolved address is remembered, then against the profile's own email. Most rows match on the
    * second, because a fellow signs up to CodeSignal with the address they use for GitHub.
    */
-  previewImport: courseProcedure
+  previewImport: programProcedure
     .input(z.object({ rows: z.array(importRowInput).max(MAX_IMPORT_ROWS) }))
     .query(async ({ ctx, input }) => {
+      await assertAsksForGcf(ctx, input.programId);
       const enrollments = await ctx.db.enrollment.findMany({
-        // The program's roster, reached through the course this procedure is gated on.
-        where: {
-          program: { courses: { some: { id: input.courseId } } },
-          status: "ACTIVE",
-        },
+        where: { programId: input.programId, status: "ACTIVE" },
         select: { student: { select: personSelect } },
       });
       const students = enrollments.map((enrollment) => enrollment.student);
@@ -229,8 +245,8 @@ export const gcfRouter = createTRPCRouter({
         return {
           ...row,
           /*
-            Matched only when the person is also *on this course's roster*. An address belonging to a
-            fellow from another course resolves to a real profile, and writing their score from
+            Matched only when the person is also *on this program's roster*. An address belonging to a
+            fellow from another program resolves to a real profile, and writing their score from
             here would be an instructor recording against somebody they do not teach.
           */
           studentId: studentId !== null && enrolled.has(studentId) ? studentId : null,
@@ -261,7 +277,7 @@ export const gcfRouter = createTRPCRouter({
    * the same file changes nothing and a score an instructor typed in beforehand is filled in
    * rather than doubled.
    */
-  commitImport: courseProcedure
+  commitImport: programProcedure
     .input(
       z.object({
         rows: z.array(importRowInput).max(MAX_IMPORT_ROWS),
@@ -272,11 +288,9 @@ export const gcfRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await assertAsksForGcf(ctx, input.programId);
       const enrollments = await ctx.db.enrollment.findMany({
-        where: {
-          program: { courses: { some: { id: input.courseId } } },
-          status: "ACTIVE",
-        },
+        where: { programId: input.programId, status: "ACTIVE" },
         select: { studentId: true },
       });
       const enrolled = new Set(enrollments.map((enrollment) => enrollment.studentId));
@@ -376,7 +390,7 @@ export const gcfRouter = createTRPCRouter({
    * Upserted on the same triple the import uses, so entering an attempt the export later carries
    * updates that row rather than creating a second record of one morning.
    */
-  record: courseProcedure
+  record: programProcedure
     .input(
       z.object({
         studentId: z.string().uuid(),
@@ -389,10 +403,11 @@ export const gcfRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertEnrolled(ctx, input.courseId, input.studentId);
+      await assertAsksForGcf(ctx, input.programId);
+      await assertEnrolled(ctx, input.programId, input.studentId);
 
-      const { courseId: _courseId, studentId, kind, takenOn, ...rest } = input;
-      void _courseId;
+      const { programId: _programId, studentId, kind, takenOn, ...rest } = input;
+      void _programId;
 
       return ctx.db.gcfAttempt.upsert({
         where: { studentId_kind_takenOn: { studentId, kind, takenOn: asDay(takenOn) } },
@@ -452,24 +467,43 @@ export const gcfRouter = createTRPCRouter({
 type Ctx = Parameters<Parameters<typeof instructorProcedure.mutation>[0]>[0]["ctx"];
 
 /**
- * Refuses unless this student is in this course.
+ * Refuses unless this student is on this program's roster.
  *
- * The check `courseProcedure` cannot make. It gates on the course, which stops somebody writing into
+ * The check `programProcedure` cannot make. It gates on the program, which stops somebody writing into
  * a program they do not teach in — but the student id is a separate argument naming any profile
- * in the deployment, and nothing about teaching a course says anything about that person.
+ * in the deployment, and nothing about teaching a program says anything about that person.
  */
-async function assertEnrolled(ctx: Ctx, courseId: string, studentId: string): Promise<void> {
+/**
+ * Refuses unless this program asks for the GCF.
+ *
+ * A program without the requirement shows GCF nowhere, so a sitting written into it from a tab
+ * left open, or a direct call, would be stored where no screen of that program can reach it to
+ * correct it. Reading is not refused: the GCF page checks the requirement itself.
+ */
+async function assertAsksForGcf(ctx: Ctx, programId: string): Promise<void> {
+  const program = await ctx.db.program.findUniqueOrThrow({
+    where: { id: programId },
+    select: { performanceBars: true },
+  });
+  if (!barsOf(program.performanceBars).gcf.required) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "This program does not ask for the GCF. Turn the requirement on in its Settings first.",
+    });
+  }
+}
+
+async function assertEnrolled(ctx: Ctx, programId: string, studentId: string): Promise<void> {
   const enrollment = await ctx.db.enrollment.findFirst({
-    // Reached through the course, because an enrollment is on a program's roster rather than in one
-    // of its courses. The course is still what says which roster to look on.
-    where: { program: { courses: { some: { id: courseId } } }, studentId },
+    where: { programId, studentId },
     select: { id: true },
   });
 
   if (!enrollment) {
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: "That fellow is not on the roster of this course's program.",
+      message: "That fellow is not on this program's roster.",
     });
   }
 }

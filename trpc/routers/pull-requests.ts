@@ -7,7 +7,12 @@ import { promptExclusionReason } from "@/lib/grade/classify";
 import { getConfiguredInstallationId } from "@/lib/github/app-client";
 import { splitRepoFullName } from "@/lib/github/archives";
 import { fetchRepoFile } from "@/lib/github/files";
-import { compareCommits, getPullRequestDiff, type PatchAbsence } from "@/lib/github/prs";
+import {
+  compareCommits,
+  countMergedPullRequests,
+  getPullRequestDiff,
+  type PatchAbsence,
+} from "@/lib/github/prs";
 import type { Db } from "@/lib/prisma";
 import { createTRPCRouter, instructorProcedure } from "../init";
 
@@ -82,8 +87,11 @@ export const pullRequestsRouter = createTRPCRouter({
    * of that table, which is what `assertWithinRate` is built on. What would change both answers is
    * prefetching diffs across a whole queue, which nothing does.
    *
-   * **Two starting points.** Without `sinceDraftId` the diff is the pull request's own, measured
-   * from the template snapshot the student received. On a resubmission that diff holds the first
+   * **Two starting points.** Without `sinceDraftId` the diff runs from the first commit of the
+   * student's repository, which is the template snapshot they received, to the current commit. It
+   * is not the pull request's own diff, because a student who merged an earlier pull request has a
+   * pull request that lists only the work done after that merge. On a resubmission the diff from
+   * the template holds the first
    * attempt's work as well as the new changes, and an instructor cannot tell which lines answer
    * the feedback. So the review screen passes the review before the round on screen, and the diff
    * then runs from the commit that review graded to the current commit: only what the student
@@ -114,7 +122,7 @@ export const pullRequestsRouter = createTRPCRouter({
         the panel that nothing can reach. The same reasoning `testRuns.start` gives for an
         assignment with no tests: reaching this means a caller went around the gate.
       */
-      if (!submission.repoFullName || submission.prNumber === null) {
+      if (!submission.repoFullName || submission.prNumber === null || !submission.headSha) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message:
@@ -124,23 +132,22 @@ export const pullRequestsRouter = createTRPCRouter({
       }
 
       const { owner, repo } = splitRepoFullName(submission.repoFullName);
-      const diff = input.sinceDraftId
-        ? await diffSinceReview(ctx.db, {
-            submissionId: submission.id,
-            draftId: input.sinceDraftId,
-            headSha: submission.headSha,
-            owner,
-            repo,
-          })
-        : {
-            baseSha: null,
-            comparisonUrl: null,
-            ...(await getPullRequestDiff(getConfiguredInstallationId(), {
+      const [diff, mergedPullRequests] = await Promise.all([
+        input.sinceDraftId
+          ? diffSinceReview(ctx.db, {
+              submissionId: submission.id,
+              draftId: input.sinceDraftId,
+              headSha: submission.headSha,
               owner,
               repo,
-              pullNumber: submission.prNumber,
-            })),
-          };
+            })
+          : getPullRequestDiff(getConfiguredInstallationId(), {
+              owner,
+              repo,
+              head: submission.headSha,
+            }).then((fromTemplate) => ({ baseSha: null, comparisonUrl: null, ...fromTemplate })),
+        countMergedPullRequests(getConfiguredInstallationId(), { owner, repo }),
+      ]);
 
       const labelled = diff.files.map((file) => ({
         file,
@@ -215,6 +222,8 @@ export const pullRequestsRouter = createTRPCRouter({
         /** Changed files not in `files`, because the ceiling cut them. */
         omittedFiles,
         githubCapReached: diff.githubCapReached,
+        /** Pull requests this student merged into `main`, which they are told to leave open. */
+        mergedPullRequests,
       };
     }),
 

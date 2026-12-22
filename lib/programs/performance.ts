@@ -1,6 +1,7 @@
 import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
 import { isMissing, type RecentAssignment, type RecentCell } from "@/lib/gradebook/summary";
 import { CATEGORY_META } from "@/lib/course-units";
+import type { GcfReading } from "@/lib/gcf";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { handedIn } from "@/lib/status";
 import { lateness } from "@/lib/submissions/hand-in";
@@ -122,11 +123,12 @@ export const PERFORMANCE_BUCKET_LABEL: Record<PerformanceBucket, string> = {
  * the chosen ones. Attendance is Attendance and On-time Arrivals; deadlines is every Deadlines
  * Hit; submissions is every Assignments Submitted; completion is every Graded … Completed.
  */
-export type Measure = "attendance" | "deadlines" | "submissions" | "completion";
+export type Measure = "attendance" | "gcf" | "deadlines" | "submissions" | "completion";
 
 /** Every measure, in the order the grid draws their columns. */
 export const MEASURES: readonly Measure[] = [
   "attendance",
+  "gcf",
   "deadlines",
   "submissions",
   "completion",
@@ -134,6 +136,7 @@ export const MEASURES: readonly Measure[] = [
 
 export const MEASURE_LABEL: Record<Measure, string> = {
   attendance: "Attendance",
+  gcf: "GCF",
   deadlines: "Deadlines",
   submissions: "Submissions",
   completion: "Completion",
@@ -216,6 +219,19 @@ function workBands(
 }
 
 /**
+ * The band of a fellow's GCF cell, for a program that asks for the GCF.
+ *
+ * **Green once the passing sittings reach `of`**, which is the smaller of the sittings taken and
+ * the program's minimum; see `gcfReading`. A fellow who has sat once and passed is meeting the bar
+ * so far, and one who has sat twice and passed once is not. A fellow who has not sat yet has no
+ * band, because nothing has been asked of them yet.
+ */
+export function gcfBand(reading: GcfReading | null | undefined): Band | null {
+  if (!reading || reading.taken === 0) return null;
+  return reading.passing >= reading.of ? "green" : "red";
+}
+
+/**
  * Which bucket a fellow belongs in, from the bands of every coloured cell of the chosen measures:
  * any red is not meeting the bar, and all green is meeting it. A work share with nothing due behind
  * it, or an attendance share under its minimum of sessions, has no band, and a row with no band at
@@ -250,6 +266,8 @@ export function standingAcross(
   readings: Readonly<Record<string, CourseStanding>>,
   bars: Bars,
   measures: ReadonlySet<Measure> = EVERY_MEASURE,
+  /** The fellow's GCF reading, or null for a program that does not ask for the GCF. */
+  gcf: GcfReading | null = null,
 ): Standing {
   const dates = emptyWork();
   const term = emptyWork();
@@ -261,6 +279,7 @@ export function standingAcross(
       shareBand(arrivedOnTimeShare(attendance.dates), bars.arrivals),
     );
   }
+  if (measures.has("gcf") && bars.gcf.required) bands.push(gcfBand(gcf));
 
   for (const course of courses) {
     const reading = readings[course.id];
@@ -310,6 +329,8 @@ export function meetingShares(
     attendance: { dates: RecentAttendance };
     standing: Standing;
     courses: Readonly<Record<string, CourseStanding>>;
+    /** Null or absent for a program that does not ask for the GCF. */
+    gcf?: GcfReading | null;
   }[],
   categories: readonly CourseUnitCategory[],
   bars: Bars,
@@ -365,6 +386,17 @@ export function meetingShares(
     attendanceRow("arrivals", "On-time Arrivals", (attendance) =>
       shareBand(arrivedOnTimeShare(attendance), bars.arrivals),
     ),
+    ...(bars.gcf.required
+      ? [
+          {
+            key: "gcf",
+            measure: "gcf" as const,
+            title: "GCF",
+            ...count(rows.map((row) => gcfBand(row.gcf))),
+            courses: {},
+          },
+        ]
+      : []),
     workRow("deadlines", "deadlines", "Deadlines Hit", (figures) =>
       figures
         ? shareBand(shareOf(figures.onTime.onTime, figures.onTime.due), bars.deadlines)

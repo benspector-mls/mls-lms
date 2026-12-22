@@ -7,7 +7,11 @@ import { declaredUnits, hasUnconvertedSections, type DeclaredUnit } from "../ass
 import { getConfiguredInstallationId, installationIdForOwner } from "../github/app-client";
 import { splitRepoFullName } from "../github/archives";
 import { fetchRepoFile } from "../github/files";
-import { compareCommits, getPullRequestFileChanges } from "../github/prs";
+import {
+  compareCommits,
+  countMergedPullRequests,
+  getPullRequestFileChanges,
+} from "../github/prs";
 import type { GradingDraft } from "../generated/prisma/client";
 import { testDisplay, testMatches } from "../assignments/test-names";
 import type { NormalizedTest } from "../sandbox/parsers";
@@ -384,11 +388,15 @@ export async function generateReportForSubmission(submissionId: string): Promise
   } = selectGradedFiles({
     changes: await getPullRequestFileChanges(installationId, {
       ...studentRepo,
-      pullNumber: submission.prNumber,
+      head: submission.headSha,
     }),
     gradedPaths: submission.assignment.gradedPaths,
     gradesCreatedFiles: submission.assignment.gradesCreatedFiles,
   });
+
+  // For the submission process note: a student is told to leave their pull request open until the
+  // feedback is released, and each section's prompt is told when they merged instead.
+  const mergedPullRequests = await countMergedPullRequests(installationId, studentRepo);
 
   if (excludedPaths.length > 0) {
     console.warn(
@@ -644,6 +652,7 @@ export async function generateReportForSubmission(submissionId: string): Promise
           testResults,
           tamperedPaths,
           headBranch: submission.headBranch,
+          mergedPullRequests,
           previousReview,
         },
       }),

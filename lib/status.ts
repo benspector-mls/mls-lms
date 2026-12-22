@@ -455,6 +455,10 @@ export function draftStatusAddsSomething(status: GradingDraftStatus): boolean {
  * so if any of them compared differently, saving a threshold would re-mark rows the other way from
  * how approval marked them. A score exactly on the threshold meets it.
  *
+ * Both scores are rounded to hundredths first, as `draftScore` rounds the score an instructor
+ * sees. Section scores are added in floating point, which adds 0.7 and 0.1 as 0.7999999999999999,
+ * so without the rounding a fellow shown 0.8/1 against an 80% threshold would be marked Incomplete.
+ *
  * False when nothing is possible, because a share of zero points has no answer.
  */
 export function meetsCompletionThreshold(
@@ -462,7 +466,9 @@ export function meetsCompletionThreshold(
   possible: number,
   threshold: number,
 ): boolean {
-  return possible > 0 && earned / possible >= threshold;
+  const roundedEarned = Math.round(earned * 100) / 100;
+  const roundedPossible = Math.round(possible * 100) / 100;
+  return roundedPossible > 0 && roundedEarned / roundedPossible >= threshold;
 }
 
 /**
@@ -602,15 +608,6 @@ export function handInMode(
   // student fixing work nobody had started reading.
   return "update";
 }
-
-export const TONE_DOT: Record<StatusTone, string> = {
-  neutral: "bg-muted-foreground/50",
-  info: "bg-sky-500",
-  pending: "bg-amber-500",
-  review: "bg-violet-500",
-  danger: "bg-destructive",
-  success: "bg-emerald-500",
-};
 
 /**
  * What a kind is called, where the question is genuinely about the kind and not about one

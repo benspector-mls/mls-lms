@@ -1,9 +1,16 @@
 import {
+  daysWaiting,
   groupByAssignment,
+  lateCount,
   nameSubtext,
+  oldestWaitingSince,
+  parseTriageSort,
   rowNames,
+  sortGroups,
   triageStudentName,
+  waitingSince,
   type GroupableRow,
+  type TimedRow,
 } from "@/lib/grade/triage-groups";
 
 const COURSE = "course-1";
@@ -214,5 +221,152 @@ describe("the names under an assignment's title", () => {
 
   it("says nothing when there is nobody", () => {
     expect(nameSubtext([])).toBe("");
+  });
+});
+
+/** A row with the columns the counts and the sorts read. Handed in when `submittedAt` says. */
+function timedRow(
+  id: string,
+  assignmentId: string,
+  title: string,
+  dueAt: Date | null,
+  submittedAt: string | null,
+  rest: Partial<TimedRow> = {},
+): TimedRow {
+  return {
+    ...row(id, assignmentId, title, {}, dueAt),
+    status: "SUBMITTED",
+    submittedAt: submittedAt === null ? null : new Date(submittedAt),
+    lastActivityAt: submittedAt === null ? null : new Date(submittedAt),
+    extendedDueAt: null,
+    ...rest,
+  };
+}
+
+const DUE = new Date("2026-11-24T23:59:00Z");
+
+describe("how many of an assignment's waiting submissions are late", () => {
+  it("counts the rows handed in after the deadline", () => {
+    const rows = [
+      timedRow("1", "a1", "Loops", DUE, "2026-11-24T20:00:00Z"),
+      timedRow("2", "a1", "Loops", DUE, "2026-11-26T20:00:00Z"),
+      timedRow("3", "a1", "Loops", DUE, "2026-11-30T20:00:00Z"),
+    ];
+    expect(lateCount(rows)).toBe(2);
+  });
+
+  it("does not count a fellow who met an agreed extension", () => {
+    const rows = [
+      timedRow("1", "a1", "Loops", DUE, "2026-11-26T20:00:00Z", {
+        extendedDueAt: new Date("2026-11-27T23:59:00Z"),
+      }),
+    ];
+    expect(lateCount(rows)).toBe(0);
+  });
+
+  it("counts nothing late on an assignment with no due date", () => {
+    expect(lateCount([timedRow("1", "a1", "Loops", null, "2026-11-26T20:00:00Z")])).toBe(0);
+  });
+});
+
+describe("how long work has waited", () => {
+  it("measures a first submission from when it was handed in", () => {
+    const first = timedRow("1", "a1", "Loops", DUE, "2026-11-20T12:00:00Z", {
+      lastActivityAt: new Date("2026-11-22T12:00:00Z"),
+    });
+    expect(waitingSince(first)).toEqual(new Date("2026-11-20T12:00:00Z"));
+  });
+
+  // `submittedAt` never moves after the first hand-in, so it predates the first grade.
+  it("measures a resubmission from when it was handed in again", () => {
+    const again = timedRow("1", "a1", "Loops", DUE, "2026-11-20T12:00:00Z", {
+      status: "RESUBMITTED",
+      lastActivityAt: new Date("2026-12-10T12:00:00Z"),
+    });
+    expect(waitingSince(again)).toEqual(new Date("2026-12-10T12:00:00Z"));
+  });
+
+  // A graded row returns to triage when the fellow pushes and a new report is drafted.
+  it("measures graded work that came back from when it last moved", () => {
+    const pushedAgain = timedRow("1", "a1", "Loops", DUE, "2026-11-01T12:00:00Z", {
+      status: "GRADED",
+      lastActivityAt: new Date("2026-12-14T12:00:00Z"),
+    });
+    expect(waitingSince(pushedAgain)).toEqual(new Date("2026-12-14T12:00:00Z"));
+  });
+
+  it("finds the row that has waited longest", () => {
+    const rows = [
+      timedRow("1", "a1", "Loops", DUE, "2026-11-25T12:00:00Z"),
+      timedRow("2", "a1", "Loops", DUE, "2026-11-21T12:00:00Z"),
+      timedRow("3", "a1", "Loops", DUE, null),
+    ];
+    expect(oldestWaitingSince(rows)).toEqual(new Date("2026-11-21T12:00:00Z"));
+  });
+
+  it("has no oldest row when no time was recorded", () => {
+    expect(oldestWaitingSince([timedRow("1", "a1", "Loops", DUE, null)])).toBeNull();
+  });
+
+  it("counts whole days, and never fewer than zero", () => {
+    const now = new Date("2026-12-16T12:00:00Z");
+    expect(daysWaiting(new Date("2026-12-13T13:00:00Z"), now)).toBe(2);
+    expect(daysWaiting(new Date("2026-12-16T09:00:00Z"), now)).toBe(0);
+    expect(daysWaiting(new Date("2026-12-17T09:00:00Z"), now)).toBe(0);
+  });
+});
+
+describe("the order of the assignments", () => {
+  const early = new Date("2026-11-20T23:59:00Z");
+  const middle = new Date("2026-11-24T23:59:00Z");
+  const recent = new Date("2026-12-08T23:59:00Z");
+
+  /*
+    Early: one submission, on time, handed in Nov 20.
+    Middle: three submissions, two late, the oldest handed in Nov 23.
+    Recent: two submissions, one late, the oldest handed in Nov 10 (before the others' deadlines).
+    Undated: one submission with no hand-in time.
+  */
+  const groups = groupByAssignment([
+    timedRow("1", "early", "Early", early, "2026-11-20T12:00:00Z"),
+    timedRow("2", "middle", "Middle", middle, "2026-11-23T12:00:00Z"),
+    timedRow("3", "middle", "Middle", middle, "2026-11-26T12:00:00Z"),
+    timedRow("4", "middle", "Middle", middle, "2026-11-27T12:00:00Z"),
+    timedRow("5", "recent", "Recent", recent, "2026-11-10T12:00:00Z"),
+    timedRow("6", "recent", "Recent", recent, "2026-12-09T12:00:00Z"),
+    timedRow("7", "undated", "Undated", null, null),
+  ]);
+  const titles = (sort: Parameters<typeof sortGroups>[1]) =>
+    sortGroups(groups, sort).map((group) => group.title);
+
+  it("keeps the earliest due date first by default", () => {
+    expect(titles("due_oldest")).toEqual(["Early", "Middle", "Recent", "Undated"]);
+  });
+
+  it("puts the latest due date first, with undated work still last", () => {
+    expect(titles("due_newest")).toEqual(["Recent", "Middle", "Early", "Undated"]);
+  });
+
+  it("puts the most submissions first, and keeps due date order between equals", () => {
+    expect(titles("most_submissions")).toEqual(["Middle", "Recent", "Early", "Undated"]);
+  });
+
+  it("puts the most late submissions first, and keeps due date order between equals", () => {
+    expect(titles("most_late")).toEqual(["Middle", "Recent", "Early", "Undated"]);
+  });
+
+  it("puts the longest-waiting submission first, and work with no hand-in time last", () => {
+    expect(titles("longest_waiting")).toEqual(["Recent", "Early", "Middle", "Undated"]);
+  });
+
+  it("leaves the groups it was given in their own order", () => {
+    sortGroups(groups, "due_newest");
+    expect(groups.map((group) => group.title)).toEqual(["Early", "Middle", "Recent", "Undated"]);
+  });
+
+  it("reads an unknown or missing sort as the default", () => {
+    expect(parseTriageSort("most_late")).toBe("most_late");
+    expect(parseTriageSort("sideways")).toBe("due_oldest");
+    expect(parseTriageSort(null)).toBe("due_oldest");
   });
 });

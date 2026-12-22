@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ChevronsUpDown, CircleHelp, Gauge } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleHelp, Gauge } from "lucide-react";
 import * as React from "react";
 
 import type { GradebookTab } from "@/components/instructor/gradebook";
 import { EmptyState } from "@/components/list-states";
+import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
@@ -33,6 +34,7 @@ import {
   comparison,
   completedTitle,
   COURSES_PARAM,
+  gcfBand,
   MEASURE_LABEL,
   MEASURES,
   MEASURES_PARAM,
@@ -56,6 +58,7 @@ import {
 import type { Bars } from "@/lib/programs/bars";
 import { formatRecentWindow } from "@/lib/recent-window";
 import { formatPercent } from "@/lib/status";
+import { offeredLevels, sortRows, type SortLevel, type SortOption } from "@/lib/table-sort";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -107,8 +110,11 @@ type Course = Payload["courses"][number];
  *
  * **Every column sorts, and the sort stays inside each group**: a reader sorting by a course's
  * deadlines wants that order in every group, and the groups are the order the screen is acted on
- * in. Until a column is chosen, each group is worst first, because the screen is read from the top
- * and acted on until somebody runs out of afternoon.
+ * in. Pressing a column's name sorts by it, and the Sort panel combines up to three columns. Each
+ * group opens sorted by Red Cells, most first, because the screen is read from the top and acted
+ * on until somebody runs out of afternoon. The opening sort is a column like any other, so its
+ * header shows the arrow and the table says why its rows are in this order. Rows that tie on every
+ * chosen column are put worst first (see `worstFirst`).
  *
  * **The grouping can be switched off**, which sorts the whole roster as one list — for the
  * question the groups cannot answer, such as who across the program has the lowest attendance.
@@ -127,7 +133,7 @@ export function ProgramPerformance({
   /** The dates are the whole term, so there is nothing to compare a cell against. */
   wholeTerm: boolean;
 }) {
-  const [sort, setSort] = React.useState<Sort | null>(null);
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
 
   /*
     The course filter decides which courses everything is read against: the bands drawn, the All
@@ -143,7 +149,18 @@ export function ProgramPerformance({
 
   // The measure filter, read the same way: arithmetic here, not a request.
   const measuresParam = searchParams.get(MEASURES_PARAM);
-  const measures = React.useMemo(() => chosenMeasures(measuresParam), [measuresParam]);
+  /*
+    Only the measures this program has: GCF is one only while the program asks for the GCF. A
+    remembered choice holding nothing this program has reads every measure it has instead, as an
+    address naming no measure does.
+  */
+  const gcfRequired = data.bars.gcf.required;
+  const measures = React.useMemo(() => {
+    const offered = MEASURES.filter((measure) => measure !== "gcf" || gcfRequired);
+    const chosen = chosenMeasures(measuresParam);
+    const kept = offered.filter((measure) => chosen.has(measure));
+    return new Set(kept.length > 0 ? kept : offered);
+  }, [measuresParam, gcfRequired]);
 
   const grouped = searchParams.get(GROUPS_PARAM) !== UNGROUPED;
   const cohortParam = searchParams.get("cohort");
@@ -152,7 +169,14 @@ export function ProgramPerformance({
     () =>
       data.fellows.map((fellow): Fellow => ({
         ...fellow,
-        standing: standingAcross(fellow.attendance, courses, fellow.courses, data.bars, measures),
+        standing: standingAcross(
+          fellow.attendance,
+          courses,
+          fellow.courses,
+          data.bars,
+          measures,
+          fellow.gcf,
+        ),
       })),
     [data.fellows, courses, data.bars, measures],
   );
@@ -182,6 +206,30 @@ export function ProgramPerformance({
     [fellows, categories, data.bars, measures, courses],
   );
 
+  /*
+    The columns the Sort panel offers, under the band each sits in. Every column opens lowest first,
+    so the fellows furthest under a bar come to the top.
+
+    A column hidden for having no figures, or by the course filter, drops out of the sort, and the
+    rows follow the columns that remain. Its place in the sort comes back if the column does.
+  */
+  const sortOptions: SortOption[] = [
+    { key: "name", label: "Fellow", kind: "text", opens: "asc" },
+    ...columns.map((column): SortOption => ({
+      key: column.key,
+      label: column.title,
+      group: column.band.name,
+      kind: "number",
+      opens: "asc",
+    })),
+  ];
+  const appliedSort = offeredLevels(sort, sortOptions);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: sortOptions,
+    levels: appliedSort,
+    onChange: setSort,
+  });
+
   if (fellows.length === 0) {
     return (
       <EmptyState
@@ -192,20 +240,11 @@ export function ProgramPerformance({
     );
   }
 
-  /*
-    A column hidden for having no figures can leave a sort pointing at nothing, and the rows then
-    fall back to worst first, which is also what no sort at all shows.
-  */
-  const order = (rows: Fellow[]) => {
-    if (sort?.key === "name") {
-      return [...rows].sort((a, b) => compare(fellowName(a), fellowName(b), sort.direction));
-    }
-    const column = sort && columns.find((candidate) => candidate.key === sort.key);
-    if (!sort || !column) return [...rows].sort(worstFirst);
-    return [...rows].sort((a, b) =>
-      compare(column.sortValue(a), column.sortValue(b), sort.direction),
-    );
-  };
+  const valueOf = Object.fromEntries([
+    ["name", fellowName] as const,
+    ...columns.map((column) => [column.key, column.sortValue] as const),
+  ]);
+  const order = (rows: Fellow[]) => sortRows(rows, appliedSort, valueOf, worstFirst);
 
   const sections: Section[] = grouped
     ? PERFORMANCE_BUCKETS.map((bucket) => ({
@@ -217,6 +256,7 @@ export function ProgramPerformance({
 
   return (
     <div className="flex flex-col gap-6">
+      {sortConfirmation}
       <MeetingSummary shares={shares} courses={courses} />
 
       <ExpandableFrame
@@ -230,6 +270,13 @@ export function ProgramPerformance({
               programId={programId}
             />
             <GroupingToggle grouped={grouped} />
+            <SortMenu
+              options={sortOptions}
+              levels={appliedSort}
+              defaults={DEFAULT_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so each group is in order of the most red cells, then the lowest share of deadlines hit, then the lowest attendance."
+            />
           </>
         }
       >
@@ -238,8 +285,8 @@ export function ProgramPerformance({
           columns={columns}
           sections={sections}
           cohortName={cohortName}
-          sort={sort}
-          onSort={setSort}
+          sort={appliedSort}
+          onSort={sortBy}
         />
       </ExpandableFrame>
     </div>
@@ -247,6 +294,12 @@ export function ProgramPerformance({
 }
 
 /** The query string key that switches the grouping off, and the one value it takes. */
+/**
+ * The grid opens with the most red cells first. The key is the Flags band's Red Cells column, which
+ * counts the same red cells `worstFirst` ranks by first.
+ */
+const DEFAULT_SORT: SortLevel[] = [{ key: "flags", direction: "desc" }];
+
 const GROUPS_PARAM = "groups";
 const UNGROUPED = "off";
 
@@ -314,7 +367,8 @@ function GroupingHelp({
   bars: Bars;
   programId: string;
 }) {
-  const narrowed = measures.size < MEASURES.length;
+  // Against the measures this program has, so a program without the GCF is not read as narrowed.
+  const narrowed = measures.size < MEASURES.filter((m) => m !== "gcf" || bars.gcf.required).length;
 
   return (
     <Popover>
@@ -400,8 +454,9 @@ function GroupingHelp({
               has been the pattern all term.
             </li>
             <li>
-              Press a column name to sort each group by it, or choose One list to sort everybody
-              together.
+              Each group opens with the most red cells first. Press a column name to sort each group
+              by it, and press it again to reverse it. Choose Sort to combine up to three columns,
+              or to return to the opening order. Choose One list to sort everybody together.
             </li>
           </ul>
         </HelpSection>
@@ -521,9 +576,10 @@ type Column = {
 
 /**
  * A heading over a run of columns. `archived` marks a finished course's band, drawn with a dotted
- * edge and a marker, because it is only on the screen when somebody chose to read it.
+ * edge and a marker, because it is only on the screen when somebody chose to read it. `name` is
+ * the heading as plain text, for the Sort panel's list of columns.
  */
-type Band = { key: string; label: React.ReactNode; archived?: boolean };
+type Band = { key: string; label: React.ReactNode; name: string; archived?: boolean };
 
 /**
  * What a cell holds: a figure, the line under it, why it is coloured, and how it compares with
@@ -706,9 +762,9 @@ function columnsFor(
   /** The cohort chosen in the address, carried to the gradebook so it opens on the same fellows. */
   cohortParam: string | null,
 ): Column[] {
-  const flags = { key: "flags", label: "Flags" };
-  const attendance = { key: "attendance", label: "Attendance" };
-  const allCourses = { key: "all", label: "All courses" };
+  const flags = { key: "flags", label: "Flags", name: "Flags" };
+  const attendance = { key: "attendance", label: "Attendance", name: "Attendance" };
+  const allCourses = { key: "all", label: "All courses", name: "All courses" };
 
   const columns: Column[] = [
     /*
@@ -765,6 +821,42 @@ function columnsFor(
           share: sessionShareOf,
         }),
     },
+    /*
+      Passing sittings against what the program asks for so far: the smaller of the sittings taken
+      and its minimum, so one sitting passed reads "1 of 1". Over the fellow's whole record
+      whatever the dates, so it carries no arrow. Drawn only for a program that asks for the GCF.
+    */
+    ...(bars.gcf.required
+      ? [
+          {
+            key: "gcf",
+            band: { key: "gcf", label: "GCF", name: "GCF" },
+            measure: "gcf" as const,
+            title: "Passing Sittings",
+            // Furthest short of what is needed so far first, then fewest passing among equals.
+            sortValue: (f: Fellow) =>
+              f.gcf && f.gcf.taken > 0 ? f.gcf.passing - f.gcf.of + f.gcf.passing / 1000 : null,
+            render: (f: Fellow): CellContent => {
+              const reading = f.gcf;
+              if (!reading || reading.taken === 0) return EMPTY("not sat yet");
+              const band = gcfBand(reading);
+              return {
+                value: `${reading.passing} of ${reading.of}`,
+                detail: `${reading.taken} ${reading.taken === 1 ? "sitting" : "sittings"}`,
+                ...(band === null
+                  ? {}
+                  : {
+                      band,
+                      reason:
+                        band === "green"
+                          ? `At or above ${bars.gcf.proctored} proctored or ${bars.gcf.mock} mock in every sitting needed so far`
+                          : `Fewer sittings at or above ${bars.gcf.proctored} proctored or ${bars.gcf.mock} mock than needed so far`,
+                    }),
+              };
+            },
+          },
+        ]
+      : []),
     ...workColumns(allCourses, categories, (f) => f.standing, bars, wholeTerm),
   ];
 
@@ -783,6 +875,7 @@ function columnsFor(
     const query = params.toString();
     const band: Band = {
       key: `course:${course.id}`,
+      name: course.name,
       archived: course.archived,
       label: (
         <>
@@ -862,8 +955,14 @@ function columnsFor(
  */
 function MeetingSummary({ shares, courses }: { shares: MeetingShare[]; courses: Course[] }) {
   const groups = [
-    { title: "Program", shares: shares.filter((share) => share.measure === "attendance") },
-    { title: "Coursework", shares: shares.filter((share) => share.measure !== "attendance") },
+    {
+      title: "Program",
+      shares: shares.filter((share) => share.measure === "attendance" || share.measure === "gcf"),
+    },
+    {
+      title: "Coursework",
+      shares: shares.filter((share) => share.measure !== "attendance" && share.measure !== "gcf"),
+    },
   ].filter((group) => group.shares.length > 0);
   /*
     A course with no released work has no figure on any row, and the attendance rows have none in
@@ -960,9 +1059,6 @@ function MeetingCell({ count }: { count: MeetingCount | undefined }) {
 // Sorting
 // ===========================================================================
 
-/** A column key, or "name" for the fellow column, and which way. */
-type Sort = { key: string; direction: "asc" | "desc" };
-
 /**
  * More red cells first, then the lower share of deadlines hit, then the lower attendance. Every coloured cell the group read is counted, so a fellow placed by one cell sorts
  * by it as well.
@@ -982,22 +1078,6 @@ function counted(fellow: Fellow, band: CellBand): number {
 function deadlineShare(fellow: Fellow): number {
   const { onTime, due } = fellow.standing.dates.onTime;
   return due === 0 ? 1 : onTime / due;
-}
-
-/** Empty cells last in either direction, since a reader sorting a column is reading its figures. */
-function compare(a: SortValue | string, b: SortValue | string, direction: Sort["direction"]) {
-  if (a === null && b === null) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  const order = typeof a === "string" ? a.localeCompare(b as string) : a - (b as number);
-  return direction === "asc" ? order : -order;
-}
-
-/** The first press sorts ascending, the next descending, and a third returns to worst first. */
-function nextSort(current: Sort | null, key: string): Sort | null {
-  if (current?.key !== key) return { key, direction: "asc" };
-  if (current.direction === "asc") return { key, direction: "desc" };
-  return null;
 }
 
 function fellowName(fellow: Fellow): string {
@@ -1088,8 +1168,9 @@ function PerformanceGrid({
   columns: Column[];
   sections: Section[];
   cohortName: Map<string, string>;
-  sort: Sort | null;
-  onSort: (sort: Sort | null) => void;
+  sort: SortLevel[];
+  /** A press on a column's header, by the column's key. */
+  onSort: (key: string) => void;
 }) {
   // Consecutive columns under one band heading, in order.
   const bands: (Band & { span: number })[] = [];
@@ -1142,7 +1223,7 @@ function PerformanceGrid({
             <TableHead
               rowSpan={2}
               className={cn(stickyColumn, "align-bottom")}
-              aria-sort={ariaSort(sort, "name")}
+              aria-sort={ariaSortFor(sort, "name")}
             >
               <SortButton label="Fellow" sortKey="name" sort={sort} onSort={onSort} />
             </TableHead>
@@ -1160,7 +1241,7 @@ function PerformanceGrid({
             {columns.map((column) => (
               <TableHead
                 key={column.key}
-                aria-sort={ariaSort(sort, column.key)}
+                aria-sort={ariaSortFor(sort, column.key)}
                 className={cn(
                   "h-auto py-1.5 align-bottom text-xs font-normal whitespace-normal",
                   headerEdgeOf(column),
@@ -1245,46 +1326,6 @@ function PerformanceGrid({
         ))}
       </Table>
     </div>
-  );
-}
-
-function ariaSort(sort: Sort | null, key: string): "ascending" | "descending" | undefined {
-  if (sort?.key !== key) return undefined;
-  return sort.direction === "asc" ? "ascending" : "descending";
-}
-
-function SortButton({
-  label,
-  sortKey,
-  sort,
-  onSort,
-}: {
-  label: string;
-  sortKey: string;
-  sort: Sort | null;
-  onSort: (sort: Sort | null) => void;
-}) {
-  const active = sort?.key === sortKey;
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(nextSort(sort, sortKey))}
-      aria-label={`Sort by ${label.toLowerCase()}`}
-      className={cn(
-        "flex items-end gap-1 rounded-sm text-left transition-colors hover:text-foreground",
-        active ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      <span>{label}</span>
-      {!active ? (
-        <ChevronsUpDown className="mb-0.5 size-3 shrink-0" aria-hidden />
-      ) : sort.direction === "asc" ? (
-        <ArrowUp className="mb-0.5 size-3 shrink-0" aria-hidden />
-      ) : (
-        <ArrowDown className="mb-0.5 size-3 shrink-0" aria-hidden />
-      )}
-    </button>
   );
 }
 

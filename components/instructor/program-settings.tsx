@@ -15,6 +15,7 @@ import { NewCourseDialog } from "@/components/instructor/new-course-dialog";
 import { JoinLinkCard } from "@/components/instructor/roster";
 import { SortableList, SortableRow } from "@/components/sortable-list";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/competencies";
 import { competenciesHref, programsHref, rubricsHref, triageHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
+import { MOCK_MAX, PROCTORED_SCALE } from "@/lib/gcf";
 import type { Bars } from "@/lib/programs/bars";
 import { completedTitle } from "@/lib/programs/performance";
 import { formatDate } from "@/lib/status";
@@ -107,9 +109,15 @@ export function ProgramSettings({
       <IdentityCard data={data} />
       {/*
         Keyed by the saved bars so the inputs start again from them whenever they change: a form
-        still holding the numbers it opened with would save over another instructor's change.
+        still holding the numbers it opened with would save over another instructor's change. Each
+        card is keyed on its own numbers only, so saving one does not clear the other's edits.
       */}
-      <BarsCard key={JSON.stringify(data.bars)} programId={data.program.id} bars={data.bars} />
+      <BarsCard
+        key={JSON.stringify({ ...data.bars, gcf: null })}
+        programId={data.program.id}
+        bars={data.bars}
+      />
+      <GcfCard key={JSON.stringify(data.bars.gcf)} programId={data.program.id} bars={data.bars} />
       <CoursesCard data={data} courses={courses} />
       <ProgramInstructors data={data} />
       <EnrollmentCard data={data} expected={expected} activeFellows={activeFellows} />
@@ -485,6 +493,109 @@ function BarsCard({ programId, bars }: { programId: string; bars: Bars }) {
         A fellow with any figure under its bar is in Not meeting the bar on the Performance tab, and
         the figure is flagged on their Trends card. A change recolors every date range, earlier ones
         included. Each bar is a whole number from 1 to 100.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The GCF requirement: whether this program has one, the score each kind of sitting must reach,
+ * and how many sittings must reach it.
+ *
+ * **Its own card and its own Save**, because it is a yes-or-no about the program before it is a
+ * set of numbers, and most programs answer no. Off, the three numbers are kept and only the switch
+ * matters: GCF leaves the menu, the Performance and Trends tabs, and every fellow's record.
+ */
+function GcfCard({ programId, bars }: { programId: string; bars: Bars }) {
+  const trpc = useTRPC();
+  const settled = useServerMutation();
+  const [required, setRequired] = React.useState(bars.gcf.required);
+  const [values, setValues] = React.useState({
+    proctored: String(bars.gcf.proctored),
+    mock: String(bars.gcf.mock),
+    minimum: String(bars.gcf.minimum),
+  });
+
+  const save = useMutation(
+    trpc.programs.setBars.mutationOptions(
+      settled({ onSuccess: () => toast.success("The GCF requirement is saved.") }),
+    ),
+  );
+
+  const next = {
+    required,
+    proctored: Number(values.proctored),
+    mock: Number(values.mock),
+    minimum: Number(values.minimum),
+  };
+  const within = (value: number, min: number, max: number) =>
+    Number.isInteger(value) && value >= min && value <= max;
+  const valid =
+    within(next.proctored, PROCTORED_SCALE.min, PROCTORED_SCALE.max) &&
+    within(next.mock, 1, MOCK_MAX) &&
+    within(next.minimum, 1, 50);
+  const changed = (["required", "proctored", "mock", "minimum"] as const).some(
+    (key) => next[key] !== bars.gcf[key],
+  );
+
+  const field = (key: "proctored" | "mock" | "minimum", label: string) => (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs font-medium">{label}</span>
+      <Input
+        value={values[key]}
+        disabled={!required}
+        onChange={(event) =>
+          setValues((current) => ({
+            ...current,
+            [key]: event.target.value.replace(/\D/g, "").slice(0, 4),
+          }))
+        }
+        inputMode="numeric"
+        className="w-20 text-right"
+      />
+    </label>
+  );
+
+  return (
+    <section
+      id="gcf"
+      className="scroll-mt-(--outline-offset) flex flex-col gap-3 rounded-lg border border-border p-4"
+    >
+      <h2 className="text-sm font-medium">GCF requirement</h2>
+
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid) return;
+          save.mutate({ programId, bars: { ...bars, gcf: next } });
+        }}
+      >
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={required} onCheckedChange={(value) => setRequired(value === true)} />
+          Fellows in this program must pass the GCF
+        </label>
+        <div className="flex flex-wrap gap-x-6 gap-y-3">
+          {field("proctored", "Proctored score to reach")}
+          {field("mock", "Mock score to reach")}
+          {field("minimum", "Passing sittings needed")}
+        </div>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={!valid || !changed || save.isPending}
+        >
+          Save
+        </Button>
+      </form>
+
+      <p className="text-xs text-muted-foreground">
+        Turning this on adds GCF to the program menu and to the Performance and Trends tabs, and
+        shows it on every fellow&apos;s record. A sitting counts once it reaches the score for its
+        kind, and a sitting with an integrity flag never counts. A proctored score runs from{" "}
+        {PROCTORED_SCALE.min} to {PROCTORED_SCALE.max}, and a mock score from 1 to {MOCK_MAX}.
       </p>
     </section>
   );

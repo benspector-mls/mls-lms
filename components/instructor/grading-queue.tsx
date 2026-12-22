@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
-import { CalendarClock, Inbox, Pencil, Table2, UserMinus, Users } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Inbox, Pencil, Table2, UserMinus, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AssignmentPicker } from "@/components/instructor/assignment-picker";
@@ -19,10 +19,27 @@ import { FellowConversation, TaskReview } from "@/components/instructor/task-rev
 import { taskIsSelfMarked } from "@/lib/assignments/spec";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
 import { SubmissionRow } from "@/components/instructor/submission-row";
+import { TRIAGE_SORT_PARAM, TriageSortMenu } from "@/components/instructor/triage-sort-menu";
 import { DraftStatusBadge, LatenessBadge, SubmissionStatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { BatchState } from "@/hooks/use-batch-generate";
 import { useReleaseGrade } from "@/hooks/use-release-grade";
+import {
+  DEFAULT_QUEUE_SORT,
+  parseQueueSort,
+  QUEUE_SORTS,
+  sortQueueRows,
+  type QueueSort,
+} from "@/lib/grade/queue-sort";
+import { groupByAssignment, parseTriageSort, sortGroups } from "@/lib/grade/triage-groups";
 import { editAssignmentHref, gradingQueueHref, sectionScoresHref, studentHref } from "@/lib/links";
 import type { CohortChoice } from "@/lib/programs/cohorts";
 import { displayNameOf } from "@/lib/people";
@@ -61,6 +78,16 @@ type RowAssignment = {
 };
 
 type Filter = "needs_review" | "graded" | "all";
+
+/** One key for every assignment's queue, because the order is how an instructor likes to read any list. */
+const SORT_STORAGE_KEY = "grading-queue-sort";
+
+const QUEUE_SORT_LABEL: Record<QueueSort, string> = {
+  status: "Status",
+  handed_in_oldest: "First handed in, oldest first",
+  handed_in_newest: "First handed in, newest first",
+  name: "Name, A to Z",
+};
 
 /**
  * What a row is called everywhere this screen names it — the list, the grading mode bar, and the
@@ -185,6 +212,35 @@ export function GradingQueue({
   }
 
   /*
+    The order of the rows on one assignment's queue, remembered in localStorage for all of them.
+    Read back in an effect for the reason the tab is: the server renders first and can only know
+    the default.
+
+    The ungraded list is ordered by `assignmentSort` instead, the order of its assignments, which
+    `TriageSortMenu` keeps in the address and shares with triage.
+  */
+  const assignmentSort = parseTriageSort(searchParams.get(TRIAGE_SORT_PARAM));
+  // The order the address named when the list opened, which decides the submission opened first.
+  const [openingAssignmentSort] = React.useState(assignmentSort);
+  const [sort, setSortState] = React.useState<QueueSort>(DEFAULT_QUEUE_SORT);
+  React.useEffect(() => {
+    try {
+      setSortState(parseQueueSort(window.localStorage.getItem(SORT_STORAGE_KEY)));
+    } catch {
+      // Storage can be unavailable; the default stands.
+    }
+  }, []);
+  function setSort(next: QueueSort) {
+    setSortState(next);
+    try {
+      if (next === DEFAULT_QUEUE_SORT) window.localStorage.removeItem(SORT_STORAGE_KEY);
+      else window.localStorage.setItem(SORT_STORAGE_KEY, next);
+    } catch {
+      // The order still holds for this visit.
+    }
+  }
+
+  /*
     The batch's state, lifted here only so the rows can draw a spinner on what is in flight.
 
     This list is a prop from a server component, so nothing on it moves until the run finishes
@@ -297,7 +353,7 @@ export function GradingQueue({
 
   // Filtering a cohort's worth of rows is not work worth memoizing, and `submissions` is
   // a fresh array on every render anyway, so a memo here would recompute regardless.
-  const filtered = submissions.filter((row) => {
+  const matching = submissions.filter((row) => {
     /*
       Every row on the ungraded list, including a report still being written. The server sends
       only waiting work, and hiding the rows in generation would leave a list reading "Nothing is
@@ -308,6 +364,77 @@ export function GradingQueue({
     if (filter === "graded") return row.status === "GRADED";
     return true;
   });
+
+  /*
+    The matching rows in the chosen order, and the list everything below reads: what is drawn,
+    which submission Previous and Next move to in grading mode, and where the selection goes after
+    a release. One list for all three, so moving through the queue follows the order on screen.
+
+    The sort never moves a row across a boundary the list draws. On one assignment's queue the
+    open work stays above the grades, and each half is sorted on its own. On the ungraded list the
+    assignments are put in the order chosen, by the same `sortGroups` triage uses, and the rows
+    under each header stay in the server's order, first handed in first. The server sends both
+    lists already arranged in their default order, so the default changes nothing.
+  */
+  // `groupByAssignment` reads the course from each row's assignment, which this list's rows do
+  // not carry, because every row belongs to the one course the page is open on.
+  const ungradedGroups =
+    queue.kind === "ungraded"
+      ? groupByAssignment(
+          (matching as UngradedRow[]).map((row) => ({
+            ...row,
+            assignment: { ...row.assignment, courseId: queue.courseId },
+          })),
+        )
+      : [];
+  const liveAssignmentOrder = sortGroups(ungradedGroups, assignmentSort);
+
+  /*
+    The order of the assignments on the ungraded list is recorded when the list opens, and again
+    whenever an order or a cohort is chosen, and the list keeps that order while the instructor
+    works down it.
+
+    Three of the orders rank an assignment by its waiting work: how many submissions, how many are
+    late, and how long the oldest has waited. Every release changes those numbers. Ranked again on
+    each refresh, the assignment being graded would sink as it emptied, and by its last submission
+    it would sit at the bottom of the list. `advanceAfterApproval` would then find nothing below the
+    released row and search upward, onto the last row of the assignment above it, so the instructor
+    would land at the end of the list instead of on the next assignment in the order they chose.
+
+    An assignment the record does not hold, because its first submission arrived after the list
+    opened, goes after the ones it does hold, in the chosen order.
+  */
+  const orderKey = `${assignmentSort}:${cohorts.cohort}`;
+  const [recordedOrder, setRecordedOrder] = React.useState(() => ({
+    key: orderKey,
+    assignmentIds: liveAssignmentOrder.map((group) => group.assignmentId),
+  }));
+  if (recordedOrder.key !== orderKey) {
+    setRecordedOrder({
+      key: orderKey,
+      assignmentIds: liveAssignmentOrder.map((group) => group.assignmentId),
+    });
+  }
+
+  let filtered: Row[];
+  let ungradedOpening: Row | null = null;
+  if (queue.kind === "ungraded") {
+    const recordedIds = recordedOrder.assignmentIds;
+    const recorded = liveAssignmentOrder
+      .filter((group) => recordedIds.includes(group.assignmentId))
+      .sort((a, b) => recordedIds.indexOf(a.assignmentId) - recordedIds.indexOf(b.assignmentId));
+    const arrived = liveAssignmentOrder.filter(
+      (group) => !recordedIds.includes(group.assignmentId),
+    );
+    filtered = [...recorded, ...arrived].flatMap((group) => group.rows);
+    ungradedOpening = sortGroups(ungradedGroups, openingAssignmentSort)[0]?.rows[0] ?? null;
+  } else {
+    const arrange = (rows: Row[]) => sortQueueRows(rows, sort, rowLabel);
+    filtered = [
+      ...arrange(matching.filter((row) => row.status !== "GRADED")),
+      ...arrange(matching.filter((row) => row.status === "GRADED")),
+    ];
+  }
 
   /*
     The list in two halves, because the fellows with no row at all belong between them.
@@ -335,11 +462,12 @@ export function GradingQueue({
       key={row.id}
       row={row}
       dueAt={assignmentOf(row).dueAt}
+      completionThreshold={assignmentOf(row).completionThreshold}
       /*
         A team's row is headed by the team, because that is what the pile is a pile of: one piece
         of work per team, not one per member. Its members follow on the same line, so an instructor
         can tell which team is which without opening it, and the line under the name goes on saying
-        when the work last moved — which is what this list is ordered by.
+        when the work last moved.
       */
       primary={rowLabel(row)}
       primaryDetail={row.team ? teamMembers(row.team) : undefined}
@@ -394,7 +522,19 @@ export function GradingQueue({
     show another fellow's work under a URL naming somebody else, so a named submission that is not
     here opens nothing, and the pane asks for a pick.
   */
-  const fallback = ungraded && selectedId !== null ? null : (filtered[0] ?? null);
+  /*
+    The fallback never follows a change of order made after the list opened, because a fallback
+    that did would replace the report an instructor is reading with another fellow's.
+
+    On one assignment's queue it comes from `matching`, the rows before the sort is applied: that
+    queue's remembered sort is read from storage after the first render. On the ungraded list it
+    is the first row under the order the address named when the list opened. Triage's button
+    carries its order in the address, so the list opened from triage starts at the top of the
+    order chosen there. An address with no order starts at the default's first row, and stays on
+    it when `TriageSortMenu` then restores a remembered order.
+  */
+  const fallback =
+    ungraded && selectedId !== null ? null : ((ungraded ? ungradedOpening : matching[0]) ?? null);
 
   const selected: Row | null =
     selectedFellow !== null
@@ -402,6 +542,36 @@ export function GradingQueue({
       : (submissions.find((row) => row.id === selectedId) ??
         asideSubmissions.find((row) => row.id === selectedId) ??
         fallback);
+
+  /*
+    The list opens with the open submission at its middle. A link from triage, a fellow's record or
+    a colleague can name a row far down a long roster, and a list that opened at the top would
+    leave the instructor scrolling to find the row whose report is already showing beside it.
+
+    The list checks the open row again whenever the tab or the order changes, because each change
+    can move the row. The remembered tab and order are read from storage after the first render,
+    so the scroll made on opening can already be out of date one render later. The list also checks
+    whenever the open submission changes, because Next in grading mode, a release, or a toast's Open
+    button can open a row the list is not showing.
+
+    A row the list already shows, even in part, is left where it is, so a row the instructor has
+    just clicked does not move out from under the pointer.
+
+    Only the list's own box is scrolled. `scrollIntoView` would also scroll every scrollable box
+    around it, and could move the page.
+  */
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const openRowId = selected?.id ?? selectedFellow?.id ?? null;
+  React.useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>("[data-active]");
+    if (!list || !row) return;
+    const listBox = list.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const listBottom = listBox.top + list.clientHeight;
+    if (rowBox.bottom > listBox.top && rowBox.top < listBottom) return;
+    list.scrollTop += rowBox.top + rowBox.height / 2 - (listBox.top + list.clientHeight / 2);
+  }, [filter, sort, recordedOrder, openRowId]);
 
   /*
     The assignment whose extensions the button grants, or null when there is no button.
@@ -615,6 +785,39 @@ export function GradingQueue({
               </div>
             )}
 
+            {ungraded ? (
+              <TriageSortMenu
+                courseId={courseId}
+                sort={assignmentSort}
+                className="w-full justify-start"
+              />
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" className="w-full justify-start">
+                      <ArrowUpDown data-icon="inline-start" />
+                      Sort: {QUEUE_SORT_LABEL[sort]}
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="start" className="w-64">
+                  {/* The label sits inside the group, which Base UI requires. See `WorkFilter`. */}
+                  <DropdownMenuRadioGroup
+                    value={sort}
+                    onValueChange={(value) => setSort(parseQueueSort(value))}
+                  >
+                    <DropdownMenuLabel>Sort submissions by</DropdownMenuLabel>
+                    {QUEUE_SORTS.map((option) => (
+                      <DropdownMenuRadioItem key={option} value={option}>
+                        {QUEUE_SORT_LABEL[option]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
             {/*
               Grant extensions and Grading mode share one row, with Grading mode on the right. Both
               are `flex-1`, so either one fills the row when the other is absent. Grant extensions
@@ -673,7 +876,7 @@ export function GradingQueue({
             `sr-only` spans, which are absolutely positioned and would otherwise resolve against
             the shell and stretch the window past a long roster instead of scrolling with it.
           */}
-          <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+          <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto p-2">
             {filtered.length === 0 && notStarted.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
                 <Inbox className="size-8 text-muted-foreground" />
@@ -747,7 +950,11 @@ export function GradingQueue({
                   who to chase finds them in one place.
                 */}
                 {notStarted.map((student) => (
-                  <li key={student.id} className="relative">
+                  <li
+                    key={student.id}
+                    data-active={selectedFellow?.id === student.id || undefined}
+                    className="relative"
+                  >
                     {/*
                       Selecting behind, the name linking above — the arrangement `SubmissionRow`
                       uses, and for the same reason: a link inside a button is not valid HTML.
@@ -850,7 +1057,11 @@ export function GradingQueue({
                     */}
                   {selected.activeDraft &&
                     draftStatusAddsSomething(selected.activeDraft.status) && (
-                      <DraftStatusBadge status={selected.activeDraft.status} />
+                      <DraftStatusBadge
+                        status={selected.activeDraft.status}
+                        score={selected.activeDraft.score}
+                        completionThreshold={assignmentOf(selected).completionThreshold}
+                      />
                     )}
                 </span>
               ) : null

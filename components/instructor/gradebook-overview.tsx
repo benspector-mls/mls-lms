@@ -3,7 +3,8 @@
 import Link from "next/link";
 import * as React from "react";
 
-import { SortableHead, VerdictMark } from "@/components/instructor/gradebook-grid";
+import { VerdictMark } from "@/components/instructor/gradebook-grid";
+import { SortableHead, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import {
@@ -16,7 +17,6 @@ import {
   stickyColumnContent,
 } from "@/components/ui/table";
 import { CATEGORY_META, UNIT_CATEGORIES, type CourseUnitCategory } from "@/lib/course-units";
-import { GCF_TARGET, PROCTORED_SCALE, targetLabel } from "@/lib/gcf";
 import {
   allUnits,
   countedUnits,
@@ -26,7 +26,7 @@ import {
   type GroupedCourse,
   type UnitVerdict,
 } from "@/lib/gradebook/categories";
-import { sortStudents, studentLabel, type RowSort } from "@/lib/gradebook/filters";
+import { studentLabel } from "@/lib/gradebook/filters";
 import {
   awaitingByStudent,
   completionByStudent,
@@ -36,11 +36,17 @@ import {
   type Completion,
 } from "@/lib/gradebook/summary";
 import { studentHref } from "@/lib/links";
+import {
+  offeredLevels,
+  sortRows,
+  type SortLevel,
+  type SortOption,
+  type SortValue,
+} from "@/lib/table-sort";
 import type { RouterOutputs } from "@/trpc/types";
 import { cn } from "@/lib/utils";
 
 type Gradebook = RouterOutputs["courses"]["gradebook"];
-type Gcf = RouterOutputs["gcf"]["forCourse"];
 type Assignment = Gradebook["assignments"][number];
 type Cell = Gradebook["cells"][number];
 type Student = Gradebook["activeEnrollments"][number]["student"];
@@ -64,7 +70,8 @@ type Student = Gradebook["activeEnrollments"][number]["student"];
  * **Sortable, with no search box.** The Overview answers "who, across everything" — sorting any
  * column is that question ordered; filtering it is the grids' job, where the work being filtered
  * is on screen. Which is also why this is a client component where the rest of the gradebook
- * frame stays on the server: a header that sorts is click state, and it is the only state here.
+ * frame stays on the server: the sort, chosen by pressing a header or in the Sort panel, is the only
+ * state here, and the removed students' table follows the same sort as the table above it.
  */
 export function Overview({
   courseId,
@@ -73,7 +80,6 @@ export function Overview({
   removed,
   cells,
   removedCells,
-  gcf,
   now,
 }: {
   courseId: string;
@@ -82,22 +88,61 @@ export function Overview({
   removed: Student[];
   cells: Cell[];
   removedCells: Cell[];
-  gcf: Gcf | null;
   /** The page's one clock, serialized across the boundary — what "missing" is measured at. */
   now: string;
 }) {
+  const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+
+  /*
+    The columns the Sort panel offers, in the table's order. A number opens highest first, because
+    the question behind sorting by "missing" is who has the most.
+  */
+  const sortOptions: SortOption[] = [
+    { key: "name", label: "Student", kind: "text", opens: "asc" },
+    ...UNIT_CATEGORIES.map((category): SortOption => ({
+      key: categoryKey(category),
+      label: `Completed ${CATEGORY_META[category].pluralNoun}`,
+      kind: "number",
+      opens: "desc",
+    })),
+    { key: "completed", label: "Completed assignments", kind: "number", opens: "desc" },
+    { key: "late", label: "Handed in late", kind: "number", opens: "desc" },
+    { key: "missing", label: "Missing", kind: "number", opens: "desc" },
+    { key: "waiting", label: "Waiting on you", kind: "number", opens: "desc" },
+    { key: "course", label: "Course", kind: "number", opens: "desc" },
+  ];
+  const appliedSort = offeredLevels(sort, sortOptions);
+  const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
+    options: sortOptions,
+    levels: appliedSort,
+    onChange: setSort,
+  });
+
   return (
     <div className="flex flex-col gap-6">
+      {sortConfirmation}
       {active.length > 0 && (
-        <ExpandableFrame title="Gradebook · Overview">
+        <ExpandableFrame
+          title="Gradebook · Overview"
+          actions={
+            <SortMenu
+              options={sortOptions}
+              levels={appliedSort}
+              defaults={DEFAULT_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+          }
+        >
           <OverviewTable
             courseId={courseId}
             grouped={grouped}
             students={active}
             cells={cells}
             countWaiting
-            gcf={gcf}
             now={now}
+            sort={appliedSort}
+            onSort={sortBy}
           />
         </ExpandableFrame>
       )}
@@ -116,8 +161,9 @@ export function Overview({
             students={removed}
             cells={removedCells}
             countWaiting={false}
-            gcf={gcf}
             now={now}
+            sort={appliedSort}
+            onSort={sortBy}
           />
         </section>
       )}
@@ -127,10 +173,15 @@ export function Overview({
 
 /**
  * Sorting by the course column ranks the verdicts, further along first. "Pending" ranks lowest
- * rather than null: a fellow who has not finished is an answer, where a fellow with no GCF
- * sitting is the absence of one.
+ * rather than null: a fellow who has not finished is an answer, not an empty cell.
  */
 const VERDICT_RANK: Record<UnitVerdict, number> = { complete: 2, incomplete: 1, pending: 0 };
+
+/** The table opens in name order, which is the roster's own order. */
+const DEFAULT_SORT: SortLevel[] = [{ key: "name", direction: "asc" }];
+
+/** The key of a category's completion column, for the sort. */
+const categoryKey = (category: CourseUnitCategory) => `category:${category}`;
 
 function OverviewTable({
   courseId,
@@ -138,15 +189,14 @@ function OverviewTable({
   students,
   cells,
   countWaiting,
-  gcf,
   now,
+  sort,
+  onSort,
 }: {
   courseId: string;
   grouped: GroupedCourse<Assignment>;
   students: Student[];
   cells: Cell[];
-  /** The cohort's GCF results, for the one column here that is not this course's own work. */
-  gcf: Gcf | null;
   /**
    * Whether an ungraded submission counts as work outstanding.
    *
@@ -155,9 +205,10 @@ function OverviewTable({
    */
   countWaiting: boolean;
   now: string;
+  sort: SortLevel[];
+  /** A press on a column's header, by the column's key. */
+  onSort: (key: string) => void;
 }) {
-  const [sort, setSort] = React.useState<RowSort>({ by: "name", direction: "asc" });
-
   const byCategory: Record<CourseUnitCategory, Map<string, Completion>> = {
     MODULE: unitCompletionByStudent(cells, grouped.MODULE),
     PROJECT: unitCompletionByStudent(cells, grouped.PROJECT),
@@ -211,31 +262,21 @@ function OverviewTable({
 
   const awaiting = countWaiting ? awaitingByStudent(cells) : null;
 
-  /*
-    The one figure here that is not about this course's own work: a fellow's best proctored GCF.
-    Best rather than latest, and the same reading the GCF tab uses — a later, weaker sitting does
-    not take away a score somebody has already achieved.
-  */
-  const proctoredBest = new Map<string, number>();
-  for (const attempt of gcf?.attempts ?? []) {
-    if (attempt.kind !== "PROCTORED") continue;
-    const current = proctoredBest.get(attempt.studentId);
-    if (current === undefined || attempt.score > current) {
-      proctoredBest.set(attempt.studentId, attempt.score);
-    }
+  const valueOf: Record<string, (student: Student) => SortValue> = {
+    name: (student) => studentLabel(student),
+    completed: (student) => completedAssignments.get(student.id)?.complete ?? 0,
+    waiting: (student) => awaiting?.get(student.id) ?? 0,
+    late: (student) => late.get(student.id) ?? 0,
+    missing: (student) => missing.get(student.id) ?? 0,
+    course: (student) => VERDICT_RANK[courseVerdicts.get(student.id) ?? "pending"],
+  };
+  for (const category of UNIT_CATEGORIES) {
+    valueOf[categoryKey(category)] = (student) =>
+      byCategory[category].get(student.id)?.complete ?? 0;
   }
-
-  const sorted = sortStudents(students, sort, {
-    completed: (id) => completedAssignments.get(id)?.complete ?? 0,
-    waiting: (id) => awaiting?.get(id) ?? 0,
-    late: (id) => late.get(id) ?? 0,
-    missing: (id) => missing.get(id) ?? 0,
-    // No per-assignment columns on this table, so the rank an assignment sort would read is null.
-    score: () => null,
-    category: (id, category) => byCategory[category as CourseUnitCategory].get(id)?.complete ?? 0,
-    course: (id) => VERDICT_RANK[courseVerdicts.get(id) ?? "pending"],
-    gcf: (id) => proctoredBest.get(id) ?? null,
-  });
+  const sorted = sortRows(students, sort, valueOf, (a, b) =>
+    studentLabel(a).localeCompare(studentLabel(b)),
+  );
 
   const heading = (top: string, bottom: string) => (
     <span className="block max-w-28 text-xs leading-tight">
@@ -255,86 +296,63 @@ function OverviewTable({
         <TableHeader>
           <TableRow>
             <SortableHead
+              onSort={onSort}
               label="Student"
               sort={sort}
-              column={{ by: "name" }}
-              onSort={setSort}
+              columnKey="name"
               className={stickyColumn}
             />
             {UNIT_CATEGORIES.map((category) => (
               <SortableHead
+                onSort={onSort}
                 key={category}
                 label={heading("Completed", CATEGORY_META[category].pluralNoun)}
                 sort={sort}
-                column={{ by: "category", category }}
-                onSort={setSort}
+                columnKey={categoryKey(category)}
                 center
                 className="text-center"
               />
             ))}
             <SortableHead
+              onSort={onSort}
               label={heading("Completed", "assignments")}
               sort={sort}
-              column={{ by: "completed" }}
-              onSort={setSort}
+              columnKey="completed"
               center
               className="text-center"
             />
             <SortableHead
+              onSort={onSort}
               label={heading("Handed in", "late")}
               sort={sort}
-              column={{ by: "late" }}
-              onSort={setSort}
+              columnKey="late"
               center
               className="text-center"
             />
             <SortableHead
+              onSort={onSort}
               label={<span className="block max-w-28 text-xs leading-tight">Missing</span>}
               sort={sort}
-              column={{ by: "missing" }}
-              onSort={setSort}
+              columnKey="missing"
               center
               className="text-center"
             />
             <SortableHead
+              onSort={onSort}
               label={heading("Waiting", "on you")}
               sort={sort}
-              column={{ by: "waiting" }}
-              onSort={setSort}
+              columnKey="waiting"
               center
               className="text-center"
             />
             <SortableHead
+              onSort={onSort}
               label={<span className="block max-w-28 text-xs leading-tight">Course</span>}
               sort={sort}
-              column={{ by: "course" }}
-              onSort={setSort}
+              columnKey="course"
               center
               className="text-center"
             />
-            {gcf !== null && (
-              <SortableHead
-                label={
-                  /*
-                    The scale and the target both said once in the heading, so the numbers beneath
-                    are bare — the same convention the GCF tab uses, since a reader moving between
-                    the two should not find one column of `512` and another of `512/600`.
-                  */
-                  <span className="block max-w-28 text-xs leading-tight">
-                    Best GCF
-                    <br />
-                    <span className="font-normal opacity-70">
-                      out of {PROCTORED_SCALE.max} · target {targetLabel("PROCTORED")}
-                    </span>
-                  </span>
-                }
-                sort={sort}
-                column={{ by: "gcf" }}
-                onSort={setSort}
-                center
-                className="text-center"
-              />
-            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -405,19 +423,6 @@ function OverviewTable({
               <TableCell className="text-center">
                 <VerdictMark verdict={courseVerdicts.get(student.id) ?? "pending"} />
               </TableCell>
-
-              {gcf !== null && (
-                <TableCell
-                  className={cn(
-                    "text-center text-sm font-medium tabular-nums",
-                    (proctoredBest.get(student.id) ?? 0) >= GCF_TARGET.PROCTORED
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {proctoredBest.get(student.id) ?? "—"}
-                </TableCell>
-              )}
             </TableRow>
           ))}
         </TableBody>

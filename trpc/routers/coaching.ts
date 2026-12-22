@@ -789,7 +789,8 @@ export const coachingRouter = createTRPCRouter({
         topics,
         /** For the attendance calendar panel: the same days and start the record draws. */
         days: attendance.days,
-        gcf,
+        /** Null for a program that does not ask for the GCF, whose forms then draw no GCF panel. */
+        gcf: barsOf(program.performanceBars).gcf.required ? gcf : null,
         figures: snapshotOf(courses, attendance, now),
         trends: {
           recentAttendance: attendance.recentAttendance,

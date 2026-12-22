@@ -1,10 +1,11 @@
 import {
+  ATTEMPTS_SORT_OPTIONS,
+  attemptSortValues,
   firstAttempt,
-  sortAttemptRows,
-  toggleAttemptsSort,
   understandingTally,
   DEFAULT_ATTEMPTS_SORT,
 } from "@/lib/checks/table";
+import { sortRows, type SortLevel } from "@/lib/table-sort";
 import type { CheckLevel } from "@/lib/generated/prisma/enums";
 
 const at = (day: number) => new Date(Date.UTC(2026, 8, day));
@@ -24,8 +25,10 @@ const rows = [
   { name: "Dev", attempts: [attempt(1, "EXTENDED_ABSTRACT", 2)] },
 ];
 const nameOf = (row: (typeof rows)[number]) => row.name;
-const order = (sort: Parameters<typeof sortAttemptRows>[1]) =>
-  sortAttemptRows(rows, sort, nameOf).map((row) => row.name);
+const order = (levels: SortLevel[]) =>
+  sortRows(rows, levels, attemptSortValues(nameOf), (a, b) =>
+    nameOf(a).localeCompare(nameOf(b)),
+  ).map((row) => row.name);
 
 describe("understandingTally", () => {
   it("counts first attempts and latest attempts separately", () => {
@@ -52,36 +55,34 @@ describe("firstAttempt", () => {
   });
 });
 
-describe("sortAttemptRows", () => {
+describe("sorting the attempts table", () => {
   it("sorts by name by default", () => {
     expect(order(DEFAULT_ATTEMPTS_SORT)).toEqual(["Ada", "Bea", "Cara", "Dev"]);
   });
 
   it("sorts levels lowest first, and keeps the unanswered last in both directions", () => {
-    expect(order({ by: "first", direction: "asc" })).toEqual(["Cara", "Ada", "Dev", "Bea"]);
-    expect(order({ by: "first", direction: "desc" })).toEqual(["Dev", "Ada", "Cara", "Bea"]);
-    expect(order({ by: "current", direction: "asc" })).toEqual(["Ada", "Cara", "Dev", "Bea"]);
+    expect(order([{ key: "first", direction: "asc" }])).toEqual(["Cara", "Ada", "Dev", "Bea"]);
+    expect(order([{ key: "first", direction: "desc" }])).toEqual(["Dev", "Ada", "Cara", "Bea"]);
+    expect(order([{ key: "current", direction: "asc" }])).toEqual(["Ada", "Cara", "Dev", "Bea"]);
   });
 
   it("sorts attempts and submitted times", () => {
-    expect(order({ by: "attempts", direction: "desc" })).toEqual(["Cara", "Ada", "Dev", "Bea"]);
-    expect(order({ by: "submitted", direction: "desc" })).toEqual(["Cara", "Ada", "Dev", "Bea"]);
+    expect(order([{ key: "attempts", direction: "desc" }])).toEqual(["Cara", "Ada", "Dev", "Bea"]);
+    expect(order([{ key: "submitted", direction: "desc" }])).toEqual(["Cara", "Ada", "Dev", "Bea"]);
   });
 });
 
-describe("toggleAttemptsSort", () => {
-  it("reverses the same column and opens a new one its own way", () => {
-    expect(toggleAttemptsSort({ by: "name", direction: "asc" }, "name")).toEqual({
-      by: "name",
-      direction: "desc",
-    });
-    expect(toggleAttemptsSort(DEFAULT_ATTEMPTS_SORT, "submitted")).toEqual({
-      by: "submitted",
-      direction: "desc",
-    });
-    expect(toggleAttemptsSort(DEFAULT_ATTEMPTS_SORT, "current")).toEqual({
-      by: "current",
-      direction: "asc",
+describe("the attempts table's columns", () => {
+  it("opens levels lowest first, and attempts and submitted times highest first", () => {
+    const opens = Object.fromEntries(
+      ATTEMPTS_SORT_OPTIONS.map((option) => [option.key, option.opens]),
+    );
+    expect(opens).toEqual({
+      name: "asc",
+      first: "asc",
+      current: "asc",
+      attempts: "desc",
+      submitted: "desc",
     });
   });
 });
