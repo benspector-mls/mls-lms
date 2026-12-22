@@ -252,6 +252,37 @@ describe("a short response declared before the split", () => {
   });
 });
 
+// System Design's reviews score five sections of DESIGN.md and its writing across the whole file.
+describe("a Project Documents section whose round scores writing", () => {
+  it("becomes its sections and a Writing Quality section worth the round's writing row", () => {
+    const rows = [
+      row("Section 1: Class diagram", 3),
+      row("Section 2: What each class owns", 3),
+      row("Section 3: Relationships", 3),
+      row("Section 4: Design strategies", 3),
+      row("Section 5: One design decision you struggled with", 3),
+      row("Writing Quality", 3, "Writing quality"),
+    ];
+    const outcome = convertDeclaration(
+      [{ grading: "ai", type: "project_documents", pointValue: 18, rubricId }],
+      new Map([["project_documents", rows]]),
+      null,
+      null,
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.sections.map((s) => [s.label, s.pointValue])).toEqual([
+      ["Section 1: Class diagram", 3],
+      ["Section 2: What each class owns", 3],
+      ["Section 3: Relationships", 3],
+      ["Section 4: Design strategies", 3],
+      ["Section 5: One design decision you struggled with", 3],
+      ["Writing Quality", 3],
+    ]);
+    expect(outcome.changes[0]).toContain("Writing Quality section worth 3");
+  });
+});
+
 describe("a coding section declared before the split, with a test pattern", () => {
   it("gives each exercise the tests the template proposes for it, and says the pattern is replaced", () => {
     const rows = [row("Question 1: is_even", 3), row("Question 2: greet", 3)];

@@ -240,15 +240,23 @@ export function convertDeclaration(
       together, and the writing score has no section of its own yet. The writing row of the
       round, or the writing section of the proposal, says what it is worth; the Writing Quality
       section is added after the questions, and the total has to come out to the old worth.
+
+      Any other section whose round has a writing row is worth its writing score too, as a
+      Project Documents section scored across the whole file is, so its writing row becomes a
+      Writing Quality section in the same way. `unitsFromRows` leaves the writing row out of the
+      units for every type, so without this its points would be missing from the total.
     */
     let writing: number | null = null;
-    if (type === "short_response" && !entries.some((e) => e.type === "short_response_writing")) {
-      writing =
-        fromRows && fromRows.length > 0
-          ? (fromRows.find((row) => row.criterion.toLowerCase().includes("writing"))
-              ?.scorePossible ?? null)
-          : (proposal?.find((section) => section.type === "short_response_writing")?.pointValue ??
-            null);
+    if (!entries.some((e) => e.type === "short_response_writing")) {
+      if (fromRows && fromRows.length > 0) {
+        writing =
+          fromRows.find((row) => row.criterion.toLowerCase().includes("writing"))?.scorePossible ??
+          null;
+      } else if (type === "short_response") {
+        writing =
+          proposal?.find((section) => section.type === "short_response_writing")?.pointValue ??
+          null;
+      }
     }
     const total = units.reduce((sum, unit) => sum + unit.pointValue, 0) + (writing ?? 0);
     if (Math.abs(total - pointValue) > 0.001) {
