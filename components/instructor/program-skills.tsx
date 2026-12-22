@@ -8,6 +8,7 @@ import { SkillFigureCell, SkillRuleNote } from "@/components/instructor/skill-fi
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
+import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
@@ -21,6 +22,7 @@ import {
 import { programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
 import { skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
+import { formatPercent } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -55,6 +57,16 @@ const SKILL_REM = 9;
  * sorting a column is reading its figures. The fellow column stays put while the others scroll
  * beneath it, as every grid here does, so a row of figures is never read without the name beside
  * it.
+ *
+ * **An Average row sits above the fellows**, and stays there whatever the sort. Each cell is the
+ * mean of the shares of the fellows with something graded in that column, so a fellow with nothing
+ * graded yet neither counts as zero nor changes the average, and the cell says how many fellows it
+ * covers. A mean of shares rather than all points added together, because fellows can have
+ * different points behind the same column, and pooling the points would let one fellow with many
+ * sections outweigh the rest. The cohort picker narrows the roster, and the average with it.
+ *
+ * **The grid can fill the window**, through the same frame as the Performance and Coaching grids,
+ * because an opened group or skill is wider than the page leaves room for.
  */
 export function ProgramSkills({
   programId,
@@ -177,150 +189,185 @@ export function ProgramSkills({
   return (
     <div className="flex flex-col gap-3">
       <SkillRuleNote />
-      <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
-        <Table className="table-fixed" style={{ width: `${width}rem` }}>
-          <colgroup>
-            <col style={{ width: `${FELLOW_REM}rem` }} />
-            {columns.map((column) => (
-              <col
-                key={column.key}
-                style={{ width: `${column.kind === "group" ? GROUP_REM : SKILL_REM}rem` }}
-              />
-            ))}
-          </colgroup>
-          <TableHeader>
-            {/*
+      <ExpandableFrame title="Skills" fit>
+        <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
+          <Table className="table-fixed" style={{ width: `${width}rem` }}>
+            <colgroup>
+              <col style={{ width: `${FELLOW_REM}rem` }} />
+              {columns.map((column) => (
+                <col
+                  key={column.key}
+                  style={{ width: `${column.kind === "group" ? GROUP_REM : SKILL_REM}rem` }}
+                />
+              ))}
+            </colgroup>
+            <TableHeader>
+              {/*
               Up to three rows. A closed group is one cell the height of the whole header. An open
               group's name spans its columns in the first row, with "Total" and its skills beneath
               it; an open skill's name spans its columns in the second row, with "Total" and its
               sub-skills in the third. A name that spans columns opens and closes them, and the
               cells beneath it sort.
             */}
-            <TableRow>
-              <TableHead
-                rowSpan={depth}
-                className={cn(stickyColumn, "align-middle")}
-                aria-sort={ariaSort(sort, "name")}
-              >
-                <SortButton label="Fellow" sortKey="name" sort={sort} onSort={setSort} />
-              </TableHead>
-              {groups.map((group) =>
-                open.has(group.id) ? (
-                  <SpanningHead
-                    key={group.id}
-                    title={group.name}
-                    span={leafCount(group)}
-                    what={`the skills in ${group.name}`}
-                    className="border-l-2 border-border"
-                    onToggle={() => toggle(group.id)}
-                  />
-                ) : (
-                  <LeafHead
-                    key={group.id}
-                    column={columnByKey.get(`group:${group.id}`)!}
-                    label={group.name}
-                    rowSpan={depth}
-                    sort={sort}
-                    onSort={setSort}
-                    expand={{
-                      what: `the skills in ${group.name}`,
-                      onToggle: () => toggle(group.id),
-                    }}
-                  />
-                ),
-              )}
-            </TableRow>
-            {depth >= 2 && (
               <TableRow>
-                {groups
-                  .filter((group) => open.has(group.id))
-                  .flatMap((group) => [
+                <TableHead
+                  rowSpan={depth}
+                  className={cn(stickyColumn, "align-middle")}
+                  aria-sort={ariaSort(sort, "name")}
+                >
+                  <SortButton label="Fellow" sortKey="name" sort={sort} onSort={setSort} />
+                </TableHead>
+                {groups.map((group) =>
+                  open.has(group.id) ? (
+                    <SpanningHead
+                      key={group.id}
+                      title={group.name}
+                      span={leafCount(group)}
+                      what={`the skills in ${group.name}`}
+                      className="border-l-2 border-border"
+                      onToggle={() => toggle(group.id)}
+                    />
+                  ) : (
                     <LeafHead
-                      key={`group:${group.id}`}
+                      key={group.id}
                       column={columnByKey.get(`group:${group.id}`)!}
-                      label="Total"
-                      rowSpan={depth - 1}
+                      label={group.name}
+                      rowSpan={depth}
                       sort={sort}
                       onSort={setSort}
-                    />,
-                    ...group.skills.map((skill) =>
-                      open.has(skill.id) && skill.subSkills.length > 0 ? (
-                        <SpanningHead
-                          key={skill.id}
-                          title={skill.name}
-                          definition={skill.definition}
-                          span={skill.subSkills.length + 1}
-                          what={`the sub-skills in ${skill.name}`}
-                          className="bg-muted/30"
-                          onToggle={() => toggle(skill.id)}
-                        />
-                      ) : (
-                        <LeafHead
-                          key={skill.id}
-                          column={columnByKey.get(`skill:${skill.id}`)!}
-                          label={skill.name}
-                          rowSpan={depth - 1}
-                          sort={sort}
-                          onSort={setSort}
-                          expand={
-                            skill.subSkills.length > 0
-                              ? {
-                                  what: `the sub-skills in ${skill.name}`,
-                                  onToggle: () => toggle(skill.id),
-                                }
-                              : undefined
-                          }
-                        />
-                      ),
-                    ),
-                  ])}
+                      expand={{
+                        what: `the skills in ${group.name}`,
+                        onToggle: () => toggle(group.id),
+                      }}
+                    />
+                  ),
+                )}
               </TableRow>
-            )}
-            {depth === 3 && (
-              <TableRow>
-                {groups
-                  .filter((group) => open.has(group.id))
-                  .flatMap((group) => group.skills)
-                  .filter((skill) => open.has(skill.id) && skill.subSkills.length > 0)
-                  .flatMap((skill) => [
-                    <LeafHead
-                      key={`skill:${skill.id}`}
-                      column={columnByKey.get(`skill:${skill.id}`)!}
-                      label="Total"
-                      rowSpan={1}
-                      sort={sort}
-                      onSort={setSort}
-                    />,
-                    ...skill.subSkills.map((sub) => (
+              {depth >= 2 && (
+                <TableRow>
+                  {groups
+                    .filter((group) => open.has(group.id))
+                    .flatMap((group) => [
                       <LeafHead
-                        key={sub.id}
-                        column={columnByKey.get(`subSkill:${sub.id}`)!}
-                        label={sub.name}
+                        key={`group:${group.id}`}
+                        column={columnByKey.get(`group:${group.id}`)!}
+                        label="Total"
+                        rowSpan={depth - 1}
+                        sort={sort}
+                        onSort={setSort}
+                      />,
+                      ...group.skills.map((skill) =>
+                        open.has(skill.id) && skill.subSkills.length > 0 ? (
+                          <SpanningHead
+                            key={skill.id}
+                            title={skill.name}
+                            definition={skill.definition}
+                            span={skill.subSkills.length + 1}
+                            what={`the sub-skills in ${skill.name}`}
+                            className="bg-muted/30"
+                            onToggle={() => toggle(skill.id)}
+                          />
+                        ) : (
+                          <LeafHead
+                            key={skill.id}
+                            column={columnByKey.get(`skill:${skill.id}`)!}
+                            label={skill.name}
+                            rowSpan={depth - 1}
+                            sort={sort}
+                            onSort={setSort}
+                            expand={
+                              skill.subSkills.length > 0
+                                ? {
+                                    what: `the sub-skills in ${skill.name}`,
+                                    onToggle: () => toggle(skill.id),
+                                  }
+                                : undefined
+                            }
+                          />
+                        ),
+                      ),
+                    ])}
+                </TableRow>
+              )}
+              {depth === 3 && (
+                <TableRow>
+                  {groups
+                    .filter((group) => open.has(group.id))
+                    .flatMap((group) => group.skills)
+                    .filter((skill) => open.has(skill.id) && skill.subSkills.length > 0)
+                    .flatMap((skill) => [
+                      <LeafHead
+                        key={`skill:${skill.id}`}
+                        column={columnByKey.get(`skill:${skill.id}`)!}
+                        label="Total"
                         rowSpan={1}
                         sort={sort}
                         onSort={setSort}
-                      />
-                    )),
-                  ])}
-              </TableRow>
-            )}
-          </TableHeader>
-          <TableBody>
-            {sorted.map((row) => (
-              <TableRow key={row.fellow.enrollmentId}>
-                <TableCell className={stickyColumn}>
-                  <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
-                </TableCell>
+                      />,
+                      ...skill.subSkills.map((sub) => (
+                        <LeafHead
+                          key={sub.id}
+                          column={columnByKey.get(`subSkill:${sub.id}`)!}
+                          label={sub.name}
+                          rowSpan={1}
+                          sort={sort}
+                          onSort={setSort}
+                        />
+                      )),
+                    ])}
+                </TableRow>
+              )}
+            </TableHeader>
+            <TableBody>
+              <TableRow className="bg-muted/40">
+                <TableCell className={cn(stickyColumn, "font-medium")}>Average</TableCell>
                 {columns.map((column) => (
                   <TableCell key={column.key} className={cn("align-top", columnTone(column))}>
-                    <SkillFigureCell figure={column.figure(row)} detailFlags={column.detailFlags} />
+                    <AverageCell shares={rows.map((row) => shareOf(column.figure(row)))} />
                   </TableCell>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+              {sorted.map((row) => (
+                <TableRow key={row.fellow.enrollmentId}>
+                  <TableCell className={stickyColumn}>
+                    <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
+                  </TableCell>
+                  {columns.map((column) => (
+                    <TableCell key={column.key} className={cn("align-top", columnTone(column))}>
+                      <SkillFigureCell
+                        figure={column.figure(row)}
+                        detailFlags={column.detailFlags}
+                      />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </ExpandableFrame>
+    </div>
+  );
+}
+
+/** A column's mean share over the fellows with something graded in it, and how many they are. */
+function AverageCell({ shares }: { shares: (number | null)[] }) {
+  const graded = shares.filter((share): share is number => share !== null);
+  if (graded.length === 0) {
+    return (
+      <div className="flex min-w-0 flex-col">
+        <span className="text-sm tabular-nums">—</span>
+        <span className="text-xs text-muted-foreground">nothing graded yet</span>
       </div>
+    );
+  }
+  const mean = graded.reduce((sum, share) => sum + share, 0) / graded.length;
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span className="text-sm font-medium tabular-nums">{formatPercent(mean)}</span>
+      <span className="text-xs text-muted-foreground">
+        {graded.length === 1 ? "1 fellow" : `${graded.length} fellows`}
+      </span>
     </div>
   );
 }
