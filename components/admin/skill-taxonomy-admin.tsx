@@ -253,6 +253,11 @@ function SkillCard({
   groups: Group[];
   skill: Group["skills"][number];
 }) {
+  // Closed at first: Python Programming alone holds about forty sub-skills, and a group opened to
+  // its skills should show the skills rather than one skill's whole list.
+  const [open, setOpen] = React.useState(false);
+  const held = skill.subSkills.length;
+
   return (
     <li className="flex flex-col overflow-clip rounded-md border border-blue-200 bg-blue-100 dark:border-blue-900 dark:bg-blue-950">
       {/*
@@ -268,14 +273,15 @@ function SkillCard({
         groups={groups}
         skill={skill}
         parentSkillId={null}
-        subSkillCount={skill.subSkills.length}
+        subSkillCount={held}
+        expand={held > 0 ? { open, onToggle: () => setOpen((current) => !current) } : undefined}
         className="sticky top-[calc(var(--outline-chrome)+3rem)] z-1 bg-blue-100 px-3 pt-2 pb-1 dark:bg-blue-950"
       />
 
       <div className="flex flex-col gap-3 px-3 pb-3">
         {skill.definition !== "" && <Definition text={skill.definition} />}
 
-        {skill.subSkills.length > 0 && (
+        {open && held > 0 && (
           <ul className="flex flex-col gap-2 pl-4">
             {skill.subSkills.map((sub) => (
               <li
@@ -306,6 +312,7 @@ function SkillLine({
   skill,
   parentSkillId,
   subSkillCount,
+  expand,
   className,
 }: {
   group: Group;
@@ -314,6 +321,8 @@ function SkillLine({
   /** The skill a sub-skill sits under; null for a skill. */
   parentSkillId: string | null;
   subSkillCount: number;
+  /** On a skill that holds sub-skills: whether they are shown, and the press that shows or hides them. */
+  expand?: { open: boolean; onToggle: () => void };
   className?: string;
 }) {
   const trpc = useTRPC();
@@ -329,9 +338,27 @@ function SkillLine({
 
   return (
     <div className={cn("flex items-center gap-1", className)}>
+      {expand && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-expanded={expand.open}
+          aria-label={`${expand.open ? "Hide" : "Show"} the sub-skills of ${skill.name}`}
+          className="-ml-1.5 size-7 shrink-0 text-muted-foreground"
+          onClick={expand.onToggle}
+        >
+          {expand.open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        </Button>
+      )}
       <span className="min-w-0 flex-1 truncate text-sm">
         <span className="font-medium">{skill.name}</span>
         <span className="ml-2 font-mono text-xs text-muted-foreground">{skill.canonicalId}</span>
+        {expand && (
+          <span className="ml-2 text-xs text-muted-foreground">
+            {subSkillCount === 1 ? "1 sub-skill" : `${subSkillCount} sub-skills`}
+          </span>
+        )}
       </span>
 
       <Button
