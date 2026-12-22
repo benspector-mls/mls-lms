@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import type { Tx } from "@/lib/prisma";
+import { inTransaction, type Tx } from "@/lib/prisma";
 
 import { adminProcedure, createTRPCRouter } from "../init";
 
@@ -201,20 +201,112 @@ export const skillsRouter = createTRPCRouter({
       });
     }),
 
-  /** Changes what a skill is called, its canonical id, or its definition. It stays in its group. */
+  /**
+   * Changes what a skill is called, its canonical id, its definition, and where it sits: its
+   * group, and the skill it is a sub-skill of. `groupId` and `parentSkillId` left out keep the
+   * skill where it is.
+   *
+   * **A move carries the skill's past scores with it.** A graded section stores only the ids of
+   * the skills it names, and the Skills tabs work out which parent and group a score counts toward
+   * from the taxonomy as it stands when the tab is read. So nothing stored is rewritten, the old
+   * parent and group stop counting the skill's scores, the new ones start, and moving it back
+   * restores the old figures exactly. A skill moved to another group takes its sub-skills with
+   * it, because a sub-skill sits in its parent's group.
+   *
+   * The placement rules are the ones `addSkill` applies, plus two of a move's own: a skill cannot
+   * sit under itself, and a skill holding sub-skills cannot become a sub-skill, because the Skills
+   * tabs read one level of sub-skills and no deeper. A moved skill goes to the end of its new list.
+   */
   saveSkill: adminProcedure
-    .input(z.object({ skillId: z.string().uuid(), canonicalId, name, definition }))
+    .input(
+      z.object({
+        skillId: z.string().uuid(),
+        canonicalId,
+        name,
+        definition,
+        groupId: z.string().uuid().optional(),
+        parentSkillId: z.string().uuid().nullable().optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const skill = await ctx.db.skill.findUnique({
         where: { id: input.skillId },
-        select: { id: true, taxonomyId: true },
+        select: {
+          id: true,
+          name: true,
+          taxonomyId: true,
+          groupId: true,
+          parentSkillId: true,
+          _count: { select: { subSkills: true } },
+        },
       });
       if (!skill) throw new TRPCError({ code: "NOT_FOUND", message: "That skill does not exist." });
       await refuseDuplicateSkill(ctx.db, skill.taxonomyId, input.canonicalId, skill.id);
-      return ctx.db.skill.update({
-        where: { id: skill.id },
-        data: { canonicalId: input.canonicalId, name: input.name, definition: input.definition },
-        select: skillSelect,
+
+      const text = { canonicalId: input.canonicalId, name: input.name, definition: input.definition };
+      const groupId = input.groupId ?? skill.groupId;
+      const parentSkillId =
+        input.parentSkillId === undefined ? skill.parentSkillId : input.parentSkillId;
+      if (groupId === skill.groupId && parentSkillId === skill.parentSkillId) {
+        return ctx.db.skill.update({ where: { id: skill.id }, data: text, select: skillSelect });
+      }
+
+      if (groupId !== skill.groupId) {
+        const group = await ctx.db.skillGroup.findUnique({
+          where: { id: groupId },
+          select: { taxonomyId: true },
+        });
+        if (!group || group.taxonomyId !== skill.taxonomyId) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "That group is not in this skill's taxonomy.",
+          });
+        }
+      }
+      if (parentSkillId !== null) {
+        if (parentSkillId === skill.id) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "A skill cannot sit under itself." });
+        }
+        if (skill._count.subSkills > 0) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              `${skill.name} holds ${skill._count.subSkills === 1 ? "1 sub-skill" : `${skill._count.subSkills} sub-skills`}, ` +
+              "and a sub-skill cannot hold sub-skills of its own. Move or delete them first.",
+          });
+        }
+        const parent = await ctx.db.skill.findUnique({
+          where: { id: parentSkillId },
+          select: { groupId: true, parentSkillId: true },
+        });
+        if (!parent || parent.groupId !== groupId) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "That skill is not in this group." });
+        }
+        if (parent.parentSkillId !== null) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "A sub-skill cannot hold sub-skills of its own.",
+          });
+        }
+      }
+
+      const position = nextPosition(
+        await ctx.db.skill.findFirst({
+          where: { groupId, parentSkillId },
+          orderBy: { position: "desc" },
+          select: { position: true },
+        }),
+      );
+      // One transaction, so a failure cannot leave sub-skills in a different group from their skill.
+      return inTransaction(ctx.db, async (tx) => {
+        if (groupId !== skill.groupId) {
+          await tx.skill.updateMany({ where: { parentSkillId: skill.id }, data: { groupId } });
+        }
+        return tx.skill.update({
+          where: { id: skill.id },
+          data: { ...text, groupId, parentSkillId, position },
+          select: skillSelect,
+        });
       });
     }),
 

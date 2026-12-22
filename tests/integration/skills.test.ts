@@ -676,6 +676,89 @@ describe("what the Skills tabs read", () => {
         .sort(),
     ).toEqual([guard, accumulator, skillIds.python].sort());
   });
+
+  /*
+    A graded section stores only the sub-skill's own id, and the tabs work out its parent and group
+    when they are read. So moving the sub-skill under a skill in another group moves its past score
+    from Python Programming and Implementation to the new skill and group, and moving it back
+    restores the figures exactly.
+  */
+  it("moves a sub-skill's past scores to its new parent and group, and back again", async () => {
+    const admin = createCaller(tx(), await makeAccount(tx(), { role: "ADMIN" }));
+    const swe = (await admin.skills.all()).find((taxonomy) =>
+      taxonomy.groups.some((group) => group.skills.some((skill) => skill.id === skillIds.python)),
+    )!;
+    const home = swe.groups.find((group) =>
+      group.skills.some((skill) => skill.id === skillIds.python),
+    )!;
+    const away = swe.groups.find((group) => group.id !== home.id && group.skills.length > 0)!;
+    const target = away.skills[0]!;
+
+    const text = { canonicalId: "integration-mover", name: "Integration Mover", definition: "" };
+    const mover = await admin.skills.addSkill({
+      groupId: home.id,
+      parentSkillId: skillIds.python,
+      ...text,
+    });
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Mover",
+      pointValue: 3,
+      dueAt: new Date("2026-09-23T23:00:00Z"),
+      sections: [
+        { grading: "manual", key: "total", label: "total", pointValue: 3, skillIds: [mover.id] },
+      ],
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: ids.other,
+      status: "GRADED",
+    });
+    await approve(tx(), {
+      submissionId: submission.id,
+      approvedById: world.instructorId,
+      approvedAt: new Date("2026-09-24T12:00:00Z"),
+      sections: [{ sectionType: "total", skillIds: [mover.id], scoreEarned: 2, scorePossible: 3 }],
+    });
+
+    const counts = async () => {
+      const data = await asInstructor().programs.studentSkills({
+        programId: world.programId,
+        studentId: ids.other,
+      });
+      return {
+        python: data.figures[skillIds.python]?.sections ?? 0,
+        target: data.figures[target.id]?.sections ?? 0,
+        home: data.groupFigures[home.id]?.sections ?? 0,
+        away: data.groupFigures[away.id]?.sections ?? 0,
+        mover: data.figures[mover.id]?.sections ?? 0,
+      };
+    };
+
+    const before = await counts();
+    await admin.skills.saveSkill({
+      skillId: mover.id,
+      ...text,
+      groupId: away.id,
+      parentSkillId: target.id,
+    });
+    expect(await counts()).toEqual({
+      python: before.python - 1,
+      target: before.target + 1,
+      home: before.home - 1,
+      away: before.away + 1,
+      mover: before.mover,
+    });
+
+    await admin.skills.saveSkill({
+      skillId: mover.id,
+      ...text,
+      groupId: home.id,
+      parentSkillId: skillIds.python,
+    });
+    expect(await counts()).toEqual(before);
+  });
 });
 
 describe("who may write the taxonomies", () => {
@@ -821,6 +904,78 @@ describe("who may write the taxonomies", () => {
     );
     await admin.skills.removeSkill({ skillId: sub.id });
     await admin.skills.removeSkill({ skillId: skill.id });
+  });
+
+  it("an admin moves a skill to another group with its sub-skills, within the placement rules", async () => {
+    const admin = createCaller(tx(), adminId);
+    const all = await admin.skills.all();
+    const group = all.find((t) => t.id === taxonomyId)!.groups[0]!;
+    const destination = await admin.skills.addGroup({ taxonomyId, name: "Integration Destination" });
+
+    const add = (canonicalId: string, parentSkillId?: string) =>
+      admin.skills.addSkill({
+        groupId: group.id,
+        ...(parentSkillId ? { parentSkillId } : {}),
+        canonicalId,
+        name: canonicalId,
+        definition: "",
+      });
+    const parent = await add("integration-move-parent");
+    const child = await add("integration-move-child", parent.id);
+    const sibling = await add("integration-move-sibling", parent.id);
+    const loose = await add("integration-move-loose");
+
+    const move = (
+      skill: { id: string; canonicalId: string },
+      groupId: string,
+      parentSkillId: string | null,
+    ) =>
+      admin.skills.saveSkill({
+        skillId: skill.id,
+        canonicalId: skill.canonicalId,
+        name: skill.canonicalId,
+        definition: "",
+        groupId,
+        parentSkillId,
+      });
+
+    // A skill holding sub-skills cannot become one, nothing sits under itself or under a
+    // sub-skill, and a parent has to be in the group named.
+    expect(await refusal(() => move(parent, group.id, loose.id))).toBe("BAD_REQUEST");
+    expect(await refusal(() => move(loose, group.id, loose.id))).toBe("BAD_REQUEST");
+    expect(await refusal(() => move(child, group.id, sibling.id))).toBe("BAD_REQUEST");
+    expect(await refusal(() => move(child, destination.id, parent.id))).toBe("NOT_FOUND");
+
+    // A group of another taxonomy is not somewhere this skill can go.
+    const elsewhere = all.find((t) => t.id !== taxonomyId)!;
+    const foreign =
+      elsewhere.groups[0] ??
+      (await admin.skills.addGroup({ taxonomyId: elsewhere.id, name: "Integration Foreign" }));
+    expect(await refusal(() => move(loose, foreign.id, null))).toBe("NOT_FOUND");
+
+    // A sub-skill becomes a skill, and another skill becomes a sub-skill at the end of its list.
+    await move(sibling, group.id, null);
+    await move(loose, group.id, parent.id);
+    let skills = (await admin.skills.all())
+      .find((t) => t.id === taxonomyId)!
+      .groups.find((g) => g.id === group.id)!.skills;
+    expect(skills.some((skill) => skill.id === sibling.id)).toBe(true);
+    expect(skills.find((skill) => skill.id === parent.id)!.subSkills.map((s) => s.id)).toEqual([
+      child.id,
+      loose.id,
+    ]);
+
+    // Moving the parent to another group takes its sub-skills along.
+    await move(parent, destination.id, null);
+    const groups = (await admin.skills.all()).find((t) => t.id === taxonomyId)!.groups;
+    skills = groups.find((g) => g.id === destination.id)!.skills;
+    expect(skills.map((skill) => skill.id)).toEqual([parent.id]);
+    expect(skills[0]!.subSkills.map((s) => s.id)).toEqual([child.id, loose.id]);
+    const moved = await tx().skill.findMany({
+      where: { id: { in: [child.id, loose.id] } },
+      select: { groupId: true },
+    });
+    expect(moved.every((row) => row.groupId === destination.id)).toBe(true);
   });
 
   // Deleting it would drop every section tagged with it from the tabs without anybody deciding to.
