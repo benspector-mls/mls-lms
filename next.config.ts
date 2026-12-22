@@ -4,6 +4,13 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
 
   /**
+   * This folder is the project's root. Without it, Turbopack looks upward for a lockfile, and in a
+   * git worktree, which sits inside the main checkout, it finds the main checkout's lockfile first
+   * and treats that folder as the root, warning on every start.
+   */
+  turbopack: { root: __dirname },
+
+  /**
    * The instructor's assignments section became the coursework section, because it now holds
    * assessments and projects as well.
    *
