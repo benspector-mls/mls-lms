@@ -44,7 +44,9 @@ export function SkillFigureCell({
         {figure.sections === 1 ? "1 section" : `${figure.sections} sections`}
       </span>
       {detailFlags && figure.flaggable > 0 && (
-        <span className="text-xs text-muted-foreground">
+        // Wraps, because table cells do not, and this line is wider than a grid column: unwrapped
+        // it ran across into the next column's figures.
+        <span className="text-xs whitespace-normal text-muted-foreground">
           proofreading flagged {figure.flagged} of {figure.flaggable}
         </span>
       )}
