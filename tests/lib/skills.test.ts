@@ -203,6 +203,20 @@ describe("skillHistory", () => {
     const lines = skillHistory([section(["guard", "acc"], 2)], groups);
     expect(lines.map((line) => line.skillId).sort()).toEqual(["acc", "guard", "py"]);
   });
+
+  it("adds a submission's sections under one skill into one line", () => {
+    // Three checklist rows of one project, two of them under sub-skills of Python Programming.
+    const lines = skillHistory(
+      [section("guard", 1, 1), section("acc", 0, 1), section("rt", 1, 1)],
+      groups,
+    );
+    const under = (skillId: string) => lines.filter((line) => line.skillId === skillId);
+    expect(under("py")).toEqual([
+      expect.objectContaining({ earned: 1, possible: 2, sections: 2, submissionId: "sub-1" }),
+    ]);
+    expect(under("guard")).toEqual([expect.objectContaining({ earned: 1, sections: 1 })]);
+    expect(under("rt")).toEqual([expect.objectContaining({ earned: 1, possible: 1, sections: 1 })]);
+  });
 });
 
 describe("skillShare", () => {

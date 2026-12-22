@@ -185,7 +185,7 @@ export function StudentSkills({ skills, studentId }: { skills: Skills; studentId
   );
 }
 
-/** The sections behind one figure, oldest due date first. Nothing is drawn for an empty list. */
+/** The submissions behind one figure, oldest due date first. Nothing is drawn for an empty list. */
 function HistoryList({ lines, studentId }: { lines: Skills["history"]; studentId: string }) {
   if (lines.length === 0) return null;
   return (
@@ -211,6 +211,11 @@ function HistoryList({ lines, studentId }: { lines: Skills["history"]; studentId
           <span className="shrink-0 tabular-nums">
             {line.earned}/{line.possible}
           </span>
+          {line.sections > 1 && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {line.sections} sections
+            </span>
+          )}
           <span className="shrink-0 text-xs text-muted-foreground">
             due {formatSchoolDay(schoolDayOf(line.dueAt))}
           </span>

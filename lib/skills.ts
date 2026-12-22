@@ -204,7 +204,10 @@ export function skillFigures(
   return { skills: bySkill, groups: byGroup };
 }
 
-/** One contributing section on the record's history, under a skill or sub-skill it counted toward. */
+/**
+ * One graded submission on the record's history, under a skill or sub-skill it counted toward: the
+ * submission's sections that count toward that skill, added together.
+ */
 export type SkillHistoryLine = {
   skillId: string;
   assignmentId: string;
@@ -214,13 +217,19 @@ export type SkillHistoryLine = {
   dueAt: Date;
   earned: number;
   possible: number;
+  /** How many of the submission's sections the line adds together. */
+  sections: number;
   /** A section counted toward Technical Writing whose round raised a detail flag. */
   flagged: boolean;
 };
 
 /**
- * Every contributing section, oldest due date first, for the reading of development over a term.
- * A section has one line under each skill and sub-skill it counted toward.
+ * Every contributing submission, oldest due date first, for the reading of development over a term.
+ *
+ * **One line per submission under each skill**, with the points of its sections that count toward
+ * that skill added together. A project whose ten checklist rows are each tagged with a sub-skill of
+ * Python Programming is one line of 10/10 under Python Programming, rather than ten lines that each
+ * read "CLI Project Repo 1/1" and look like the same assignment listed ten times.
  */
 export function skillHistory(
   evidence: readonly SkillEvidence[],
@@ -228,10 +237,20 @@ export function skillHistory(
 ): SkillHistoryLine[] {
   const places = placesIn(groups);
   const writingId = writingSkillOf(groups)?.id ?? null;
-  const lines: SkillHistoryLine[] = [];
+  const bySubmission = new Map<string, SkillHistoryLine>();
   for (const item of evidence) {
     for (const skillId of countsToward(item, places).skills) {
-      lines.push({
+      const key = `${skillId}|${item.submissionId}`;
+      const line = bySubmission.get(key);
+      const flagged = skillId === writingId && hasDetailFlag(item);
+      if (line) {
+        line.earned = roundPoints(line.earned + item.scoreEarned!);
+        line.possible = roundPoints(line.possible + item.scorePossible!);
+        line.sections += 1;
+        line.flagged ||= flagged;
+        continue;
+      }
+      bySubmission.set(key, {
         skillId,
         assignmentId: item.assignmentId,
         assignmentTitle: item.assignmentTitle,
@@ -240,11 +259,12 @@ export function skillHistory(
         dueAt: item.dueAt,
         earned: roundPoints(item.scoreEarned!),
         possible: roundPoints(item.scorePossible!),
-        flagged: skillId === writingId && hasDetailFlag(item),
+        sections: 1,
+        flagged,
       });
     }
   }
-  return lines.sort(
+  return [...bySubmission.values()].sort(
     (a, b) =>
       a.dueAt.getTime() - b.dueAt.getTime() || a.assignmentTitle.localeCompare(b.assignmentTitle),
   );
