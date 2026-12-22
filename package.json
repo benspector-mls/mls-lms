@@ -37,6 +37,8 @@
     "convert:sections:deployment": "tsx scripts/with-deployment-env.ts npm run convert:sections --",
     "convert:rounds": "tsx --conditions=react-server scripts/convert-rounds.ts",
     "convert:rounds:deployment": "tsx scripts/with-deployment-env.ts npm run convert:rounds --",
+    "suggest:skills": "tsx --conditions=react-server scripts/suggest-skills.ts",
+    "suggest:skills:deployment": "tsx scripts/with-deployment-env.ts npm run suggest:skills --",
     "calibrate": "tsx --conditions=react-server scripts/calibrate.ts",
     "compare:grading": "tsx --conditions=react-server scripts/compare-grading.ts",
     "calibrate:checks": "tsx --conditions=react-server scripts/calibrate-checks.ts",
