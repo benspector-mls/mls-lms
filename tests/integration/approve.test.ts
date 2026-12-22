@@ -424,6 +424,67 @@ describe("a round edited section by section", () => {
   });
 });
 
+/*
+  A report generated again opens a new draft beside the old one. Approving one of them closes the
+  other, so no draft is left waiting under a released review. A run still generating is not yet a
+  review anybody could choose, and is left alone.
+*/
+describe("approving one of two waiting drafts", () => {
+  const tx = withRollback();
+
+  it("marks the other waiting draft superseded and leaves a generating run alone", async () => {
+    const world = await makeWorld(tx());
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      pointValue: 3,
+      sections: [{ grading: "ai", key: "q1", label: "Question 1: Scope", pointValue: 3 }],
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: world.student.studentId,
+      status: "SUBMITTED",
+    });
+    const draftWith = (status: "READY" | "GENERATING", createdAt: Date) =>
+      tx().gradingDraft.create({
+        data: {
+          submissionId: submission.id,
+          status,
+          createdAt,
+          summaryMarkdown: "Nice work on this.",
+          sections:
+            status === "READY"
+              ? {
+                  create: [
+                    {
+                      sectionKey: "q1",
+                      label: "Question 1: Scope",
+                      sectionType: "short_response",
+                      reportMarkdown: "- Praise: you name block scope.",
+                      scoreEarned: 3,
+                      scorePossible: 3,
+                    },
+                  ],
+                }
+              : undefined,
+        },
+        select: { id: true },
+      });
+    const older = await draftWith("READY", new Date("2026-10-01T12:00:00Z"));
+    const newer = await draftWith("READY", new Date("2026-10-02T12:00:00Z"));
+    const running = await draftWith("GENERATING", new Date("2026-10-03T12:00:00Z"));
+
+    await createCaller(tx(), world.instructorId).gradingDrafts.approve({ draftId: newer.id });
+
+    const statusOf = async (id: string) =>
+      (await tx().gradingDraft.findUniqueOrThrow({ where: { id }, select: { status: true } }))
+        .status;
+    expect(await statusOf(newer.id)).toBe("APPROVED");
+    expect(await statusOf(older.id)).toBe("SUPERSEDED");
+    expect(await statusOf(running.id)).toBe("GENERATING");
+  });
+});
+
 /**
  * A Google Drive assignment from authoring to a released grade, and then to a correction.
  *

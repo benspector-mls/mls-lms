@@ -464,6 +464,26 @@ export async function approveDraft(params: {
       },
     }),
     /*
+      Every other draft still waiting on this submission, closed in the same transaction.
+
+      Approval is where an instructor chooses the review the fellow receives, so another draft left
+      waiting is one they chose not to send. Generating a report again opens a new draft without
+      closing the old one, and an old draft left open read as work still to do under a released
+      review and was read before it by anything that prefers a waiting draft. A draft for a later
+      commit cannot be among these, because approval above refuses a draft that is not at the
+      submission's current commit. A run still generating is left alone, since it is not yet a
+      review anybody could choose.
+    */
+    client.gradingDraft.updateMany({
+      where: {
+        submissionId: submission.id,
+        id: { not: draft.id },
+        status: { in: ["READY", "NEEDS_MANUAL_REVIEW"] },
+        approvedAt: null,
+      },
+      data: { status: "SUPERSEDED" },
+    }),
+    /*
       The audit event, written with the grade rather than beside it.
 
       **Here rather than in the router**, because this function is the only way a grade is
