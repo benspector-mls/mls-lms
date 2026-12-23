@@ -1,7 +1,10 @@
 import "server-only";
 
+import { declaredUnits } from "../assignments/spec";
+import { isMissing } from "../gradebook/summary";
 import type { Tx } from "../prisma";
-import type { SkillEvidence } from "../skills";
+import type { OutstandingSection, SkillEvidence } from "../skills";
+import { handedIn } from "../status";
 
 /**
  * Reading the evidence the Skills tabs are computed from: every approved section of every
@@ -21,14 +24,23 @@ import type { SkillEvidence } from "../skills";
  * evidence is read from the row its `teamSubmissionId` names and recorded under the mirror's own
  * student.
  *
+ * **The work with no released score, as well.** A fellow who skipped half the work and scored
+ * well on the rest has a high share with nothing in it to say so, so the same reads also return
+ * every tagged section of an assignment that is **missing** for the fellow, by the gradebook's
+ * `isMissing` (past their own deadline with nothing handed in); **waiting**, handed in with no
+ * approved round yet; or **extended**, past the class deadline but inside the fellow's extension.
+ * Waiting and extended are kept apart from missing because neither is the fellow falling behind.
+ * These sections carry the skills the assignment declares now, since no round has stored any.
+ *
  * Three reads for a whole roster, then joined in memory, in the manner of `programs.performance`:
  * one query per fellow would be the same arithmetic at a round trip each.
  */
 export async function loadSkillEvidence(
   db: Tx,
-  params: { programId: string; studentIds: readonly string[] },
-): Promise<SkillEvidence[]> {
-  if (params.studentIds.length === 0) return [];
+  params: { programId: string; studentIds: readonly string[]; at: Date },
+): Promise<{ evidence: SkillEvidence[]; outstanding: OutstandingSection[] }> {
+  const nothing = { evidence: [], outstanding: [] };
+  if (params.studentIds.length === 0) return nothing;
 
   const assignments = await db.assignment.findMany({
     where: {
@@ -36,9 +48,16 @@ export async function loadSkillEvidence(
       distributedAt: { not: null },
       dueAt: { not: null },
     },
-    select: { id: true, title: true, courseId: true, dueAt: true },
+    select: {
+      id: true,
+      title: true,
+      courseId: true,
+      dueAt: true,
+      distributedAt: true,
+      scoredSections: true,
+    },
   });
-  if (assignments.length === 0) return [];
+  if (assignments.length === 0) return nothing;
   const assignmentById = new Map(assignments.map((assignment) => [assignment.id, assignment]));
 
   const submissions = await db.submission.findMany({
@@ -46,43 +65,54 @@ export async function loadSkillEvidence(
       assignmentId: { in: assignments.map((assignment) => assignment.id) },
       studentId: { in: [...params.studentIds] },
     },
-    select: { id: true, assignmentId: true, studentId: true, teamSubmissionId: true },
+    select: {
+      id: true,
+      assignmentId: true,
+      studentId: true,
+      teamSubmissionId: true,
+      status: true,
+      extendedDueAt: true,
+    },
   });
-  if (submissions.length === 0) return [];
 
   // The rows that hold drafts: a submission's own, or its team's.
   const holders = [...new Set(submissions.map((s) => s.teamSubmissionId ?? s.id))];
   // When each submission was last approved, then those rounds alone: earlier rounds of a
   // resubmission are history, and their sections never leave the database.
-  const latest = await db.gradingDraft.groupBy({
-    by: ["submissionId"],
-    where: { submissionId: { in: holders }, approvedAt: { not: null } },
-    _max: { approvedAt: true },
-  });
+  const latest =
+    holders.length === 0
+      ? []
+      : await db.gradingDraft.groupBy({
+          by: ["submissionId"],
+          where: { submissionId: { in: holders }, approvedAt: { not: null } },
+          _max: { approvedAt: true },
+        });
   const latestAt = latest.flatMap((row) =>
     row._max.approvedAt
       ? [{ submissionId: row.submissionId, approvedAt: row._max.approvedAt }]
       : [],
   );
-  if (latestAt.length === 0) return [];
-  const drafts = await db.gradingDraft.findMany({
-    where: { OR: latestAt },
-    orderBy: { approvedAt: "desc" },
-    select: {
-      submissionId: true,
-      flags: true,
-      sections: {
-        select: {
-          skillIds: true,
-          sectionType: true,
-          scoreEarned: true,
-          editedScoreEarned: true,
-          scorePossible: true,
-          flags: true,
-        },
-      },
-    },
-  });
+  const drafts =
+    latestAt.length === 0
+      ? []
+      : await db.gradingDraft.findMany({
+          where: { OR: latestAt },
+          orderBy: { approvedAt: "desc" },
+          select: {
+            submissionId: true,
+            flags: true,
+            sections: {
+              select: {
+                skillIds: true,
+                sectionType: true,
+                scoreEarned: true,
+                editedScoreEarned: true,
+                scorePossible: true,
+                flags: true,
+              },
+            },
+          },
+        });
   // One per submission even if two rounds were approved in the same instant.
   const latestByHolder = new Map<string, (typeof drafts)[number]>();
   for (const draft of drafts) {
@@ -114,5 +144,56 @@ export async function loadSkillEvidence(
       });
     }
   }
-  return evidence;
+
+  /*
+    Every fellow against every assignment, rather than every submission, because a fellow who never
+    took the work up has no row at all, and that absent row is the central missing case.
+  */
+  const submissionByKey = new Map(
+    submissions.map((submission) => [
+      `${submission.assignmentId}:${submission.studentId}`,
+      submission,
+    ]),
+  );
+  const outstanding: OutstandingSection[] = [];
+  for (const assignment of assignments) {
+    const tagged = declaredUnits(assignment.scoredSections).filter(
+      (unit) => unit.skillIds.length > 0,
+    );
+    if (tagged.length === 0) continue;
+
+    for (const studentId of params.studentIds) {
+      const submission = submissionByKey.get(`${assignment.id}:${studentId}`);
+      let state: OutstandingSection["state"] | null = null;
+      if (isMissing(assignment, submission, params.at)) {
+        state = "missing";
+      } else if (submission && handedIn(submission.status)) {
+        /*
+          Handed in with no approved round. GRADED is left out: work marked graded without a round,
+          such as a task's verdict, is not waiting for anybody, and would read as waiting forever.
+          Only past the class deadline: work handed in early is not yet due from anybody else, and
+          counting it would stretch the points view's scale for the whole column.
+        */
+        const graded = latestByHolder.has(submission.teamSubmissionId ?? submission.id);
+        const pastDue =
+          assignment.dueAt !== null && assignment.dueAt.getTime() < params.at.getTime();
+        if (!graded && submission.status !== "GRADED" && pastDue) state = "waiting";
+      } else if (assignment.dueAt !== null && assignment.dueAt.getTime() < params.at.getTime()) {
+        // Past the class deadline and not missing, so the fellow's extension has not run out.
+        state = "extended";
+      }
+      if (state === null) continue;
+
+      for (const unit of tagged) {
+        outstanding.push({
+          studentId,
+          state,
+          pointValue: unit.pointValue,
+          skillIds: unit.skillIds,
+        });
+      }
+    }
+  }
+
+  return { evidence, outstanding };
 }

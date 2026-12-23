@@ -18,7 +18,7 @@ import {
 } from "@/lib/recent-window";
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
-import { skillFigures, skillHistory } from "@/lib/skills";
+import { outstandingFigures, skillFigures, skillHistory } from "@/lib/skills";
 import { loadSkillEvidence } from "@/lib/skills/evidence";
 import {
   completedTitle,
@@ -878,8 +878,9 @@ export const programsRouter = createTRPCRouter({
    * **The Skills tab of the Fellows screen.** Points earned over points possible on every approved
    * section that counts toward each skill, so far this term — read from the drafts at request time
    * by `loadSkillEvidence` and summed by `skillFigures` in lib/skills.ts, so a corrected grade is
-   * read correctly and a renamed skill renames its column. No window, no bars, no groups: the tab
-   * renders the figures and nothing judges them.
+   * read correctly and a renamed skill renames its column. Beside each figure, the fellow's missing
+   * and waiting work toward it, from the same reads, summed by `outstandingFigures`. No window and
+   * no bars: the grid compares each fellow with the class on screen, in the browser.
    *
    * The same roster as `performance`: active, real fellows, narrowed by the cohort picker. The
    * skills are the ones this program's discipline is offered, in the list's order.
@@ -905,9 +906,9 @@ export const programsRouter = createTRPCRouter({
       ]);
 
       const studentIds = enrollments.map((enrollment) => enrollment.student.id);
-      const [groups, evidence] = await Promise.all([
+      const [groups, { evidence, outstanding }] = await Promise.all([
         loadTaxonomy(ctx.db, program.discipline),
-        loadSkillEvidence(ctx.db, { programId, studentIds }),
+        loadSkillEvidence(ctx.db, { programId, studentIds, at: new Date() }),
       ]);
       // Grouped once, since a term's evidence is read for every fellow of the roster.
       const byStudent = new Map<string, typeof evidence>();
@@ -916,12 +917,22 @@ export const programsRouter = createTRPCRouter({
         if (own) own.push(item);
         else byStudent.set(item.studentId, [item]);
       }
+      const outstandingByStudent = new Map<string, typeof outstanding>();
+      for (const item of outstanding) {
+        const own = outstandingByStudent.get(item.studentId);
+        if (own) own.push(item);
+        else outstandingByStudent.set(item.studentId, [item]);
+      }
 
       return {
         /** This program's taxonomy: the groups in order, each holding its skills in order. */
         groups,
         fellows: enrollments.map((enrollment) => {
           const figures = skillFigures(byStudent.get(enrollment.student.id) ?? [], groups);
+          const behind = outstandingFigures(
+            outstandingByStudent.get(enrollment.student.id) ?? [],
+            groups,
+          );
           return {
             enrollmentId: enrollment.id,
             cohortId: enrollment.cohortId,
@@ -930,6 +941,12 @@ export const programsRouter = createTRPCRouter({
             figures: Object.fromEntries(figures.skills),
             /** Keyed by group id. Each section is counted once, whatever it is tagged with. */
             groupFigures: Object.fromEntries(figures.groups),
+            /**
+             * Missing and waiting work, keyed by skill id and by group id. Only the skills and
+             * groups with some are present.
+             */
+            outstanding: Object.fromEntries(behind.skills),
+            groupOutstanding: Object.fromEntries(behind.groups),
           };
         }),
       };
@@ -961,11 +978,13 @@ export const programsRouter = createTRPCRouter({
         });
       }
 
-      const [groups, evidence] = await Promise.all([
+      // The record's Skills tab reads graded work alone; missing and waiting work is the grid's.
+      const [groups, { evidence }] = await Promise.all([
         loadTaxonomy(ctx.db, enrollment.program.discipline),
         loadSkillEvidence(ctx.db, {
           programId: input.programId,
           studentIds: [input.studentId],
+          at: new Date(),
         }),
       ]);
       const figures = skillFigures(evidence, groups);

@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import * as React from "react";
 
 import { SkillRuleNote } from "@/components/instructor/skill-figure";
@@ -9,6 +10,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
@@ -28,7 +30,7 @@ import {
 } from "@/lib/class-spread";
 import { programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
-import { skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
+import { skillShare, WRITING_SKILL, type Outstanding, type SkillFigure } from "@/lib/skills";
 import { formatPercent } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
@@ -51,6 +53,26 @@ const SKILL_REM = 9;
 const COMPARED_SECTIONS = 3;
 
 /**
+ * The share of the points due behind a cell that must be readable before the cell is compared
+ * with the class: graded rather than missing in the share view, released rather than waiting for
+ * grading in the points view. Three quarters, the default completion threshold, so a cell is gray
+ * once a quarter of its work cannot be read.
+ */
+const READABLE_SHARE = 0.75;
+
+/** The points view's floor on the spread, as a share of the column's most points due. */
+const POINTS_FLOOR = 0.05;
+
+/** Where the chosen view is kept in the address; the share view is no parameter at all. */
+const VIEW_PARAM = "view";
+
+/**
+ * **Share** reads how well a fellow did on the work that was graded; **Points** reads how much of
+ * the skill they have shown, so missing work counts as nothing earned.
+ */
+type View = "share" | "points";
+
+/**
  * The roster's skills grid: a row per fellow, a column per group of the program's taxonomy, each
  * cell that fellow's term figure for the group — its skills' figures added together.
  *
@@ -59,9 +81,19 @@ const COMPARED_SECTIONS = 3;
  * is marked at the column's median, with the range one spread either side of it shaded behind,
  * and filled in the color of the fellow's standing: two or more spreads below the median, one to
  * two below, within one, or one or more above. The rule and its reasons are in
- * `lib/class-spread.ts`. A figure resting on fewer than `COMPARED_SECTIONS` sections is drawn in
- * gray and left out of the median and the spread. The cohort picker narrows the roster, so the
- * class a fellow is compared with is the one on screen.
+ * `lib/class-spread.ts`. The cohort picker narrows the roster, so the class a fellow is compared
+ * with is the one on screen.
+ *
+ * **Two views of the same work.** **Share**, the default, is points earned over points possible on
+ * the graded sections: how well the fellow did on what they handed in. It says nothing about work
+ * they skipped, so a fellow who skipped half and aced the rest reads high; the hover text gives
+ * their missing work, and the cell is gray once a quarter of the points due are missing, or with
+ * fewer than `COMPARED_SECTIONS` sections graded. **Points** is points earned, where missing work
+ * earns nothing, so it reads completeness and quality together; its bar runs to the most points
+ * due to any fellow in the column. Work handed in and waiting for grading is the school's delay
+ * rather than the fellow's, and work inside an extension is not late, so in the points view a cell
+ * is gray once a quarter of its points are either. A gray cell is left out of the median and the spread in either view. The view is kept
+ * in the address, so a link can open either.
  *
  * **Groups across the top, and each opens into its skills.** A taxonomy has fifty skills, and a
  * grid that wide reads as nothing, so the grid starts with one column per group. The chevron on a
@@ -71,23 +103,25 @@ const COMPARED_SECTIONS = 3;
  * columns into Python Programming's sub-skills still sees which skill and which group they are
  * in. Which groups and skills are open is held here and forgotten when the page is left.
  *
- * **Every column sorts.** A heading pressed once orders the roster by that column's share,
+ * **Every column sorts.** A heading pressed once orders the roster by that column's figure in the
+ * view shown,
  * lowest first; pressed again, highest first; pressed a third time, the roster returns to name
  * order. A fellow with nothing graded in that column sorts last either way, because a reader
  * sorting a column is reading its figures. The fellow column stays put while the others scroll
  * beneath it, as every grid here does, so a row of figures is never read without the name beside
  * it.
  *
- * **A Median row sits above the fellows**, and stays there whatever the sort. Each cell is the
- * median share of the fellows compared in that column, which is the mark on every bar beneath it,
- * and says how many fellows that is. A fellow with nothing graded yet neither counts as zero nor
- * moves the median. A median of shares rather than all points added together, because fellows can
- * have different points behind the same column, and pooling the points would let one fellow with
- * many sections outweigh the rest.
+ * **A Median row and an Average row sit above the fellows**, and stay there whatever the sort.
+ * Each is read from the fellows compared in that column, leaving out gray cells and dashes. The
+ * median is the mark on every bar beneath it, because one very low figure moves it least; the
+ * average is beside it for readers used to averages, and the gap between the two shows how far a
+ * few low figures pull the class down.
+ * It does not say how many fellows that is: beside a percentage the count read as the number of
+ * fellows who scored it, so the roster's size is in the Fellow heading instead.
  *
- * **A cell is two lines: the figure and its bar.** The section count and, beside Technical
- * Writing, the proofreading count are in the hover text rather than on lines of their own, so a
- * row is only as tall as the fellow's name and cohort.
+ * **A cell is two lines: the figure and its bar.** The section count, missing and waiting work,
+ * the other view's figure and, beside Technical Writing, the proofreading count are in the hover
+ * text rather than on lines of their own, so a row is only as tall as the fellow's name and cohort.
  *
  * **The grid can fill the window**, through the same frame as the Performance and Coaching grids,
  * because an opened group or skill is wider than the page leaves room for.
@@ -103,6 +137,22 @@ export function ProgramSkills({
 }) {
   const [sort, setSort] = React.useState<Sort | null>(null);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const view: View = searchParams.get(VIEW_PARAM) === "points" ? "points" : "share";
+
+  /*
+    The address alone, without a navigation: the view only changes how figures already on the page
+    are drawn, and a navigation would run the roster's reads on the server again. Next keeps
+    `useSearchParams` in step with `replaceState`.
+  */
+  function chooseView(next: View) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "share") params.delete(VIEW_PARAM);
+    else params.set(VIEW_PARAM, next);
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `?${query}` : pathname);
+  }
 
   const groups = data.groups.filter((group) => group.skills.length > 0);
   const writingGroup = data.groups.find((group) =>
@@ -133,7 +183,9 @@ export function ProgramSkills({
   const rows: Row[] = data.fellows.map((fellow) => {
     const bySkill = new Map(Object.entries(fellow.figures) as [string, SkillFigure][]);
     const byGroup = new Map(Object.entries(fellow.groupFigures) as [string, SkillFigure][]);
-    return { fellow, bySkill, byGroup };
+    const outstandingBySkill = new Map(Object.entries(fellow.outstanding));
+    const outstandingByGroup = new Map(Object.entries(fellow.groupOutstanding));
+    return { fellow, bySkill, byGroup, outstandingBySkill, outstandingByGroup };
   });
 
   const columns: Column[] = groups.flatMap((group) => {
@@ -145,6 +197,7 @@ export function ProgramSkills({
       group,
       detailFlags: group.id === writingGroup?.id,
       figure: (row) => row.byGroup.get(group.id),
+      outstanding: (row) => row.outstandingByGroup.get(group.id),
     };
     if (!open.has(group.id)) return [own];
     return [
@@ -161,6 +214,7 @@ export function ProgramSkills({
           group,
           detailFlags: item.canonicalId === WRITING_SKILL,
           figure: (row) => row.bySkill.get(item.id),
+          outstanding: (row) => row.outstandingBySkill.get(item.id),
         });
         if (!open.has(skill.id)) return [column(skill, "skill")];
         return [column(skill, "skill"), ...skill.subSkills.map((sub) => column(sub, "subSkill"))];
@@ -169,20 +223,35 @@ export function ProgramSkills({
   });
 
   const columnByKey = new Map(columns.map((column) => [column.key, column]));
-  /** Each column's median and spread, read once from the fellows with enough sections in it. */
-  const spreadByKey = new Map(
+  const readingFor = (row: Row, column: Column) =>
+    readingOf(view, column.figure(row), column.outstanding(row));
+  /**
+   * Each column's scale, median and spread, read once. The scale is what a bar runs to: 100% in
+   * the share view, and the most points due to any fellow in the points view.
+   */
+  const scaleByKey = new Map(
     columns.map((column) => [
       column.key,
-      classSpread(
-        rows.flatMap((row) => {
-          const figure = column.figure(row);
-          const share = figure === undefined ? null : skillShare(figure);
-          return figure !== undefined && figure.sections >= COMPARED_SECTIONS && share !== null
-            ? [share]
-            : [];
-        }),
-      ),
+      view === "share"
+        ? 1
+        : Math.max(0, ...rows.map((row) => duePoints(column.figure(row), column.outstanding(row)))),
     ]),
+  );
+  /** Each column's compared figures: every fellow's, less the gray cells and the dashes. */
+  const comparedByKey = new Map(
+    columns.map((column) => [
+      column.key,
+      rows.flatMap((row) => {
+        const reading = readingFor(row, column);
+        return reading.value !== null && reading.excluded === null ? [reading.value] : [];
+      }),
+    ]),
+  );
+  const spreadByKey = new Map(
+    columns.map((column) => {
+      const floor = view === "share" ? undefined : POINTS_FLOOR * scaleByKey.get(column.key)!;
+      return [column.key, classSpread(comparedByKey.get(column.key)!, floor)];
+    }),
   );
   /** A skill's columns while its group is open: itself, and its sub-skills when it is open too. */
   const skillLeaves = (skill: Group["skills"][number]) =>
@@ -207,7 +276,8 @@ export function ProgramSkills({
     const column = columns.find((candidate) => candidate.key === sort.key);
     if (!column) return byName;
     return (
-      compareShares(shareOf(column.figure(a)), shareOf(column.figure(b)), sort.direction) || byName
+      compareValues(readingFor(a, column).value, readingFor(b, column).value, sort.direction) ||
+      byName
     );
   });
 
@@ -228,8 +298,27 @@ export function ProgramSkills({
   return (
     <div className="flex flex-col gap-3">
       <SkillRuleNote />
-      <StandingKey />
-      <ExpandableFrame title="Skills" fit>
+      <StandingKey view={view} />
+      <ExpandableFrame
+        title="Skills"
+        fit
+        actions={
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            spacing={0}
+            value={[view]}
+            onValueChange={(value) => {
+              // Pressing the option already chosen empties the group; that changes nothing here.
+              if (value.length > 0) chooseView(value[0] as View);
+            }}
+            aria-label="Figure shown"
+          >
+            <ToggleGroupItem value="share">Share</ToggleGroupItem>
+            <ToggleGroupItem value="points">Points</ToggleGroupItem>
+          </ToggleGroup>
+        }
+      >
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
           <Table className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
@@ -255,7 +344,14 @@ export function ProgramSkills({
                   className={cn(stickyColumn, "align-middle")}
                   aria-sort={ariaSort(sort, "name")}
                 >
-                  <SortButton label="Fellow" sortKey="name" sort={sort} onSort={setSort} />
+                  {/* The roster's size once, here, rather than in every Median cell. */}
+                  <SortButton
+                    label={`Fellow (${rows.length})`}
+                    sortLabel="Fellow"
+                    sortKey="name"
+                    sort={sort}
+                    onSort={setSort}
+                  />
                 </TableHead>
                 {groups.map((group) =>
                   open.has(group.id) ? (
@@ -362,13 +458,31 @@ export function ProgramSkills({
               <TableRow className="bg-muted/40">
                 <TableCell className={cn(stickyColumn, "font-medium")}>Median</TableCell>
                 {columns.map((column) => (
-                  <MedianCell
+                  <SummaryCell
                     key={column.key}
                     className={columnTone(column)}
-                    spread={spreadByKey.get(column.key) ?? null}
-                    anyGraded={rows.some((row) => column.figure(row) !== undefined)}
+                    view={view}
+                    value={spreadByKey.get(column.key)?.center ?? null}
                   />
                 ))}
+              </TableRow>
+              <TableRow className="bg-muted/40">
+                <TableCell className={cn(stickyColumn, "font-medium")}>Average</TableCell>
+                {columns.map((column) => {
+                  const values = comparedByKey.get(column.key)!;
+                  return (
+                    <SummaryCell
+                      key={column.key}
+                      className={columnTone(column)}
+                      view={view}
+                      value={
+                        values.length === 0
+                          ? null
+                          : values.reduce((sum, value) => sum + value, 0) / values.length
+                      }
+                    />
+                  );
+                })}
               </TableRow>
               {sorted.map((row) => (
                 <TableRow key={row.fellow.enrollmentId}>
@@ -379,7 +493,11 @@ export function ProgramSkills({
                     <StandingCell
                       key={column.key}
                       className={columnTone(column)}
+                      view={view}
                       figure={column.figure(row)}
+                      outstanding={column.outstanding(row)}
+                      reading={readingFor(row, column)}
+                      scale={scaleByKey.get(column.key)!}
                       spread={spreadByKey.get(column.key) ?? null}
                       detailFlags={column.detailFlags}
                     />
@@ -410,8 +528,12 @@ const STANDING_LABEL: Record<Standing, string> = {
   ahead: "1 or more spreads above",
 };
 
-/** What the colors, the mark on each bar, and a dash mean, above the grid. */
-function StandingKey() {
+/** What the colors, the mark on each bar, and a dash mean in the view shown, above the grid. */
+function StandingKey({ view }: { view: View }) {
+  const gray =
+    view === "share"
+      ? `Fewer than ${COMPARED_SECTIONS} sections graded, a quarter or more of the points due missing, or fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows to compare with`
+      : `Fewer than ${COMPARED_SECTIONS} sections due, a quarter or more of the points due waiting for grading or under an extension, or fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows to compare with`;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span className="flex items-center gap-1.5">
@@ -429,138 +551,260 @@ function StandingKey() {
       ))}
       <span className="flex items-center gap-1.5">
         <span className={cn("size-3 rounded-sm", STANDING_FILL.none)} aria-hidden />
-        Fewer than {COMPARED_SECTIONS} sections, or fewer than {CLASS_SPREAD_RULE.minimumFellows}{" "}
-        fellows to compare with
+        {gray}
       </span>
       <span className="flex items-center gap-1.5">
         <span className="w-3 text-center text-sm text-foreground" aria-hidden>
           —
         </span>
-        Nothing graded yet, or in the Median row, nobody with {COMPARED_SECTIONS} sections yet
+        {view === "share" ? "Nothing graded yet" : "Nothing due yet"}
       </span>
     </div>
   );
 }
 
 /**
- * A share drawn as a bar: the track, the range one spread either side of the median shaded on it,
- * the fellow's share filled in their standing's color, and the median as a mark across it.
+ * A figure drawn as a bar running to the column's scale: the track, the range one spread either
+ * side of the median shaded on it, the figure filled in its standing's color, and the median as a
+ * mark across it.
  */
-function ShareBar({
-  share,
+function FigureBar({
+  value,
+  scale,
   spread,
   fill,
 }: {
-  share: number;
+  value: number;
+  scale: number;
   spread: ClassSpread | null;
   fill: string;
 }) {
-  const low = spread ? Math.max(0, spread.center - spread.spread) : 0;
-  const high = spread ? Math.min(1, spread.center + spread.spread) : 0;
+  const at = (x: number) => (scale > 0 ? Math.min(1, Math.max(0, x / scale)) * 100 : 0);
+  const low = spread ? at(spread.center - spread.spread) : 0;
+  const high = spread ? at(spread.center + spread.spread) : 0;
   return (
     <span className="relative mt-1 block h-2.5 rounded-sm bg-muted" aria-hidden>
       {spread && (
         <span
           className="absolute inset-y-0 bg-foreground/15"
-          style={{ left: `${low * 100}%`, width: `${(high - low) * 100}%` }}
+          style={{ left: `${low}%`, width: `${high - low}%` }}
         />
       )}
       <span
         className={cn("absolute top-[3px] left-0 h-1 rounded-full", fill)}
-        style={{ width: `${share * 100}%` }}
+        style={{ width: `${at(value)}%` }}
       />
       {spread && (
         <span
           className="absolute -top-[3px] h-4 w-0.5 rounded-full bg-foreground"
-          style={{ left: `calc(${spread.center * 100}% - 1px)` }}
+          style={{ left: `calc(${at(spread.center)}% - 1px)` }}
         />
       )}
     </span>
   );
 }
 
-/** The class's typical range as words: "87% to 97%". */
-function rangeText(spread: ClassSpread): string {
-  return `${formatPercent(Math.max(0, spread.center - spread.spread))} to ${formatPercent(
-    Math.min(1, spread.center + spread.spread),
-  )}`;
+/** One cell as the chosen view reads it. */
+type Reading = {
+  /** The figure drawn and compared: a share, or points earned. Null draws a dash. */
+  value: number | null;
+  /** Why the figure is left out of the comparison and drawn gray, or null when it is compared. */
+  excluded: string | null;
+};
+
+/** The points a fellow has due behind a cell: graded, missing, waiting and extended together. */
+function duePoints(figure: SkillFigure | undefined, outstanding: Outstanding | undefined): number {
+  return (
+    (figure?.possible ?? 0) +
+    (outstanding?.missingPossible ?? 0) +
+    (outstanding?.waitingPossible ?? 0) +
+    (outstanding?.extendedPossible ?? 0)
+  );
+}
+
+/** Whether a part of a whole reaches a quarter of it, the share that cannot be read. */
+function quarterOrMore(part: number, whole: number): boolean {
+  return part >= (1 - READABLE_SHARE) * whole - 1e-9;
+}
+
+/** What a cell draws in each view, and whether it is compared with the class. */
+function readingOf(
+  view: View,
+  figure: SkillFigure | undefined,
+  outstanding: Outstanding | undefined,
+): Reading {
+  if (view === "share") {
+    const share = figure === undefined || figure.sections === 0 ? null : skillShare(figure);
+    if (figure === undefined || share === null) return { value: null, excluded: "" };
+    const missing = outstanding?.missingPossible ?? 0;
+    if (figure.sections < COMPARED_SECTIONS) {
+      return {
+        value: share,
+        excluded: `Fewer than ${COMPARED_SECTIONS} sections graded, too few to compare with the class.`,
+      };
+    }
+    if (missing > 0 && quarterOrMore(missing, figure.possible + missing)) {
+      return {
+        value: share,
+        excluded:
+          "A quarter or more of the points due here are missing, so the share rests on too little of the work to compare with the class.",
+      };
+    }
+    return { value: share, excluded: null };
+  }
+
+  const due = duePoints(figure, outstanding);
+  if (due === 0) return { value: null, excluded: "" };
+  const earned = figure?.earned ?? 0;
+  const sectionsDue =
+    (figure?.sections ?? 0) +
+    (outstanding?.missing ?? 0) +
+    (outstanding?.waiting ?? 0) +
+    (outstanding?.extended ?? 0);
+  // The share view's reason, so the two views never disagree about a thin column.
+  if (sectionsDue < COMPARED_SECTIONS) {
+    return {
+      value: earned,
+      excluded: `Fewer than ${COMPARED_SECTIONS} sections due, too few to compare with the class.`,
+    };
+  }
+  const unread = (outstanding?.waitingPossible ?? 0) + (outstanding?.extendedPossible ?? 0);
+  if (unread > 0 && quarterOrMore(unread, due)) {
+    return {
+      value: earned,
+      excluded:
+        "A quarter or more of the points due here are waiting for grading or under an extension, so this is not compared with the class until they have a score.",
+    };
+  }
+  return { value: earned, excluded: null };
+}
+
+/** A figure as the view prints it: "89%" or "31 pts". */
+function figureText(view: View, value: number): string {
+  return view === "share" ? formatPercent(value) : `${roundTenth(value)} pts`;
+}
+
+/** The class's typical range as words: "87% to 97%", or "34 to 42 points". */
+function rangeText(view: View, spread: ClassSpread, scale: number): string {
+  const low = Math.max(0, spread.center - spread.spread);
+  const high = Math.min(scale, spread.center + spread.spread);
+  return view === "share"
+    ? `${formatPercent(low)} to ${formatPercent(high)}`
+    : `${roundTenth(low)} to ${roundTenth(high)} points`;
+}
+
+function roundTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function sectionsText(count: number): string {
+  return count === 1 ? "1 section" : `${count} sections`;
 }
 
 /**
- * One fellow's figure in a column: the share and the points, and a bar colored by where the share
- * sits among the class.
+ * One fellow's figure in a column, and a bar colored by where it sits among the class.
  *
- * **The hover text carries everything the cell leaves off**, as on the Performance grid: the
- * section count, the median and its range, how far from it the fellow sits, and the proofreading
- * count beside Technical Writing. The standing is also written out for a screen reader, so the
- * color is never the only way to know it.
+ * **The hover text carries everything the cell leaves off**, as on the Performance grid: what the
+ * figure rests on, the fellow's missing and waiting work, the median and its range, how far from
+ * it the fellow sits, the other view's figure, and the proofreading count beside Technical
+ * Writing. The standing is also written out for a screen reader, so the color is never the only
+ * way to know it.
  */
 function StandingCell({
   className,
+  view,
   figure,
+  outstanding,
+  reading,
+  scale,
   spread,
   detailFlags,
 }: {
   className: string;
+  view: View;
   figure: SkillFigure | undefined;
+  outstanding: Outstanding | undefined;
+  reading: Reading;
+  scale: number;
   spread: ClassSpread | null;
   /** Whether the hover text gives the proofreading count: Technical Writing and its group only. */
   detailFlags: boolean;
 }) {
-  if (figure === undefined || figure.sections === 0) {
-    return (
-      <TableCell className={cn("align-top", className)} title="Nothing graded yet">
-        <span className="text-sm tabular-nums">—</span>
-      </TableCell>
-    );
-  }
-  const sections = figure.sections === 1 ? "1 section" : `${figure.sections} sections`;
-  const share = skillShare(figure);
-  // Graded, but every section behind it is worth no points, so there is no share to draw.
-  if (share === null) {
-    return (
-      <TableCell
-        className={cn("align-top", className)}
-        title={`${sections} graded, worth no points, so there is no share to compare.`}
-      >
-        <span className="text-sm tabular-nums">0/0</span>
-      </TableCell>
-    );
-  }
-
-  const enough = figure.sections >= COMPARED_SECTIONS;
-  const standing = enough && spread ? standingOf(share, spread) : null;
+  const graded =
+    figure === undefined || figure.sections === 0
+      ? "Nothing graded yet."
+      : `${figure.earned} of ${figure.possible} points graded, from ${sectionsText(figure.sections)}.`;
+  const missing =
+    outstanding && outstanding.missing > 0
+      ? `${sectionsText(outstanding.missing)} past due and not handed in, worth ${outstanding.missingPossible} points.`
+      : null;
+  const waiting =
+    outstanding && outstanding.waiting > 0
+      ? `${sectionsText(outstanding.waiting)} handed in and waiting for grading, worth ${outstanding.waitingPossible} points.`
+      : null;
+  const extended =
+    outstanding && outstanding.extended > 0
+      ? `${sectionsText(outstanding.extended)} under an extension that has not run out, worth ${outstanding.extendedPossible} points.`
+      : null;
   const proofreading =
-    detailFlags && figure.flaggable > 0
+    detailFlags && figure !== undefined && figure.flaggable > 0
       ? `Proofreading flagged ${figure.flagged} of ${figure.flaggable}.`
       : null;
 
-  let comparison: string;
-  if (!enough) {
-    comparison = `Too few sections to compare with the class; ${COMPARED_SECTIONS} are needed.`;
-  } else if (standing === null || spread === null) {
-    comparison = `Fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows have ${COMPARED_SECTIONS} or more sections here, too few to compare with.`;
-  } else {
-    const distance = Math.abs(standing.spreads).toFixed(1);
-    comparison = `Class median ${formatPercent(spread.center)}, typical range ${rangeText(spread)}. ${distance} spreads ${standing.spreads < 0 ? "below" : "above"} the median.`;
+  // What the other view would say, so either view can be checked against the other.
+  let other: string | null = null;
+  if (view === "share" && figure !== undefined && missing !== null) {
+    const counted = figure.possible + outstanding!.missingPossible;
+    other = `Counting missing work as zero: ${figure.earned} of ${counted} points, ${formatPercent(figure.earned / counted)}.`;
+  } else if (view === "points" && figure !== undefined && figure.sections > 0) {
+    const share = skillShare(figure);
+    if (share !== null) other = `Share of the graded points: ${formatPercent(share)}.`;
   }
-  const title = [
-    `${figure.earned} of ${figure.possible} points from ${sections}.`,
-    comparison,
-    proofreading,
-  ]
+
+  const standing =
+    reading.value !== null && reading.excluded === null && spread
+      ? standingOf(reading.value, spread)
+      : null;
+  let comparison: string | null = null;
+  if (reading.value !== null) {
+    if (reading.excluded) comparison = reading.excluded;
+    else if (standing === null || spread === null) {
+      comparison = `Fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows can be compared here, too few to compare with.`;
+    } else {
+      const distance = Math.abs(standing.spreads).toFixed(1);
+      comparison = `Class median ${figureText(view, spread.center)}, typical range ${rangeText(view, spread, scale)}. ${distance} spreads ${standing.spreads < 0 ? "below" : "above"} the median.`;
+    }
+  }
+  const title = [graded, missing, waiting, extended, comparison, other, proofreading]
     .filter(Boolean)
     .join("\n");
+
+  if (reading.value === null) {
+    // Graded, but every section behind it is worth no points, so there is no share to draw.
+    const zeroPoints = view === "share" && figure !== undefined && figure.sections > 0;
+    return (
+      <TableCell className={cn("align-top", className)} title={title}>
+        <span className="text-sm tabular-nums">{zeroPoints ? "0/0" : "—"}</span>
+      </TableCell>
+    );
+  }
 
   return (
     <TableCell className={cn("align-top", className)} title={title}>
       <span className="flex items-baseline gap-1.5 text-sm tabular-nums">
-        <span className="font-medium">{formatPercent(share)}</span>
-        <span className="text-xs text-muted-foreground">
-          {figure.earned}/{figure.possible}
-        </span>
+        <span className="font-medium">{figureText(view, reading.value)}</span>
+        {view === "share" && figure !== undefined && (
+          <span className="text-xs text-muted-foreground">
+            {figure.earned}/{figure.possible}
+          </span>
+        )}
       </span>
-      <ShareBar share={share} spread={spread} fill={STANDING_FILL[standing?.standing ?? "none"]} />
+      <FigureBar
+        value={reading.value}
+        scale={scale}
+        spread={spread}
+        fill={STANDING_FILL[standing?.standing ?? "none"]}
+      />
       <span className="sr-only">
         {standing ? `${STANDING_LABEL[standing.standing]}.` : "Not compared with the class."}
       </span>
@@ -568,35 +812,29 @@ function StandingCell({
   );
 }
 
-/** A column's median over the fellows compared in it, the mark on every bar beneath it. */
-function MedianCell({
+/**
+ * A column's median or average over the fellows compared in it. The median is the mark on every
+ * bar beneath it; the average is shown beside it, unmarked, for a reader used to averages.
+ */
+function SummaryCell({
   className,
-  spread,
-  anyGraded,
+  view,
+  value,
 }: {
   className: string;
-  spread: ClassSpread | null;
-  /** Whether any fellow has something graded here, to tell "nothing yet" from "too few sections". */
-  anyGraded: boolean;
+  view: View;
+  value: number | null;
 }) {
-  if (spread === null) {
-    const why = anyGraded ? `Nobody has ${COMPARED_SECTIONS} sections yet` : "Nothing graded yet";
+  if (value === null) {
     return (
-      <TableCell className={cn("align-top", className)} title={why}>
+      <TableCell className={cn("align-top", className)} title="Nobody here can be compared yet.">
         <span className="text-sm tabular-nums">—</span>
       </TableCell>
     );
   }
-  const fellows = spread.fellows === 1 ? "1 fellow" : `${spread.fellows} fellows`;
   return (
-    <TableCell
-      className={cn("align-top", className)}
-      title={`Median of ${fellows}, typical range ${rangeText(spread)}.`}
-    >
-      <span className="flex items-baseline gap-1.5 text-sm tabular-nums">
-        <span className="font-medium">{formatPercent(spread.center)}</span>
-        <span className="text-xs text-muted-foreground">{fellows}</span>
-      </span>
+    <TableCell className={cn("align-top", className)}>
+      <span className="text-sm font-medium tabular-nums">{figureText(view, value)}</span>
     </TableCell>
   );
 }
@@ -606,6 +844,9 @@ type Row = {
   fellow: Fellow;
   bySkill: ReadonlyMap<string, SkillFigure>;
   byGroup: ReadonlyMap<string, SkillFigure>;
+  /** Missing and waiting work, present only where there is some. */
+  outstandingBySkill: ReadonlyMap<string, Outstanding>;
+  outstandingByGroup: ReadonlyMap<string, Outstanding>;
 };
 
 /**
@@ -624,6 +865,7 @@ type Column = {
   /** Whether the cell prints the proofreading count: Technical Writing and its group only. */
   detailFlags: boolean;
   figure: (row: Row) => SkillFigure | undefined;
+  outstanding: (row: Row) => Outstanding | undefined;
 };
 
 /** A group's column starts a block; skills and sub-skills are shaded in two steps beneath it. */
@@ -775,13 +1017,8 @@ function ExpandButton({
 /** A column key, or "name" for the fellow column, and which way. */
 type Sort = { key: string; direction: "asc" | "desc" };
 
-/** The share to sort a cell by, or null for a cell with nothing in it yet. */
-function shareOf(figure: SkillFigure | undefined): number | null {
-  return figure === undefined ? null : skillShare(figure);
-}
-
 /** Empty cells last in either direction, since a reader sorting a column is reading its figures. */
-function compareShares(a: number | null, b: number | null, direction: Sort["direction"]): number {
+function compareValues(a: number | null, b: number | null, direction: Sort["direction"]): number {
   if (a === null && b === null) return 0;
   if (a === null) return 1;
   if (b === null) return -1;

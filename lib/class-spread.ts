@@ -17,7 +17,8 @@
  * **The spread is treated as at least 5 points.** When nearly a whole class scores between 96%
  * and 99%, the measured spread is a point or two, and a fellow at 88% would sit several spreads
  * below the class for a score well above any completion threshold. With the floor, a fellow has to
- * be at least 10 points under the median to be an outlier.
+ * be at least 10 points under the median to be an outlier. Figures counted in points rather than
+ * shares pass their own floor, in the same units as the figures.
  *
  * **At least 5 fellows**, or the class is not compared at all: a median of four shares moves with
  * any one of them.
@@ -25,16 +26,16 @@
 export const CLASS_SPREAD_RULE = {
   /** Fewer fellows than this and nobody in the column is compared. */
   minimumFellows: 5,
-  /** The smallest spread used, as a share: 5 points. */
+  /** The smallest spread used for shares: 5 points. */
   minimumSpread: 0.05,
   /** Turns a median absolute deviation into the standard deviation of bell-shaped data. */
   deviationScale: 1.4826,
 } as const;
 
 export type ClassSpread = {
-  /** The median share. */
+  /** The median figure. */
   center: number;
-  /** One spread, as a share, already raised to the floor where the class is tightly bunched. */
+  /** One spread, in the figures' units, already raised to the floor where the class is bunched. */
   spread: number;
   /** How many fellows the median and the spread were read from. */
   fellows: number;
@@ -45,14 +46,20 @@ export type ClassSpread = {
 /** Where a fellow sits: two or more spreads below, one to two below, within one, or one above. */
 export type Standing = "outlier" | "behind" | "expected" | "ahead";
 
-/** The median and the spread of a class's shares, or null for a class with no shares. */
-export function classSpread(shares: readonly number[]): ClassSpread | null {
+/**
+ * The median and the spread of a class's figures, or null for a class with none. The figures are
+ * shares unless the caller says otherwise by passing a floor in the figures' own units.
+ */
+export function classSpread(
+  shares: readonly number[],
+  minimumSpread: number = CLASS_SPREAD_RULE.minimumSpread,
+): ClassSpread | null {
   if (shares.length === 0) return null;
   const center = median(shares);
   const deviation = median(shares.map((share) => Math.abs(share - center)));
   return {
     center,
-    spread: Math.max(deviation * CLASS_SPREAD_RULE.deviationScale, CLASS_SPREAD_RULE.minimumSpread),
+    spread: Math.max(deviation * CLASS_SPREAD_RULE.deviationScale, minimumSpread),
     fellows: shares.length,
     compared: shares.length >= CLASS_SPREAD_RULE.minimumFellows,
   };

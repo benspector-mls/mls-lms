@@ -79,6 +79,33 @@ export type SkillTree = readonly {
   }[];
 }[];
 
+/**
+ * One tagged section with no released score for a fellow: **missing** (past their own deadline
+ * with nothing handed in), **waiting** (handed in, with no approved round yet), or **extended**
+ * (past the class deadline, but inside the fellow's extension, with nothing handed in yet). It
+ * counts toward skills by the same rule a graded section does, but it is never added to a figure's
+ * points.
+ */
+export type OutstandingSection = {
+  studentId: string;
+  state: "missing" | "waiting" | "extended";
+  pointValue: number;
+  skillIds: string[];
+};
+
+/** How much missing, waiting and extended work stands behind one skill or group for one fellow. */
+export type Outstanding = {
+  /** Sections past the fellow's deadline with nothing handed in, and their points. */
+  missing: number;
+  missingPossible: number;
+  /** Sections handed in with no released score yet, and their points. */
+  waiting: number;
+  waitingPossible: number;
+  /** Sections past the class deadline but inside the fellow's extension, and their points. */
+  extended: number;
+  extendedPossible: number;
+};
+
 /** The figure a fellow with no evidence has: nothing earned over nothing, so the tab says so. */
 export const EMPTY_FIGURE: SkillFigure = {
   earned: 0,
@@ -116,10 +143,20 @@ function countsToward(
   evidence: SkillEvidence,
   places: ReadonlyMap<string, { parentId: string | null; groupId: string }>,
 ): { skills: Set<string>; groups: Set<string> } {
+  if (evidence.scoreEarned === null || evidence.scorePossible === null) {
+    return { skills: new Set(), groups: new Set() };
+  }
+  return tagsToward(evidence.skillIds, places);
+}
+
+/** The skills, parent skills and groups a set of tags reaches, each once. See `countsToward`. */
+function tagsToward(
+  skillIds: readonly string[],
+  places: ReadonlyMap<string, { parentId: string | null; groupId: string }>,
+): { skills: Set<string>; groups: Set<string> } {
   const skills = new Set<string>();
   const groups = new Set<string>();
-  if (evidence.scoreEarned === null || evidence.scorePossible === null) return { skills, groups };
-  for (const id of evidence.skillIds) {
+  for (const id of skillIds) {
     const place = places.get(id);
     if (!place) continue;
     skills.add(id);
@@ -201,6 +238,49 @@ export function skillFigures(
     }
   }
 
+  return { skills: bySkill, groups: byGroup };
+}
+
+/**
+ * One fellow's missing and waiting work for every skill and group it reaches, by the roll-up a
+ * graded section follows: a sub-skill's section reaches its parent skill and its group, once each.
+ * Only skills and groups with something outstanding get an entry, since most have none.
+ */
+export function outstandingFigures(
+  sections: readonly OutstandingSection[],
+  groups: SkillTree,
+): { skills: Map<string, Outstanding>; groups: Map<string, Outstanding> } {
+  const places = placesIn(groups);
+  const bySkill = new Map<string, Outstanding>();
+  const byGroup = new Map<string, Outstanding>();
+
+  const addTo = (map: Map<string, Outstanding>, id: string, section: OutstandingSection) => {
+    const entry = map.get(id) ?? {
+      missing: 0,
+      missingPossible: 0,
+      waiting: 0,
+      waitingPossible: 0,
+      extended: 0,
+      extendedPossible: 0,
+    };
+    if (section.state === "missing") {
+      entry.missing += 1;
+      entry.missingPossible = roundPoints(entry.missingPossible + section.pointValue);
+    } else if (section.state === "waiting") {
+      entry.waiting += 1;
+      entry.waitingPossible = roundPoints(entry.waitingPossible + section.pointValue);
+    } else {
+      entry.extended += 1;
+      entry.extendedPossible = roundPoints(entry.extendedPossible + section.pointValue);
+    }
+    map.set(id, entry);
+  };
+
+  for (const section of sections) {
+    const toward = tagsToward(section.skillIds, places);
+    for (const id of toward.skills) addTo(bySkill, id, section);
+    for (const id of toward.groups) addTo(byGroup, id, section);
+  }
   return { skills: bySkill, groups: byGroup };
 }
 

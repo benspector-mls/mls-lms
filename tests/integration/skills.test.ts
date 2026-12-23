@@ -788,6 +788,105 @@ describe("what the Skills tabs read", () => {
     });
     expect(await counts()).toEqual(before);
   });
+
+  it("counts missing and waiting work toward each skill, apart from the graded figures", async () => {
+    // A skill no other test here tags, so the counts below are this test's alone.
+    const debugging = (await seededSkills(tx(), ["methodical-debugging"])).get(
+      "methodical-debugging",
+    )!;
+    // Handed in by one fellow and not graded, never started by the other. Only the tagged section
+    // that is still graded counts: the retired one and the untagged one count toward nothing.
+    const project = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Missing Work",
+      pointValue: 9,
+      dueAt: new Date("2026-10-01T23:00:00Z"),
+      sections: [
+        {
+          grading: "manual",
+          key: "loops",
+          label: "Loops",
+          pointValue: 4,
+          skillIds: [debugging],
+        },
+        {
+          grading: "manual",
+          key: "old",
+          label: "Old part",
+          pointValue: 2,
+          skillIds: [debugging],
+          retired: true,
+        },
+        { grading: "manual", key: "tidy", label: "Tidy", pointValue: 3 },
+      ],
+    });
+    await makeSubmission(tx(), {
+      assignmentId: project.id,
+      studentId: ids.other,
+      status: "SUBMITTED",
+    });
+
+    // Past the class deadline, but the other fellow's extension runs into next year.
+    const lab = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Extended Lab",
+      pointValue: 2,
+      dueAt: new Date("2026-10-08T23:00:00Z"),
+      sections: [
+        {
+          grading: "manual",
+          key: "lab",
+          label: "Lab",
+          pointValue: 2,
+          skillIds: [debugging],
+        },
+      ],
+    });
+    const extended = await makeSubmission(tx(), {
+      assignmentId: lab.id,
+      studentId: ids.other,
+      status: "ACCEPTED",
+      submittedAt: null,
+    });
+    await tx().submission.update({
+      where: { id: extended.id },
+      data: {
+        extendedDueAt: new Date("2099-01-01T00:00:00Z"),
+        extensionGrantedById: world.instructorId,
+        extensionGrantedAt: new Date("2026-10-01T12:00:00Z"),
+      },
+    });
+
+    const data = await asInstructor().programs.skills({
+      programId: world.programId,
+      cohort: "all",
+    });
+    const fellow = data.fellows.find((row) => row.student.id === ids.fellow)!;
+    const other = data.fellows.find((row) => row.student.id === ids.other)!;
+
+    // The fellow never started the project or the lab: both are missing.
+    expect(fellow.outstanding[debugging]).toEqual({
+      missing: 2,
+      missingPossible: 6,
+      waiting: 0,
+      waitingPossible: 0,
+      extended: 0,
+      extendedPossible: 0,
+    });
+    // The other fellow handed in the project, and has the lab extended past today.
+    expect(other.outstanding[debugging]).toEqual({
+      missing: 0,
+      missingPossible: 0,
+      waiting: 1,
+      waitingPossible: 4,
+      extended: 1,
+      extendedPossible: 2,
+    });
+    // Nothing outstanding enters a graded figure.
+    expect(fellow.figures[debugging]).toMatchObject({ earned: 0, possible: 0, sections: 0 });
+  });
 });
 
 describe("who may write the taxonomies", () => {
@@ -939,7 +1038,10 @@ describe("who may write the taxonomies", () => {
     const admin = createCaller(tx(), adminId);
     const all = await admin.skills.all();
     const group = all.find((t) => t.id === taxonomyId)!.groups[0]!;
-    const destination = await admin.skills.addGroup({ taxonomyId, name: "Integration Destination" });
+    const destination = await admin.skills.addGroup({
+      taxonomyId,
+      name: "Integration Destination",
+    });
 
     const add = (canonicalId: string, parentSkillId?: string) =>
       admin.skills.addSkill({

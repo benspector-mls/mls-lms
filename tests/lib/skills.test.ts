@@ -1,9 +1,11 @@
 import {
   DETAIL_FLAGS,
+  outstandingFigures,
   skillFigures,
   skillHistory,
   skillShare,
   WRITING_SKILL,
+  type OutstandingSection,
   type SkillEvidence,
 } from "@/lib/skills";
 
@@ -14,8 +16,9 @@ import {
  * other way, so each is held here: a section counts toward every skill its declaration names,
  * toward the parent of a sub-skill it names and once toward each group, and toward nothing when
  * it names none or names one outside the taxonomy, the proofreading count is
- * per short response and sits on Technical Writing alone, and nothing is colored, banded, or held
- * back under a minimum.
+ * per short response and sits on Technical Writing alone, and missing and waiting work reaches
+ * skills by the same rule without entering any figure's points. How a figure is compared with the
+ * class is `tests/lib/class-spread.test.ts`.
  */
 
 /** Two groups. Python Programming holds two sub-skills; no other skill holds any. */
@@ -170,6 +173,48 @@ describe("skillFigures", () => {
       earned: 0.3,
       possible: 2,
     });
+  });
+});
+
+describe("outstandingFigures", () => {
+  const outstanding = (
+    tags: string[],
+    state: OutstandingSection["state"],
+    pointValue = 3,
+  ): OutstandingSection => ({ studentId: "s", state, pointValue, skillIds: tags });
+
+  it("counts missing, waiting and extended sections apart, with their points", () => {
+    const figures = outstandingFigures(
+      [
+        outstanding(["rt"], "missing", 3),
+        outstanding(["rt"], "missing", 2),
+        outstanding(["rt"], "waiting", 4),
+        outstanding(["rt"], "extended", 1),
+      ],
+      groups,
+    );
+    expect(figures.skills.get("rt")).toEqual({
+      missing: 2,
+      missingPossible: 5,
+      waiting: 1,
+      waitingPossible: 4,
+      extended: 1,
+      extendedPossible: 1,
+    });
+  });
+
+  it("reaches a sub-skill's parent and group once, however many tags lead there", () => {
+    const figures = outstandingFigures([outstanding(["guard", "acc"], "missing")], groups);
+    for (const id of ["guard", "acc", "py"]) {
+      expect(figures.skills.get(id)).toMatchObject({ missing: 1, missingPossible: 3 });
+    }
+    expect(figures.groups.get("g1")).toMatchObject({ missing: 1, missingPossible: 3 });
+  });
+
+  it("gives an entry only where something is outstanding, and ignores tags outside the taxonomy", () => {
+    const figures = outstandingFigures([outstanding(["elsewhere"], "missing")], groups);
+    expect(figures.skills.size).toBe(0);
+    expect(figures.groups.size).toBe(0);
   });
 });
 

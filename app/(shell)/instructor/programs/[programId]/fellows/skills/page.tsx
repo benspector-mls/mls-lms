@@ -11,10 +11,10 @@ import { getQueryClient, trpc } from "@/trpc/server";
  * How every fellow on the roster is developing in each graded skill.
  *
  * **The Skills tab of the Fellows screen.** One column per group of the program's taxonomy,
- * each opening to a column per skill, and in each cell the fellow's points earned over points
- * possible on every approved section tagged with it, so far this term. Every column sorts.
- * Nothing is colored: a skill share is a grade, and the Performance tab already reads who needs
- * support. The figures come from `programs.skills`.
+ * each opening to a column per skill, and in each cell the fellow's share of the points on every
+ * approved section tagged with it so far this term, or in the points view their points earned,
+ * colored by where it sits among the class. Every column sorts. The figures come from
+ * `programs.skills`; the view is read from the address by `ProgramSkills`.
  *
  * `cacheComponents` is enabled, so `params` is passed down rather than awaited here.
  */

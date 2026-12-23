@@ -32,6 +32,10 @@ describe("classSpread", () => {
     expect(spread?.spread).toBe(CLASS_SPREAD_RULE.minimumSpread);
   });
 
+  it("takes a floor in the figures' own units, for figures counted in points", () => {
+    expect(classSpread([40, 40, 41, 41, 42], 2.5)?.spread).toBe(2.5);
+  });
+
   it("compares nobody in a class of fewer than 5 fellows", () => {
     expect(classSpread([0.5, 0.7, 0.9, 1])?.compared).toBe(false);
     expect(classSpread([0.5, 0.7, 0.9, 1, 1])?.compared).toBe(true);
