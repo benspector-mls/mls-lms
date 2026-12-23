@@ -539,17 +539,39 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 
 ### Skills
 
-**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow's **points earned over points possible on every approved section tagged with a skill in the group, so far this term**, with the share beside it and how many sections are behind it beneath.
+**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow's **points earned over points possible on every approved section tagged with a skill in the group, so far this term**, shown as the share, the points, and a bar colored by where the fellow sits among the class.
 
 #### Reading the grid
 
 - **Opening a group.** The chevron on a group's heading opens the group: its name moves to a row of its own across the top, and beneath it sit a Total column and a column per skill. A second press closes it. A skill that holds sub-skills opens the same way, into a third row holding its Total and a column per sub-skill, so the group and the skill a column belongs to are always above it.
 - **Definitions.** Holding the pointer over a skill's or sub-skill's heading shows its definition.
-- **The Average row.** An **Average** row above the fellows gives each column's average share across the fellows with something graded in it, and how many fellows that is. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.
+- **The Median row.** A **Median** row above the fellows gives each column's median share and how many fellows it was read from. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.
+- **Hover text.** Hold the pointer over a cell for what it leaves off: the points and how many sections are behind them, the class median and its typical range, how far from the median the fellow sits, and the proofreading count beside Technical Writing.
+- **Compact rows.** **Compact rows**, above the grid, drops each fellow's avatar, cohort and proofreading line, so a fellow takes one line and more of the roster fits on screen. The browser remembers the choice.
 - **Full screen.** **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open.
 - **Sorting.** Press any column heading to sort the roster by it, lowest share first, then highest, then back to name order. A fellow with nothing graded in that column sorts last.
 
-Nothing is colored and nobody is sorted into a band: a skill share is a grade, and the Performance tab already answers who needs support this week. The cohort picker narrows the roster as it does on every tab.
+#### Colors: where a fellow sits in the class
+
+No program sets a bar for a skill, so each cell is judged against the class instead. The black mark on every bar in a column is the class's median share, and the gray stretch behind it is the typical range, one **spread** either side of the median. The bar is filled in a color that says how far from the median the fellow's share sits:
+
+- **Red**: 2 or more spreads below the median, an outlier.
+- **Yellow**: 1 to 2 spreads below, behind the class.
+- **Light green**: within 1 spread, as expected.
+- **Dark green**: 1 or more spreads above, ahead of the class.
+- **Gray**: not compared, because the fellow has fewer than 3 sections in the column, or fewer than 5 fellows have 3 or more.
+- **A dash (—)**: nothing graded yet. In the Median row, a dash also means nobody has 3 sections in the column yet. The key above the grid explains the dash, so the cell itself holds only the dash.
+
+The spread works like a standard deviation, so about two thirds of an ordinary class sits within one spread of the median, and about one fellow in forty sits 2 or more below by chance alone. A single red cell is a reason to look closer. A fellow who is red or yellow in two or more columns is the stronger signal, because chance rarely does that.
+
+Four rules keep the colors honest:
+
+- **The median, rather than the average.** One very low score pulls an average down and widens the range, which colors the fellows just above it as expected. The median and its spread barely move when one fellow is far away. The spread is the median distance from the median, scaled to match a standard deviation.
+- **A spread of at least 5 points.** When nearly the whole class scores between 96% and 99%, the measured spread is a point or two, and a fellow at 88% would turn red for passing work. With the floor, a fellow has to be at least 10 points under the median to turn red.
+- **At least 3 sections.** One 3-point question scored 2 reads as 67%, so a figure resting on one or two sections swings with a single answer. Such a cell is gray, and it is left out of the median and the spread.
+- **At least 5 fellows.** A median of four shares moves with any one of them, so a column with fewer than 5 fellows compared colors nobody.
+
+The cohort picker narrows the roster, and the class a fellow is compared with narrows with it: choosing a cohort compares each fellow with their own cohort. Colors are a reading of the class, not a grade, and the Performance tab still answers who needs support this week. A fellow's own Skills tab is not colored, because one person's record has no class beside it.
 
 #### Which work counts toward which skill
 

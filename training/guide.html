@@ -455,17 +455,37 @@
 <h4 id="cohorts-and-sorting-on-the-roster">Cohorts and sorting on the roster</h4>
 <p>A column on the roster names each fellow&#39;s <strong>cohort</strong>, or says &quot;No cohort&quot; where nobody has placed them, because that is the question you ask while reading the roster. Placing them is the <strong>Cohorts</strong> section of the program&#39;s Settings screen.</p>
 <p><strong>Sort the roster</strong> by clicking Fellow, GitHub or Cohort. Clicking the same heading again reverses it, and a fellow with nothing in that column — no GitHub account yet, nobody having placed them in a cohort — sits at the bottom either way rather than at the top of the blanks. The Enrollment column does not sort, because the removed fellows are already a table of their own below.</p>
-<h3 id="skills">Skills</h3><nav class="in-section" aria-label="In this section"><p>In this section</p><ul><li><a href="#reading-the-grid">Reading the grid</a></li><li><a href="#which-work-counts-toward-which-skill">Which work counts toward which skill</a></li><li><a href="#proofreading-flagged">Proofreading flagged</a></li><li><a href="#one-fellow39s-skills-tab">One fellow&#39;s Skills tab</a></li></ul></nav>
-<p><strong>Fellows → Skills</strong> is a grid with a row per fellow and a column per group of your program&#39;s skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow&#39;s <strong>points earned over points possible on every approved section tagged with a skill in the group, so far this term</strong>, with the share beside it and how many sections are behind it beneath.</p>
+<h3 id="skills">Skills</h3><nav class="in-section" aria-label="In this section"><p>In this section</p><ul><li><a href="#reading-the-grid">Reading the grid</a></li><li><a href="#colors-where-a-fellow-sits-in-the-class">Colors: where a fellow sits in the class</a></li><li><a href="#which-work-counts-toward-which-skill">Which work counts toward which skill</a></li><li><a href="#proofreading-flagged">Proofreading flagged</a></li><li><a href="#one-fellow39s-skills-tab">One fellow&#39;s Skills tab</a></li></ul></nav>
+<p><strong>Fellows → Skills</strong> is a grid with a row per fellow and a column per group of your program&#39;s skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow&#39;s <strong>points earned over points possible on every approved section tagged with a skill in the group, so far this term</strong>, shown as the share, the points, and a bar colored by where the fellow sits among the class.</p>
 <h4 id="reading-the-grid">Reading the grid</h4>
 <ul>
 <li><strong>Opening a group.</strong> The chevron on a group&#39;s heading opens the group: its name moves to a row of its own across the top, and beneath it sit a Total column and a column per skill. A second press closes it. A skill that holds sub-skills opens the same way, into a third row holding its Total and a column per sub-skill, so the group and the skill a column belongs to are always above it.</li>
 <li><strong>Definitions.</strong> Holding the pointer over a skill&#39;s or sub-skill&#39;s heading shows its definition.</li>
-<li><strong>The Average row.</strong> An <strong>Average</strong> row above the fellows gives each column&#39;s average share across the fellows with something graded in it, and how many fellows that is. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.</li>
+<li><strong>The Median row.</strong> A <strong>Median</strong> row above the fellows gives each column&#39;s median share and how many fellows it was read from. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.</li>
+<li><strong>Hover text.</strong> Hold the pointer over a cell for what it leaves off: the points and how many sections are behind them, the class median and its typical range, how far from the median the fellow sits, and the proofreading count beside Technical Writing.</li>
+<li><strong>Compact rows.</strong> <strong>Compact rows</strong>, above the grid, drops each fellow&#39;s avatar, cohort and proofreading line, so a fellow takes one line and more of the roster fits on screen. The browser remembers the choice.</li>
 <li><strong>Full screen.</strong> <strong>Full screen</strong>, above the grid, gives the grid the whole window, which helps once a group or skill is open.</li>
 <li><strong>Sorting.</strong> Press any column heading to sort the roster by it, lowest share first, then highest, then back to name order. A fellow with nothing graded in that column sorts last.</li>
 </ul>
-<p>Nothing is colored and nobody is sorted into a band: a skill share is a grade, and the Performance tab already answers who needs support this week. The cohort picker narrows the roster as it does on every tab.</p>
+<h4 id="colors-where-a-fellow-sits-in-the-class">Colors: where a fellow sits in the class</h4>
+<p>No program sets a bar for a skill, so each cell is judged against the class instead. The black mark on every bar in a column is the class&#39;s median share, and the gray stretch behind it is the typical range, one <strong>spread</strong> either side of the median. The bar is filled in a color that says how far from the median the fellow&#39;s share sits:</p>
+<ul>
+<li><strong>Red</strong>: 2 or more spreads below the median, an outlier.</li>
+<li><strong>Yellow</strong>: 1 to 2 spreads below, behind the class.</li>
+<li><strong>Light green</strong>: within 1 spread, as expected.</li>
+<li><strong>Dark green</strong>: 1 or more spreads above, ahead of the class.</li>
+<li><strong>Gray</strong>: not compared, because the fellow has fewer than 3 sections in the column, or fewer than 5 fellows have 3 or more.</li>
+<li><strong>A dash (—)</strong>: nothing graded yet. In the Median row, a dash also means nobody has 3 sections in the column yet. The key above the grid explains the dash, so the cell itself holds only the dash.</li>
+</ul>
+<p>The spread works like a standard deviation, so about two thirds of an ordinary class sits within one spread of the median, and about one fellow in forty sits 2 or more below by chance alone. A single red cell is a reason to look closer. A fellow who is red or yellow in two or more columns is the stronger signal, because chance rarely does that.</p>
+<p>Four rules keep the colors honest:</p>
+<ul>
+<li><strong>The median, rather than the average.</strong> One very low score pulls an average down and widens the range, which colors the fellows just above it as expected. The median and its spread barely move when one fellow is far away. The spread is the median distance from the median, scaled to match a standard deviation.</li>
+<li><strong>A spread of at least 5 points.</strong> When nearly the whole class scores between 96% and 99%, the measured spread is a point or two, and a fellow at 88% would turn red for passing work. With the floor, a fellow has to be at least 10 points under the median to turn red.</li>
+<li><strong>At least 3 sections.</strong> One 3-point question scored 2 reads as 67%, so a figure resting on one or two sections swings with a single answer. Such a cell is gray, and it is left out of the median and the spread.</li>
+<li><strong>At least 5 fellows.</strong> A median of four shares moves with any one of them, so a column with fewer than 5 fellows compared colors nobody.</li>
+</ul>
+<p>The cohort picker narrows the roster, and the class a fellow is compared with narrows with it: choosing a cohort compares each fellow with their own cohort. Colors are a reading of the class, not a grade, and the Performance tab still answers who needs support this week. A fellow&#39;s own Skills tab is not colored, because one person&#39;s record has no class beside it.</p>
 <h4 id="which-work-counts-toward-which-skill">Which work counts toward which skill</h4>
 <p>A section of any assignment can be tagged with one skill or several at authoring, whichever way it is graded.</p>
 <ul>

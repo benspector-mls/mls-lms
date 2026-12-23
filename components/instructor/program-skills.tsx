@@ -1,14 +1,22 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, ChevronsUpDown } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsLeft,
+  ChevronsRight,
+  ChevronsUpDown,
+  Rows3,
+} from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
-import { SkillFigureCell, SkillRuleNote } from "@/components/instructor/skill-figure";
+import { SkillRuleNote } from "@/components/instructor/skill-figure";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
+import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
@@ -19,6 +27,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  CLASS_SPREAD_RULE,
+  classSpread,
+  standingOf,
+  type ClassSpread,
+  type Standing,
+} from "@/lib/class-spread";
 import { programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
 import { skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
@@ -36,12 +51,28 @@ const GROUP_REM = 10;
 const SKILL_REM = 9;
 
 /**
+ * Fewer sections than this behind a fellow's figure and the figure is not compared with the
+ * class, nor counted in the class's median and spread. One 3-point question scored 2 reads as 67%,
+ * so a figure resting on one or two sections swings with a single answer, and a fellow who joined
+ * late would be colored for it.
+ */
+const COMPARED_SECTIONS = 3;
+
+/** Where the compact-rows choice is kept in the browser, so it holds from one visit to the next. */
+const COMPACT_KEY = "skills-grid-compact";
+
+/**
  * The roster's skills grid: a row per fellow, a column per group of the program's taxonomy, each
  * cell that fellow's term figure for the group — its skills' figures added together.
  *
- * **A plain table, by decision.** The Performance grid colours every cell against a pair of bars
- * and sorts the roster into bands; this one renders the figures and nothing judges them, because
- * a skill share is a grade and the Performance tab already answers who to talk to.
+ * **Each cell is judged against the class, not a bar.** No program sets a bar for a skill, so the
+ * only judgment available is where a fellow sits among the classmates on screen. Each cell's bar
+ * is marked at the column's median, with the range one spread either side of it shaded behind,
+ * and filled in the color of the fellow's standing: two or more spreads below the median, one to
+ * two below, within one, or one or more above. The rule and its reasons are in
+ * `lib/class-spread.ts`. A figure resting on fewer than `COMPARED_SECTIONS` sections is drawn in
+ * gray and left out of the median and the spread. The cohort picker narrows the roster, so the
+ * class a fellow is compared with is the one on screen.
  *
  * **Groups across the top, and each opens into its skills.** A taxonomy has fifty skills, and a
  * grid that wide reads as nothing, so the grid starts with one column per group. The chevron on a
@@ -58,12 +89,16 @@ const SKILL_REM = 9;
  * beneath it, as every grid here does, so a row of figures is never read without the name beside
  * it.
  *
- * **An Average row sits above the fellows**, and stays there whatever the sort. Each cell is the
- * mean of the shares of the fellows with something graded in that column, so a fellow with nothing
- * graded yet neither counts as zero nor changes the average, and the cell says how many fellows it
- * covers. A mean of shares rather than all points added together, because fellows can have
- * different points behind the same column, and pooling the points would let one fellow with many
- * sections outweigh the rest. The cohort picker narrows the roster, and the average with it.
+ * **A Median row sits above the fellows**, and stays there whatever the sort. Each cell is the
+ * median share of the fellows compared in that column, which is the mark on every bar beneath it,
+ * and says how many fellows that is. A fellow with nothing graded yet neither counts as zero nor
+ * moves the median. A median of shares rather than all points added together, because fellows can
+ * have different points behind the same column, and pooling the points would let one fellow with
+ * many sections outweigh the rest.
+ *
+ * **Compact rows** drop the avatar, the cohort and the proofreading line, so a fellow takes one
+ * line and more of the roster fits on screen. The section count and the proofreading count are in
+ * every cell's hover text either way.
  *
  * **The grid can fill the window**, through the same frame as the Performance and Coaching grids,
  * because an opened group or skill is wider than the page leaves room for.
@@ -79,6 +114,26 @@ export function ProgramSkills({
 }) {
   const [sort, setSort] = React.useState<Sort | null>(null);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
+  /*
+    Read after the first render, so the server's markup and the browser's first pass agree, as the
+    lesson text size is.
+  */
+  const [compact, setCompact] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      setCompact(localStorage.getItem(COMPACT_KEY) === "true");
+    } catch {
+      // Storage refused; rows stay full height.
+    }
+  }, []);
+  function chooseCompact(value: boolean) {
+    setCompact(value);
+    try {
+      localStorage.setItem(COMPACT_KEY, String(value));
+    } catch {
+      // Storage refused; the choice holds until the page is left.
+    }
+  }
 
   const groups = data.groups.filter((group) => group.skills.length > 0);
   const writingGroup = data.groups.find((group) =>
@@ -145,6 +200,21 @@ export function ProgramSkills({
   });
 
   const columnByKey = new Map(columns.map((column) => [column.key, column]));
+  /** Each column's median and spread, read once from the fellows with enough sections in it. */
+  const spreadByKey = new Map(
+    columns.map((column) => [
+      column.key,
+      classSpread(
+        rows.flatMap((row) => {
+          const figure = column.figure(row);
+          const share = figure === undefined ? null : skillShare(figure);
+          return figure !== undefined && figure.sections >= COMPARED_SECTIONS && share !== null
+            ? [share]
+            : [];
+        }),
+      ),
+    ]),
+  );
   /** A skill's columns while its group is open: itself, and its sub-skills when it is open too. */
   const skillLeaves = (skill: Group["skills"][number]) =>
     open.has(skill.id) ? skill.subSkills.length + 1 : 1;
@@ -189,7 +259,17 @@ export function ProgramSkills({
   return (
     <div className="flex flex-col gap-3">
       <SkillRuleNote />
-      <ExpandableFrame title="Skills" fit>
+      <StandingKey />
+      <ExpandableFrame
+        title="Skills"
+        fit
+        actions={
+          <Toggle variant="outline" size="sm" pressed={compact} onPressedChange={chooseCompact}>
+            <Rows3 data-icon="inline-start" />
+            Compact rows
+          </Toggle>
+        }
+      >
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
           <Table className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
@@ -320,25 +400,35 @@ export function ProgramSkills({
             </TableHeader>
             <TableBody>
               <TableRow className="bg-muted/40">
-                <TableCell className={cn(stickyColumn, "font-medium")}>Average</TableCell>
+                <TableCell className={cn(stickyColumn, "font-medium")}>Median</TableCell>
                 {columns.map((column) => (
-                  <TableCell key={column.key} className={cn("align-top", columnTone(column))}>
-                    <AverageCell shares={rows.map((row) => shareOf(column.figure(row)))} />
-                  </TableCell>
+                  <MedianCell
+                    key={column.key}
+                    className={columnTone(column)}
+                    spread={spreadByKey.get(column.key) ?? null}
+                    anyGraded={rows.some((row) => column.figure(row) !== undefined)}
+                  />
                 ))}
               </TableRow>
               {sorted.map((row) => (
                 <TableRow key={row.fellow.enrollmentId}>
                   <TableCell className={stickyColumn}>
-                    <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
+                    <FellowCell
+                      programId={programId}
+                      fellow={row.fellow}
+                      cohortName={cohortName}
+                      compact={compact}
+                    />
                   </TableCell>
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={cn("align-top", columnTone(column))}>
-                      <SkillFigureCell
-                        figure={column.figure(row)}
-                        detailFlags={column.detailFlags}
-                      />
-                    </TableCell>
+                    <StandingCell
+                      key={column.key}
+                      className={columnTone(column)}
+                      figure={column.figure(row)}
+                      spread={spreadByKey.get(column.key) ?? null}
+                      detailFlags={column.detailFlags}
+                      compact={compact}
+                    />
                   ))}
                 </TableRow>
               ))}
@@ -350,25 +440,219 @@ export function ProgramSkills({
   );
 }
 
-/** A column's mean share over the fellows with something graded in it, and how many they are. */
-function AverageCell({ shares }: { shares: (number | null)[] }) {
-  const graded = shares.filter((share): share is number => share !== null);
-  if (graded.length === 0) {
-    return (
-      <div className="flex min-w-0 flex-col">
-        <span className="text-sm tabular-nums">—</span>
-        <span className="text-xs text-muted-foreground">nothing graded yet</span>
-      </div>
-    );
-  }
-  const mean = graded.reduce((sum, share) => sum + share, 0) / graded.length;
+/** The fill of a bar for each standing, and for a figure not compared with the class. */
+const STANDING_FILL: Record<Standing | "none", string> = {
+  outlier: "bg-red-500",
+  behind: "bg-amber-400",
+  expected: "bg-green-400",
+  ahead: "bg-green-700 dark:bg-green-600",
+  none: "bg-muted-foreground/40",
+};
+
+const STANDING_LABEL: Record<Standing, string> = {
+  outlier: "2 or more spreads below the median",
+  behind: "1 to 2 spreads below",
+  expected: "within 1 spread",
+  ahead: "1 or more spreads above",
+};
+
+/** What the colors, the mark on each bar, and a dash mean, above the grid. */
+function StandingKey() {
   return (
-    <div className="flex min-w-0 flex-col">
-      <span className="text-sm font-medium tabular-nums">{formatPercent(mean)}</span>
-      <span className="text-xs text-muted-foreground">
-        {graded.length === 1 ? "1 fellow" : `${graded.length} fellows`}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1.5">
+        <span className="relative inline-block h-2.5 w-10 rounded-sm bg-muted" aria-hidden>
+          <span className="absolute inset-y-0 left-2.5 w-5 bg-foreground/15" />
+          <span className="absolute -top-[3px] left-[19px] h-4 w-0.5 rounded-full bg-foreground" />
+        </span>
+        Class median, and one spread either side
+      </span>
+      {(Object.keys(STANDING_LABEL) as Standing[]).map((standing) => (
+        <span key={standing} className="flex items-center gap-1.5">
+          <span className={cn("size-3 rounded-sm", STANDING_FILL[standing])} aria-hidden />
+          {STANDING_LABEL[standing]}
+        </span>
+      ))}
+      <span className="flex items-center gap-1.5">
+        <span className={cn("size-3 rounded-sm", STANDING_FILL.none)} aria-hidden />
+        Fewer than {COMPARED_SECTIONS} sections, or fewer than {CLASS_SPREAD_RULE.minimumFellows}{" "}
+        fellows to compare with
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="w-3 text-center text-sm text-foreground" aria-hidden>
+          —
+        </span>
+        Nothing graded yet, or in the Median row, nobody with {COMPARED_SECTIONS} sections yet
       </span>
     </div>
+  );
+}
+
+/**
+ * A share drawn as a bar: the track, the range one spread either side of the median shaded on it,
+ * the fellow's share filled in their standing's color, and the median as a mark across it.
+ */
+function ShareBar({
+  share,
+  spread,
+  fill,
+}: {
+  share: number;
+  spread: ClassSpread | null;
+  fill: string;
+}) {
+  const low = spread ? Math.max(0, spread.center - spread.spread) : 0;
+  const high = spread ? Math.min(1, spread.center + spread.spread) : 0;
+  return (
+    <span className="relative mt-1 block h-2.5 rounded-sm bg-muted" aria-hidden>
+      {spread && (
+        <span
+          className="absolute inset-y-0 bg-foreground/15"
+          style={{ left: `${low * 100}%`, width: `${(high - low) * 100}%` }}
+        />
+      )}
+      <span
+        className={cn("absolute top-[3px] left-0 h-1 rounded-full", fill)}
+        style={{ width: `${share * 100}%` }}
+      />
+      {spread && (
+        <span
+          className="absolute -top-[3px] h-4 w-0.5 rounded-full bg-foreground"
+          style={{ left: `calc(${spread.center * 100}% - 1px)` }}
+        />
+      )}
+    </span>
+  );
+}
+
+/** The class's typical range as words: "87% to 97%". */
+function rangeText(spread: ClassSpread): string {
+  return `${formatPercent(Math.max(0, spread.center - spread.spread))} to ${formatPercent(
+    Math.min(1, spread.center + spread.spread),
+  )}`;
+}
+
+/**
+ * One fellow's figure in a column: the share and the points, and a bar colored by where the share
+ * sits among the class.
+ *
+ * **The hover text carries everything the cell leaves off**, as on the Performance grid: the
+ * section count, the median and its range, how far from it the fellow sits, and the proofreading
+ * count beside Technical Writing. The standing is also written out for a screen reader, so the
+ * color is never the only way to know it.
+ */
+function StandingCell({
+  className,
+  figure,
+  spread,
+  detailFlags,
+  compact,
+}: {
+  className: string;
+  figure: SkillFigure | undefined;
+  spread: ClassSpread | null;
+  /** Whether to print the proofreading count: true beside Technical Writing and its group only. */
+  detailFlags: boolean;
+  compact: boolean;
+}) {
+  if (figure === undefined || figure.sections === 0) {
+    return (
+      <TableCell className={cn("align-top", className)} title="Nothing graded yet">
+        <span className="text-sm tabular-nums">—</span>
+      </TableCell>
+    );
+  }
+  const sections = figure.sections === 1 ? "1 section" : `${figure.sections} sections`;
+  const share = skillShare(figure);
+  // Graded, but every section behind it is worth no points, so there is no share to draw.
+  if (share === null) {
+    return (
+      <TableCell
+        className={cn("align-top", className)}
+        title={`${sections} graded, worth no points, so there is no share to compare.`}
+      >
+        <span className="text-sm tabular-nums">0/0</span>
+        {!compact && <span className="block text-xs text-muted-foreground">{sections}</span>}
+      </TableCell>
+    );
+  }
+
+  const enough = figure.sections >= COMPARED_SECTIONS;
+  const standing = enough && spread ? standingOf(share, spread) : null;
+  const proofreading =
+    detailFlags && figure.flaggable > 0
+      ? `Proofreading flagged ${figure.flagged} of ${figure.flaggable}.`
+      : null;
+
+  let comparison: string;
+  if (!enough) {
+    comparison = `Too few sections to compare with the class; ${COMPARED_SECTIONS} are needed.`;
+  } else if (standing === null || spread === null) {
+    comparison = `Fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows have ${COMPARED_SECTIONS} or more sections here, too few to compare with.`;
+  } else {
+    const distance = Math.abs(standing.spreads).toFixed(1);
+    comparison = `Class median ${formatPercent(spread.center)}, typical range ${rangeText(spread)}. ${distance} spreads ${standing.spreads < 0 ? "below" : "above"} the median.`;
+  }
+  const title = [
+    `${figure.earned} of ${figure.possible} points from ${sections}.`,
+    comparison,
+    proofreading,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return (
+    <TableCell className={cn("align-top", className)} title={title}>
+      <span className="flex items-baseline gap-1.5 text-sm tabular-nums">
+        <span className="font-medium">{formatPercent(share)}</span>
+        <span className="text-xs text-muted-foreground">
+          {figure.earned}/{figure.possible}
+        </span>
+      </span>
+      <ShareBar share={share} spread={spread} fill={STANDING_FILL[standing?.standing ?? "none"]} />
+      {!compact && proofreading && (
+        // Wraps, because table cells do not, and this line is wider than a grid column.
+        <span className="mt-1 block text-xs whitespace-normal text-muted-foreground">
+          proofreading flagged {figure.flagged} of {figure.flaggable}
+        </span>
+      )}
+      <span className="sr-only">
+        {standing ? `${STANDING_LABEL[standing.standing]}.` : "Not compared with the class."}
+      </span>
+    </TableCell>
+  );
+}
+
+/** A column's median over the fellows compared in it, the mark on every bar beneath it. */
+function MedianCell({
+  className,
+  spread,
+  anyGraded,
+}: {
+  className: string;
+  spread: ClassSpread | null;
+  /** Whether any fellow has something graded here, to tell "nothing yet" from "too few sections". */
+  anyGraded: boolean;
+}) {
+  if (spread === null) {
+    const why = anyGraded ? `Nobody has ${COMPARED_SECTIONS} sections yet` : "Nothing graded yet";
+    return (
+      <TableCell className={cn("align-top", className)} title={why}>
+        <span className="text-sm tabular-nums">—</span>
+      </TableCell>
+    );
+  }
+  const fellows = spread.fellows === 1 ? "1 fellow" : `${spread.fellows} fellows`;
+  return (
+    <TableCell
+      className={cn("align-top", className)}
+      title={`Median of ${fellows}, typical range ${rangeText(spread)}.`}
+    >
+      <span className="flex items-baseline gap-1.5 text-sm tabular-nums">
+        <span className="font-medium">{formatPercent(spread.center)}</span>
+        <span className="text-xs text-muted-foreground">{fellows}</span>
+      </span>
+    </TableCell>
   );
 }
 
@@ -613,23 +897,27 @@ function SortButton({
   );
 }
 
-/** The name, linking to the fellow's own Skills tab, with their cohort beneath it. */
+/** The name, linking to the fellow's own Skills tab, with their cohort beneath it unless compact. */
 function FellowCell({
   programId,
   fellow,
   cohortName,
+  compact,
 }: {
   programId: string;
   fellow: Fellow;
   cohortName: Map<string, string>;
+  compact: boolean;
 }) {
   return (
     <div className="flex items-center gap-3">
-      <Avatar className="size-8">
-        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-          {initials(fellow.student.displayName)}
-        </AvatarFallback>
-      </Avatar>
+      {!compact && (
+        <Avatar className="size-8">
+          <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+            {initials(fellow.student.displayName)}
+          </AvatarFallback>
+        </Avatar>
+      )}
       <div className="flex min-w-0 flex-col">
         <Link
           href={programStudentHref(programId, fellow.student.id, "skills")}
@@ -637,11 +925,13 @@ function FellowCell({
         >
           {nameOf(fellow)}
         </Link>
-        <span className="truncate text-xs text-muted-foreground">
-          {fellow.cohortId === null
-            ? "No cohort"
-            : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
-        </span>
+        {!compact && (
+          <span className="truncate text-xs text-muted-foreground">
+            {fellow.cohortId === null
+              ? "No cohort"
+              : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
+          </span>
+        )}
       </div>
     </div>
   );
