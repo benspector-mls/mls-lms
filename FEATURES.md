@@ -547,7 +547,6 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 - **Definitions.** Holding the pointer over a skill's or sub-skill's heading shows its definition.
 - **The Median row.** A **Median** row above the fellows gives each column's median share and how many fellows it was read from. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.
 - **Hover text.** Hold the pointer over a cell for what it leaves off: the points and how many sections are behind them, the class median and its typical range, how far from the median the fellow sits, and the proofreading count beside Technical Writing.
-- **Compact rows.** **Compact rows**, above the grid, drops each fellow's avatar, cohort and proofreading line, so a fellow takes one line and more of the roster fits on screen. The browser remembers the choice.
 - **Full screen.** **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open.
 - **Sorting.** Press any column heading to sort the roster by it, lowest share first, then highest, then back to name order. A fellow with nothing graded in that column sorts last.
 
@@ -587,7 +586,7 @@ Tagging a section later, or changing its tag, moves every fellow's figures for i
 
 #### Proofreading flagged
 
-**Proofreading flagged**, beneath the group holding Technical Writing, counts the fellow's assignments with a section tagged Technical Writing whose report raised a spelling, grammar or rendering flag. It is a count rather than a score, because the rubric scores attention to detail as half of one writing band.
+**Proofreading flagged** counts the fellow's assignments with a section tagged Technical Writing whose report raised a spelling, grammar or rendering flag. It is a count rather than a score, because the rubric scores attention to detail as half of one writing band. On Fellows → Skills it is in the hover text of the Technical Writing cells and their group's, and on a fellow's own Skills tab it sits beneath those figures.
 
 #### One fellow's Skills tab
 

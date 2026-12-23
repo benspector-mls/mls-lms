@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronsLeft,
-  ChevronsRight,
-  ChevronsUpDown,
-  Rows3,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsLeft, ChevronsRight, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -16,7 +9,6 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
-import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
@@ -58,9 +50,6 @@ const SKILL_REM = 9;
  */
 const COMPARED_SECTIONS = 3;
 
-/** Where the compact-rows choice is kept in the browser, so it holds from one visit to the next. */
-const COMPACT_KEY = "skills-grid-compact";
-
 /**
  * The roster's skills grid: a row per fellow, a column per group of the program's taxonomy, each
  * cell that fellow's term figure for the group — its skills' figures added together.
@@ -96,9 +85,9 @@ const COMPACT_KEY = "skills-grid-compact";
  * have different points behind the same column, and pooling the points would let one fellow with
  * many sections outweigh the rest.
  *
- * **Compact rows** drop the avatar, the cohort and the proofreading line, so a fellow takes one
- * line and more of the roster fits on screen. The section count and the proofreading count are in
- * every cell's hover text either way.
+ * **A cell is two lines: the figure and its bar.** The section count and, beside Technical
+ * Writing, the proofreading count are in the hover text rather than on lines of their own, so a
+ * row is only as tall as the fellow's name and cohort.
  *
  * **The grid can fill the window**, through the same frame as the Performance and Coaching grids,
  * because an opened group or skill is wider than the page leaves room for.
@@ -114,26 +103,6 @@ export function ProgramSkills({
 }) {
   const [sort, setSort] = React.useState<Sort | null>(null);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
-  /*
-    Read after the first render, so the server's markup and the browser's first pass agree, as the
-    lesson text size is.
-  */
-  const [compact, setCompact] = React.useState(false);
-  React.useEffect(() => {
-    try {
-      setCompact(localStorage.getItem(COMPACT_KEY) === "true");
-    } catch {
-      // Storage refused; rows stay full height.
-    }
-  }, []);
-  function chooseCompact(value: boolean) {
-    setCompact(value);
-    try {
-      localStorage.setItem(COMPACT_KEY, String(value));
-    } catch {
-      // Storage refused; the choice holds until the page is left.
-    }
-  }
 
   const groups = data.groups.filter((group) => group.skills.length > 0);
   const writingGroup = data.groups.find((group) =>
@@ -260,16 +229,7 @@ export function ProgramSkills({
     <div className="flex flex-col gap-3">
       <SkillRuleNote />
       <StandingKey />
-      <ExpandableFrame
-        title="Skills"
-        fit
-        actions={
-          <Toggle variant="outline" size="sm" pressed={compact} onPressedChange={chooseCompact}>
-            <Rows3 data-icon="inline-start" />
-            Compact rows
-          </Toggle>
-        }
-      >
+      <ExpandableFrame title="Skills" fit>
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
           <Table className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
@@ -413,12 +373,7 @@ export function ProgramSkills({
               {sorted.map((row) => (
                 <TableRow key={row.fellow.enrollmentId}>
                   <TableCell className={stickyColumn}>
-                    <FellowCell
-                      programId={programId}
-                      fellow={row.fellow}
-                      cohortName={cohortName}
-                      compact={compact}
-                    />
+                    <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
                   </TableCell>
                   {columns.map((column) => (
                     <StandingCell
@@ -427,7 +382,6 @@ export function ProgramSkills({
                       figure={column.figure(row)}
                       spread={spreadByKey.get(column.key) ?? null}
                       detailFlags={column.detailFlags}
-                      compact={compact}
                     />
                   ))}
                 </TableRow>
@@ -546,14 +500,12 @@ function StandingCell({
   figure,
   spread,
   detailFlags,
-  compact,
 }: {
   className: string;
   figure: SkillFigure | undefined;
   spread: ClassSpread | null;
-  /** Whether to print the proofreading count: true beside Technical Writing and its group only. */
+  /** Whether the hover text gives the proofreading count: Technical Writing and its group only. */
   detailFlags: boolean;
-  compact: boolean;
 }) {
   if (figure === undefined || figure.sections === 0) {
     return (
@@ -572,7 +524,6 @@ function StandingCell({
         title={`${sections} graded, worth no points, so there is no share to compare.`}
       >
         <span className="text-sm tabular-nums">0/0</span>
-        {!compact && <span className="block text-xs text-muted-foreground">{sections}</span>}
       </TableCell>
     );
   }
@@ -610,12 +561,6 @@ function StandingCell({
         </span>
       </span>
       <ShareBar share={share} spread={spread} fill={STANDING_FILL[standing?.standing ?? "none"]} />
-      {!compact && proofreading && (
-        // Wraps, because table cells do not, and this line is wider than a grid column.
-        <span className="mt-1 block text-xs whitespace-normal text-muted-foreground">
-          proofreading flagged {figure.flagged} of {figure.flaggable}
-        </span>
-      )}
       <span className="sr-only">
         {standing ? `${STANDING_LABEL[standing.standing]}.` : "Not compared with the class."}
       </span>
@@ -897,27 +842,23 @@ function SortButton({
   );
 }
 
-/** The name, linking to the fellow's own Skills tab, with their cohort beneath it unless compact. */
+/** The name, linking to the fellow's own Skills tab, with their cohort beneath it. */
 function FellowCell({
   programId,
   fellow,
   cohortName,
-  compact,
 }: {
   programId: string;
   fellow: Fellow;
   cohortName: Map<string, string>;
-  compact: boolean;
 }) {
   return (
     <div className="flex items-center gap-3">
-      {!compact && (
-        <Avatar className="size-8">
-          <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-            {initials(fellow.student.displayName)}
-          </AvatarFallback>
-        </Avatar>
-      )}
+      <Avatar className="size-8">
+        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+          {initials(fellow.student.displayName)}
+        </AvatarFallback>
+      </Avatar>
       <div className="flex min-w-0 flex-col">
         <Link
           href={programStudentHref(programId, fellow.student.id, "skills")}
@@ -925,13 +866,11 @@ function FellowCell({
         >
           {nameOf(fellow)}
         </Link>
-        {!compact && (
-          <span className="truncate text-xs text-muted-foreground">
-            {fellow.cohortId === null
-              ? "No cohort"
-              : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
-          </span>
-        )}
+        <span className="truncate text-xs text-muted-foreground">
+          {fellow.cohortId === null
+            ? "No cohort"
+            : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
+        </span>
       </div>
     </div>
   );
