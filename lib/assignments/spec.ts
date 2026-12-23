@@ -34,13 +34,13 @@ export { AssignmentKind, HandInMethod };
  * Separate from the enum on purpose. The enum names the axis so that every code path
  * assuming a repository has to say so; this set says which of them are built.
  *
- * All four are built. What differs between them is not whether they work but how far the
- * pipeline reaches: a `REPO` assignment is distributed from a template, collected as a pull
- * request, and graded by the model, while `GOOGLE_DRIVE` and `SELF_DIRECTED` are distributed as
- * a link or as instructions, collected as a link the student pastes or a file they upload, and
- * graded by an instructor typing the score and the feedback. Reading a Drive file's contents or
- * an uploaded file and generating a report from it is a separate feature and needs
- * instructor-authored rubrics.
+ * All four are built. What differs between them is how work is distributed and collected: a
+ * `REPO` assignment is distributed from a template and collected as a pull request, while
+ * `GOOGLE_DRIVE` and `SELF_DIRECTED` are distributed as a link or as instructions and collected
+ * as a link the student pastes or a file they upload. Grading does not depend on the kind. Each
+ * of the three is graded by the model or by an instructor, according to how its sections are
+ * graded: `generateReportForSubmission` reports on a pull request, and
+ * `generateDocumentReportForSubmission` reports on the links and files of the other two.
  *
  * `TASK` reaches least far of all, and deliberately: nothing is distributed, nothing is
  * collected, and the verdict is a boolean somebody presses rather than anything the pipeline
