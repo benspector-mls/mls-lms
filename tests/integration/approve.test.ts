@@ -1211,6 +1211,98 @@ describe("a round whose sections are stored in one order and declared in another
       const listed = await asInstructor().gradingDrafts.listForSubmission({ submissionId });
       expect(listed.drafts[0]!.sections.map((section) => section.label)).toEqual(REORDERED);
     });
+
+    /*
+      The fellow's page reads released rounds through its own query, which once returned the rows
+      in whatever order Postgres held them, so the section written into came last.
+    */
+    it("and so does the fellow's own page, once the round is released", async () => {
+      const draft = await asInstructor().gradingDrafts.get({ draftId });
+      for (const section of draft.sections) {
+        if (section.label === TASKS[2]) continue;
+        await asInstructor().gradingDrafts.updateSection({
+          sectionId: section.id,
+          reportMarkdown: null,
+          scoreEarned: 1,
+        });
+      }
+      await approveDraft({ draftId, approvedByProfileId: world.instructorId, client: tx() });
+
+      const assignments = await createCaller(
+        tx(),
+        world.student.studentId,
+      ).assignments.listForCourse({ courseId: world.courseId });
+      const round = assignments.find((row) => row.id === assignmentId)!.submissions[0]!
+        .gradingDrafts[0]!;
+      expect(round.sections.map((section) => section.label)).toEqual(REORDERED);
+    });
+  });
+});
+
+/**
+ * A score typed into the summary.
+ *
+ * The summary is where an instructor writes about the whole submission, so a score line there
+ * reads as the grade, beside the title that states the total. It has to agree with the sections,
+ * and the total it is compared against is rounded by the rule the title uses.
+ */
+describe("a summary that states a score", () => {
+  const tx = withRollback();
+  let world: World;
+  let draftId: string;
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  beforeAll(async () => {
+    world = await makeWorld(tx());
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      sections: [
+        { grading: "manual", key: "part-1", label: "Part 1", pointValue: 1 },
+        { grading: "manual", key: "part-2", label: "Part 2", pointValue: 1 },
+      ],
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: world.student.studentId,
+      status: "SUBMITTED",
+    });
+    draftId = (await asInstructor().gradingDrafts.startManual({ submissionId: submission.id })).id;
+
+    // 0.1 + 0.2 is 0.30000000000000004 in floating point, which is what the rounding is for.
+    const draft = await asInstructor().gradingDrafts.get({ draftId });
+    const scores: Record<string, number> = { "Part 1": 0.1, "Part 2": 0.2 };
+    for (const section of draft.sections) {
+      await asInstructor().gradingDrafts.updateSection({
+        sectionId: section.id,
+        reportMarkdown: null,
+        scoreEarned: scores[section.label!]!,
+      });
+    }
+  });
+
+  it("cannot be approved when the score disagrees with the sections", async () => {
+    await asInstructor().gradingDrafts.updateSummary({
+      draftId,
+      summaryMarkdown: "## Score: 2/2\n\nGood work.",
+    });
+    await expect(
+      approveDraft({ draftId, approvedByProfileId: world.instructorId, client: tx() }),
+    ).rejects.toThrow(/summary says 2\/2 but the sections add up to 0.3\/2/);
+  });
+
+  it("is approved when it agrees, and the recorded score is rounded as the title is", async () => {
+    await asInstructor().gradingDrafts.updateSummary({
+      draftId,
+      summaryMarkdown: "## Score: 0.3/2\n\nGood work.",
+    });
+    await approveDraft({ draftId, approvedByProfileId: world.instructorId, client: tx() });
+
+    const submission = await tx().submission.findFirstOrThrow({
+      where: { studentId: world.student.studentId },
+      select: { finalScore: true, finalScorePossible: true },
+    });
+    expect(submission).toEqual({ finalScore: 0.3, finalScorePossible: 2 });
   });
 });
 

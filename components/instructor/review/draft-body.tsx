@@ -823,7 +823,7 @@ function ReleasedBody({
  * A round that went out, inside the card that released it, read-only.
  *
  * A keyed round is one document — the summary and every section with its score — composed the
- * same way the comment was, so what an instructor reads here is what the student read. A round
+ * same way the comment was, without the title line, because the card already shows the total. A round
  * from before sections were scored units is drawn section by section, each as the block of text
  * it was written as. A rule above every block but the first is what keeps them apart.
  *

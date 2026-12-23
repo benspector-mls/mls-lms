@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { handInMethodsFor, hasAcceptStep, taskIsSelfMarked } from "@/lib/assignments/spec";
+import { roundPoints, rowTotals } from "@/lib/grade/report-text";
 import { courseLessonsHref } from "@/lib/links";
 import type { AssignmentKind } from "@/lib/generated/prisma/enums";
 import {
@@ -1725,6 +1726,8 @@ interface FeedbackRound {
   sections: {
     sectionKey: string | null;
     label: string | null;
+    /** The heading the section is listed under, or null for a section that stands alone. */
+    heading: string | null;
     sectionType: string;
     reportMarkdown: string | null;
     scoreEarned: number | null;
@@ -1770,6 +1773,7 @@ function feedbackRounds(submission: Submission): FeedbackRound[] {
         {
           sectionKey: null,
           label: null,
+          heading: null,
           sectionType: "feedback",
           reportMarkdown: submission.feedbackMarkdown,
           scoreEarned: submission.finalScore,
@@ -1780,10 +1784,13 @@ function feedbackRounds(submission: Submission): FeedbackRound[] {
   ];
 }
 
-/** Null if any part is missing, because a partial sum is worse than no total. */
+/**
+ * Null if any part is missing, because a partial sum is worse than no total. Rounded by the rule
+ * the comment's title and the recorded score use, so this page states the figure they do.
+ */
 function sumOrNull(values: (number | null)[]): number | null {
   if (values.length === 0 || values.some((v) => v == null)) return null;
-  return values.reduce((total: number, v) => total + v!, 0);
+  return roundPoints(values.reduce((total: number, v) => total + v!, 0));
 }
 
 function FeedbackHistory({
@@ -1944,37 +1951,107 @@ function RoundComments({
  * A round's summary and sections. The summary opens the round; each section is scored and
  * reported separately, so they are headed separately — except where there is only one section
  * and no summary, which needs no heading to tell it apart from itself.
+ *
+ * Sections sharing a heading are listed under it, with the heading and its subtotal written once,
+ * at the heading's first appearance: the rule the pull request comment follows, so a fellow reads
+ * the same grouping in both places.
  */
 function RoundSections({ round }: { round: FeedbackRound }) {
   const summary = round.summaryMarkdown?.trim() ?? "";
   const single = round.sections.length === 1 && summary === "";
 
+  const headingOf = (section: FeedbackRound["sections"][number]) =>
+    section.heading?.trim() ? section.heading : null;
+  const groups = new Map<string, FeedbackRound["sections"]>();
+  for (const section of round.sections) {
+    const heading = headingOf(section);
+    if (heading !== null) groups.set(heading, [...(groups.get(heading) ?? []), section]);
+  }
+
+  const blocks: React.ReactNode[] = [];
+  const written = new Set<string>();
+  round.sections.forEach((section, index) => {
+    const heading = headingOf(section);
+    if (heading === null) {
+      blocks.push(
+        <RoundSection
+          key={section.sectionKey ?? `${section.sectionType}-${index}`}
+          section={section}
+          showHeader={!single}
+        />,
+      );
+      return;
+    }
+
+    if (written.has(heading)) return;
+    written.add(heading);
+    const members = groups.get(heading) ?? [];
+    const subtotal = rowTotals(
+      members.map((member) => ({
+        scoreEarned: member.scoreEarned,
+        scorePossible: member.scorePossible ?? 0,
+      })),
+    );
+    blocks.push(
+      <div key={`heading-${heading}`} className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-1">
+          <h4 className="font-semibold">{heading}</h4>
+          {subtotal.earned !== null && (
+            <span className="text-sm font-medium tabular-nums">
+              {subtotal.earned}/{subtotal.possible}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-5 pl-4">
+          {members.map((member, memberIndex) => (
+            <RoundSection
+              key={member.sectionKey ?? `${member.sectionType}-${memberIndex}`}
+              section={member}
+              showHeader
+            />
+          ))}
+        </div>
+      </div>,
+    );
+  });
+
   return (
     <div className="flex flex-col gap-5">
       {summary !== "" && <Markdown content={summary} />}
-      {round.sections.map((section, index) => (
-        <div key={section.sectionKey ?? `${section.sectionType}-${index}`} className="flex flex-col gap-2">
-          {!single && (
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h4 className="text-sm font-semibold">
-                {section.label ?? sectionLabel(section.sectionType)}
-              </h4>
-              {section.scoreEarned != null && (
-                <span className="text-sm tabular-nums text-muted-foreground">
-                  {section.scoreEarned}/{section.scorePossible}
-                </span>
-              )}
-            </div>
-          )}
-          {section.reportMarkdown ? (
-            <Markdown content={section.reportMarkdown} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No written feedback was recorded for this section.
-            </p>
+      {blocks}
+    </div>
+  );
+}
+
+/** One section of a round: its label and score, then what was written about it. */
+function RoundSection({
+  section,
+  showHeader,
+}: {
+  section: FeedbackRound["sections"][number];
+  showHeader: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {showHeader && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h5 className="text-sm font-semibold">
+            {section.label ?? sectionLabel(section.sectionType)}
+          </h5>
+          {section.scoreEarned != null && (
+            <span className="text-sm tabular-nums text-muted-foreground">
+              {section.scoreEarned}/{section.scorePossible}
+            </span>
           )}
         </div>
-      ))}
+      )}
+      {section.reportMarkdown ? (
+        <Markdown content={section.reportMarkdown} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No written feedback was recorded for this section.
+        </p>
+      )}
     </div>
   );
 }

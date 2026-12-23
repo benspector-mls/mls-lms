@@ -1,6 +1,7 @@
 import "server-only";
 
 import { effectiveSection } from "@/lib/grade/delivery";
+import { roundPoints } from "@/lib/grade/report-text";
 import { displayNameOf } from "@/lib/people";
 import { db, type Tx } from "@/lib/prisma";
 import { gradingQueueHref, studentAssignmentHref } from "@/lib/links";
@@ -106,8 +107,11 @@ export async function studentDigestLines(
     .filter((round) => feedbackIsUnread(round.submission))
     .map((round) => {
     const sections = round.sections.map(effectiveSection);
-    const finalScore = sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0);
-    const finalScorePossible = sections.reduce((total, s) => total + (s.scorePossible ?? 0), 0);
+    // Rounded as approval rounds the recorded score, so the digest states the same figure.
+    const finalScore = roundPoints(sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0));
+    const finalScorePossible = roundPoints(
+      sections.reduce((total, s) => total + (s.scorePossible ?? 0), 0),
+    );
     const { assignment } = round.submission;
 
       return {

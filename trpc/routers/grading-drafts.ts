@@ -32,6 +32,7 @@ import { pushesAfterHandIn } from "@/lib/grade/generate-document-report";
 import { NO_RULE_SET_MESSAGE } from "@/lib/rubrics/versions";
 import { ReportGenerationError } from "@/lib/grade/generate-report";
 import { ProviderError } from "@/lib/grade/provider";
+import { roundPoints } from "@/lib/grade/report-text";
 import { ReportValidationError } from "@/lib/grade/schema";
 import { createTRPCRouter, instructorProcedure } from "../init";
 
@@ -897,10 +898,12 @@ export const gradingDraftsRouter = createTRPCRouter({
             submission.assignment.scoredSections,
             restored.sections.map(effectiveSection),
           );
-          const finalScore = sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0);
-          const finalScorePossible = sections.reduce(
-            (total, s) => total + (s.scorePossible ?? 0),
-            0,
+          // Rounded as approval rounds it, so the restored grade states the figure its title does.
+          const finalScore = roundPoints(
+            sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0),
+          );
+          const finalScorePossible = roundPoints(
+            sections.reduce((total, s) => total + (s.scorePossible ?? 0), 0),
           );
 
           grade = {

@@ -55,9 +55,10 @@ export function isKeyedRound(draft: { sections: { sectionKey: string | null }[] 
 }
 
 /**
- * The comment a keyed round posts, as the student will read it, from the round's effective
- * values. A heading is the section's own, with the declaration's, by key, for a round stored
- * before sections carried theirs.
+ * The text of a keyed round as the review screen shows it, from the round's effective values:
+ * the comment the round posts, without the title line that states the total, because the screen
+ * shows the total beside it. A heading is the section's own, with the declaration's, by key, for
+ * a round stored before sections carried theirs.
  */
 export function roundDocument(draft: Draft, declared: readonly DeclaredSection[]): string {
   const headingOf = new Map(declared.map((unit) => [unit.key, unit.heading]));
@@ -70,7 +71,11 @@ export function roundDocument(draft: Draft, declared: readonly DeclaredSection[]
     scorePossible: section.scorePossible ?? 0,
     feedbackMarkdown: effectiveReport(section) ?? "",
   }));
-  return composeRound({ summaryMarkdown: effectiveSummary(draft) ?? "", sections });
+  return composeRound({
+    summaryMarkdown: effectiveSummary(draft) ?? "",
+    sections,
+    withTitle: false,
+  });
 }
 
 /**

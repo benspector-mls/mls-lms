@@ -23,7 +23,7 @@ import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, panelSurface } from "@/components/ui/card";
-import { composeRound, rowTotals, statedScoreInText } from "@/lib/grade/report-text";
+import { composeRound, roundPoints, rowTotals, statedScoreInText } from "@/lib/grade/report-text";
 import {
   completionMeta,
   formatDateTime,
@@ -601,8 +601,9 @@ export function DraftEditor({
     ),
   );
 
-  const totalEarned = rows.reduce((sum, row) => sum + (scores[row.key] ?? 0), 0);
-  const totalPossible = rows.reduce((sum, row) => sum + (row.scorePossible ?? 0), 0);
+  // Rounded by the rule the comment's title and the recorded score use, so all three agree.
+  const totalEarned = roundPoints(rows.reduce((sum, row) => sum + (scores[row.key] ?? 0), 0));
+  const totalPossible = roundPoints(rows.reduce((sum, row) => sum + (row.scorePossible ?? 0), 0));
   const isComplete = meetsCompletionThreshold(totalEarned, totalPossible, completionThreshold);
 
   const dirtyKeys = rows
@@ -642,6 +643,26 @@ export function DraftEditor({
 
     return [{ key: row.key, label: row.label, stated, recorded, possible }];
   });
+
+  /*
+    The summary, against the total, by the same rule approval applies to it. Only once every box
+    holds a number: before then the total is not yet a score anyone chose.
+  */
+  const statedInSummary = hasSummary ? statedScoreInText(summary) : null;
+  if (
+    statedInSummary &&
+    rows.every((row) => (scores[row.key] ?? null) !== null) &&
+    statedInSummary.possible === totalPossible &&
+    statedInSummary.earned !== totalEarned
+  ) {
+    mismatches.push({
+      key: "summary",
+      label: "Summary",
+      stated: statedInSummary,
+      recorded: totalEarned,
+      possible: totalPossible,
+    });
+  }
 
   const faults = [
     ...new Set([...(draft?.flags ?? []), ...rows.flatMap((row) => row.stored?.flags ?? [])]),
@@ -767,8 +788,12 @@ export function DraftEditor({
     writeReport(key, saved.report);
   }
 
-  /** The comment as it will be posted, from what is on the screen. */
+  /**
+   * The comment as it will be posted, from what is on the screen, without the title line that
+   * states the total: the bar beneath already shows the total, from the same boxes.
+   */
   const composed = composeRound({
+    withTitle: false,
     summaryMarkdown: hasSummary ? summary : "",
     sections: rows
       .filter((row) => !row.legacy)

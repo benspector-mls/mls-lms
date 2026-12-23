@@ -22,7 +22,7 @@ import {
   type DeliveryOutcome,
   type EffectiveSection,
 } from "./delivery";
-import { composeRound, statedScoreInText } from "./report-text";
+import { composeRound, roundPoints, statedScoreInText } from "./report-text";
 
 /**
  * Approving a grading draft: the moment a draft stops being a suggestion and becomes
@@ -363,9 +363,29 @@ export async function approveDraft(params: {
   }
 
   // Summed across sections, because each is graded against its own rubric and its own
-  // point value. This is the number the gradebook holds.
-  const finalScore = sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0);
-  const finalScorePossible = sections.reduce((total, s) => total + (s.scorePossible ?? 0), 0);
+  // point value. This is the number the gradebook holds, rounded by the rule the comment's title
+  // uses, so the pull request and the gradebook state the same figure.
+  const finalScore = roundPoints(sections.reduce((total, s) => total + (s.scoreEarned ?? 0), 0));
+  const finalScorePossible = roundPoints(
+    sections.reduce((total, s) => total + (s.scorePossible ?? 0), 0),
+  );
+
+  // The same check for the summary, against the round's total. The summary is where an instructor
+  // writes about the whole submission, so a score line typed there reads as the grade, and the
+  // comment's title already states the total beside it. A line out of some other total is a part
+  // score, as on a section, and is the instructor's to keep.
+  const statedInSummary = summaryMarkdown ? statedScoreInText(summaryMarkdown) : null;
+  if (
+    statedInSummary &&
+    statedInSummary.possible === finalScorePossible &&
+    statedInSummary.earned !== finalScore
+  ) {
+    throw new ApprovalError(
+      `The summary says ${statedInSummary.earned}/${statedInSummary.possible} but the ` +
+        `sections add up to ${finalScore}/${finalScorePossible}. Change whichever is wrong — ` +
+        `the student reads the summary and the gradebook reads the sections.`,
+    );
+  }
 
   if (finalScorePossible <= 0) {
     throw new ApprovalError(

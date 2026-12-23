@@ -53,8 +53,12 @@ export function rowTotals(rows: Pick<ReportSection, "scoreEarned" | "scorePossib
  * Rounded to two decimal places, because half points are added together in floating point and
  * 0.1 + 0.2 is not 0.3. A student reading "17.499999999999996/25" would rightly distrust the
  * rest of the report.
+ *
+ * Exported so that every total of a round's sections is rounded by this one rule: the report's
+ * title, the total on the review screen, and the score approval records. Rounded in one place and
+ * not another, the pull request would say 0.3 where the gradebook says 0.30000000000000004.
  */
-function roundPoints(points: number): number {
+export function roundPoints(points: number): number {
   return Math.round(points * 100) / 100;
 }
 
@@ -106,16 +110,24 @@ const REPORT_TITLE = "Score Report";
  * A section with no heading that follows a headed group is written after a `---` rule. Without
  * the rule a reader would take the section for the last member of the group above it, whose
  * subtotal does not include it.
+ *
+ * `withTitle: false` leaves out the title line, for the review screen, which shows the total in
+ * its own bar beneath the sections. Only the comment posted to a pull request needs the total
+ * written into the text, because Markdown is all a pull request comment has.
  */
 export function composeRound(params: {
   summaryMarkdown: string;
   sections: ReportSection[];
+  withTitle?: boolean;
 }): string {
   const sections = params.sections.map((section) =>
     section.heading?.trim() ? section : { ...section, heading: null },
   );
   const total = rowTotals(sections);
-  const blocks: string[] = [`# ${REPORT_TITLE}: ${scoreText(total.earned, total.possible, true)}`];
+  const blocks: string[] =
+    params.withTitle === false
+      ? []
+      : [`# ${REPORT_TITLE}: ${scoreText(total.earned, total.possible, true)}`];
 
   const summary = params.summaryMarkdown.trim();
   if (summary) blocks.push(summary, "---");

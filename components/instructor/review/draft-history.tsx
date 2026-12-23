@@ -9,6 +9,7 @@
 
 import { ChevronDown, ExternalLink, GitPullRequest } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { roundPoints } from "@/lib/grade/report-text";
 import { formatRelative, shortSha } from "@/lib/status";
 import { ReleasedRound } from "@/components/instructor/review/draft-body";
 import { DeleteRound } from "@/components/instructor/review/delete-round";
@@ -57,8 +58,12 @@ export function DraftHistory({
   return (
     <div className="flex flex-col gap-2">
       {drafts.map((entry) => {
-        const earned = entry.sections.reduce((sum, s) => sum + (effectiveScore(s) ?? 0), 0);
-        const possible = entry.sections.reduce((sum, s) => sum + (s.scorePossible ?? 0), 0);
+        const earned = roundPoints(
+          entry.sections.reduce((sum, s) => sum + (effectiveScore(s) ?? 0), 0),
+        );
+        const possible = roundPoints(
+          entry.sections.reduce((sum, s) => sum + (s.scorePossible ?? 0), 0),
+        );
         const commentUrl = postedCommentUrl(submission, entry);
 
         return (

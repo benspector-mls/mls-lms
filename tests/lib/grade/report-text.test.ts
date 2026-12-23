@@ -130,6 +130,15 @@ describe("composeRound", () => {
     expect(text).toContain("**`getAll()` returns a copy: 0.5/1**");
   });
 
+  it("leaves out the title for the review screen, which shows the total in its own bar", () => {
+    const text = composeRound({
+      summaryMarkdown: "Good work.",
+      sections: [section()],
+      withTitle: false,
+    });
+    expect(text).toBe("Good work.\n\n---\n\n**Question 1: calculate_area: 3/3**");
+  });
+
   it("treats a blank heading as none", () => {
     const text = composeRound({ summaryMarkdown: "", sections: [section({ heading: "  " })] });
     expect(text).toBe("# Score Report: 3/3 = 100%\n\n**Question 1: calculate_area: 3/3**");

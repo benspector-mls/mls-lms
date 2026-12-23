@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { roundPoints } from "@/lib/grade/report-text";
 import { useTRPC } from "@/trpc/client";
 import {
   type Draft,
@@ -59,8 +60,12 @@ export function DeleteRound({
   const isNewest = released[0]?.id === round.id;
   const restored = isNewest ? (released[1] ?? null) : null;
 
-  const restoredEarned = restored?.sections.reduce((sum, s) => sum + (effectiveScore(s) ?? 0), 0);
-  const restoredPossible = restored?.sections.reduce((sum, s) => sum + (s.scorePossible ?? 0), 0);
+  // Rounded as `deleteReleased` rounds the grade it records, so the dialog states that figure.
+  const restoredEarned =
+    restored &&
+    roundPoints(restored.sections.reduce((sum, s) => sum + (effectiveScore(s) ?? 0), 0));
+  const restoredPossible =
+    restored && roundPoints(restored.sections.reduce((sum, s) => sum + (s.scorePossible ?? 0), 0));
 
   const remove = useMutation(
     trpc.gradingDrafts.deleteReleased.mutationOptions(

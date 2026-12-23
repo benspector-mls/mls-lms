@@ -17,6 +17,7 @@ import {
   assertKindImplemented,
   declaredUnits,
   hasUnconvertedSections,
+  inDeclaredOrder,
   readSections,
   retiredUnits,
 } from "@/lib/assignments/spec";
@@ -171,9 +172,13 @@ const studentWorkSelect = {
       summaryMarkdown: true,
       editedSummaryMarkdown: true,
       sections: {
+        // Stable, so a section the assignment no longer declares — which `inDeclaredOrder` sorts
+        // to the end — sits in the same place on every read.
+        orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
         select: {
           sectionKey: true,
           label: true,
+          heading: true,
           sectionType: true,
           reportMarkdown: true,
           scoreEarned: true,
@@ -608,6 +613,8 @@ export const assignmentsRouter = createTRPCRouter({
         },
         select: {
           ...assignmentFields,
+          // For the order and headings of a round's sections, and removed before the response.
+          scoredSections: true,
           submissions: {
             // Scoped to the caller so a student never sees another student's
             // submission through this procedure.
@@ -769,7 +776,7 @@ export const assignmentsRouter = createTRPCRouter({
         readerId: ctx.profile.id,
       });
 
-      return assignments.map((assignment) => ({
+      return assignments.map(({ scoredSections, ...assignment }) => ({
         ...assignment,
         /*
           The deadline the caller is working to, beside the assignment's own — the same pair
@@ -833,7 +840,25 @@ export const assignmentsRouter = createTRPCRouter({
               headSha: draft.headSha,
               /** The summary the student reads first, or null on a round written before rounds had one. */
               summaryMarkdown: draft.editedSummaryMarkdown ?? draft.summaryMarkdown,
-              sections: draft.sections.map(effectiveSection),
+              /*
+                In the order the assignment declares them. Rows carry no order of their own, and
+                editing a section rewrites its row, which moves it to wherever Postgres puts it.
+
+                A heading is the section's own, with the declaration's by key for a round stored
+                before sections carried theirs: the fallback approval uses, so this page groups a
+                round as its comment does.
+              */
+              sections: inDeclaredOrder(
+                scoredSections,
+                draft.sections.map(effectiveSection).map((section) => ({
+                  ...section,
+                  heading:
+                    section.heading ??
+                    declaredUnits(scoredSections).find((unit) => unit.key === section.sectionKey)
+                      ?.heading ??
+                    null,
+                })),
+              ),
             })),
           };
         }),
