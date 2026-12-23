@@ -32,6 +32,9 @@ import { useTRPC } from "@/trpc/client";
  *
  * **Skills can be suggested.** "Suggest skills" asks the model for the skills of each section, which
  * the instructor confirms: a suggestion is shown beside the picker until it is taken or replaced.
+ * The button appears only once the form names a template or a rubric to read. From section names
+ * alone, a label such as "Part 1" gives the model nothing to go on, yet it still returns a skill
+ * and a reason, which an instructor could take for a reading of the assignment.
  *
  * **A heading is written once, above the sections under it.** Each section still stores its
  * heading as text, which is what the comment groups by; the list draws a run of sections sharing
@@ -146,7 +149,7 @@ export function SectionList({
   title: string;
   /** The template whose tests a section may choose from, or null for a kind with no repository. */
   template: { templateRepo: string; templateRef: string | null } | null;
-  /** What skills are suggested from, or null when the assignment names nothing to read. */
+  /** What skills are suggested from, or null when the assignment names nothing to read, which hides "Suggest skills". */
   suggestSource: SuggestSource | null;
   /** For each section key, how many submissions have a review, released or waiting, that scored it. */
   reviewedBySection: Readonly<Record<string, number>>;
@@ -332,7 +335,7 @@ export function SectionList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {skillGroups.length > 0 && sections.length > 0 && (
+        {skillGroups.length > 0 && sections.length > 0 && suggestSource !== null && (
           <Button
             type="button"
             variant="outline"
@@ -350,15 +353,13 @@ export function SectionList({
                 // The same template or rubric "Suggest structure" reads, so the model tags what
                 // each section asks for and not only its name.
                 source:
-                  suggestSource === null
-                    ? null
-                    : suggestSource.kind === "rubric"
-                      ? suggestSource
-                      : {
-                          kind: "template",
-                          templateRepo: suggestSource.templateRepo,
-                          instructionsPath: suggestSource.instructionsPath,
-                        },
+                  suggestSource.kind === "rubric"
+                    ? suggestSource
+                    : {
+                        kind: "template",
+                        templateRepo: suggestSource.templateRepo,
+                        instructionsPath: suggestSource.instructionsPath,
+                      },
               })
             }
           >

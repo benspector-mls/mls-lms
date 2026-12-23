@@ -112,25 +112,75 @@ The one refusal is a **competency group that still holds competencies**, which s
 
 ### Writing the skills taxonomies
 
-**Admin → Skills** holds one taxonomy per fellowship: Software Engineering and Data Analytics, each a list of groups — Technical Reasoning, Implementation, Verification and Quality Control, and so on — and under each group the skills an assignment's sections are tagged with. A skill can hold **sub-skills**, which name one thing a fellow does inside it: Python Programming holds "Writing a guard clause", "Writing an accumulator" and about forty more. Each skill has a name, a canonical id such as `reading-a-traceback`, and a definition saying what a fellow can do when they have it. **Add a group** sits at the top of a taxonomy. **Add a skill** on a group's line opens a form whose **Parent skill** choice makes the new skill a sub-skill of one of the group's skills. **Rename** turns a group's name into a text box in place. The pencil on a skill or sub-skill opens the same form to change its name, id or definition, or to move it: another **Group**, another **Parent skill**, or none. A move carries the skill's past scores with it, so they stop counting toward the parent and group it leaves and start counting toward the ones it joins, and the form says which before you save. A skill that holds sub-skills cannot become a sub-skill, and moving it to another group takes its sub-skills along. The trash icon asks before it deletes, and a skill that holds sub-skills is deleted only after they are. The lists were seeded from the taxonomy documents in the curriculum repository, and the Skills tabs read whatever is here.
+**Admin → Skills** holds one taxonomy per fellowship: Software Engineering and Data Analytics. Each taxonomy is a list of groups — Technical Reasoning, Implementation, Verification and Quality Control, and so on — and under each group are the skills that an assignment's sections are tagged with. The lists were seeded from the taxonomy documents in the curriculum repository, and the Skills tabs read whatever is here.
 
-**Editing this changes no grade.** The tabs read scores from approved reports when they open, so renaming a skill renames it on every tab at once. A skill that an assignment's section names cannot be deleted until that section is tagged with something else, because deleting it would silently drop every fellow's scores on that section from the tabs; the screen says which assignments, and how many. A group is deleted only once it is empty.
+A skill can hold **sub-skills**, which name one thing a fellow does inside it: Python Programming holds "Writing a guard clause", "Writing an accumulator" and about forty more. Each skill has:
+
+- a name
+- a canonical id, such as `reading-a-traceback`
+- a definition, which says what a fellow can do when they have the skill
+
+#### Adding, renaming and moving skills
+
+- **Add a group** sits at the top of a taxonomy.
+- **Add a skill** on a group's line opens a form. Its **Parent skill** choice makes the new skill a sub-skill of one of the group's skills.
+- **Rename** turns a group's name into a text box in place.
+- The pencil on a skill or sub-skill opens the same form, to change its name, id or definition, or to move it to another **Group**, to another **Parent skill**, or to no parent.
+
+A move carries the skill's past scores with it, so they stop counting toward the parent and group it leaves and start counting toward the ones it joins. The form says which before you save. A skill that holds sub-skills cannot become a sub-skill, and moving it to another group takes its sub-skills along.
+
+**Editing this changes no grade.** The tabs read scores from approved reports when they open, so renaming a skill renames it on every tab at once.
+
+#### Deleting a skill or a group
+
+The trash icon asks before it deletes. A skill that holds sub-skills is deleted only after its sub-skills are.
+
+A skill that an assignment's section names cannot be deleted until that section is tagged with something else, because deleting it would silently drop every fellow's scores on that section from the tabs. The screen says which assignments, and how many. A group is deleted only once it is empty.
 
 ### Writing the coaching form
 
-**Admin → Coaching forms** is what a coaching session is run through: the sections of the form, the questions in each, and the parts of the fellow's record the form shows beside them. One set of forms for the school, used by every program, so next year's program runs the same conversation without anybody rebuilding it.
+**Admin → Coaching forms** is what a coaching session is run through: the sections of the form, the questions in each, and the parts of the fellow's record the form shows beside them. One set of forms serves the school and is used by every program, so next year's program runs the same conversation without anybody rebuilding it.
 
-**Keep more than one form if the term calls for it** — a first-session form, a mid-term one — and mark one as the **default**, which is the form a session starts from unless the coach picks another. **Duplicate** a form to start a variant from it rather than from nothing. Open a form to write it: sections, each with a title and an optional caption, and in each section the items in order. **Drag** a section or an item by its handle to move it. A question is **short text**, **long text**, a **scale** between two ends you name, a **single choice** or **multiple choice** from options you list one per line, or a **yes or no**; each has a prompt and an optional caption under it. The **temperature check** is its own item, always 1 to 10 and coloured by band, and a form holds at most one, because the record's session list, the Fellows screen's Coaching tab, the CSV export and Themes all read it. A **data panel** draws part of the record where you place it: the fellow's discussion topics (on a draft only), their goals with the conversation under each, their GCF history, or their attendance calendar with the term's figures above it. **Change an item's kind** from the select on its row: the words, the caption and both switches stay, the options stay between the two choice kinds, and whatever the new kind needs starts fresh. **Duplicate** an item to get a copy right under it, ready to reword.
+#### Keeping more than one form
 
-**Two switches on every question decide who else reads the answer.** **Shared with the fellow after the session is completed** puts the question and the coach's answer on the fellow's coaching history beside the snapshot; everything else stays staff-only. **Show on the Fellows Coaching tab** makes the answer a column on that tab, under a short heading you give it, so the questions you want to scan across a whole cohort are the ones that appear there. The school's standard form marks its five check-in prompts for the tab and shares nothing.
+**Keep more than one form if the term calls for it**, such as a first-session form and a mid-term one. Mark one as the **default**, which is the form a session starts from unless the coach picks another. **Duplicate** a form to start a variant from it rather than from nothing.
+
+#### Sections and items
+
+Open a form to write it. A form is a list of sections, each with a title and an optional caption, and each section holds its items in order. **Drag** a section or an item by its handle to move it. An item is one of three things:
+
+- **A question**, with a prompt and an optional caption under it. A question is **short text**, **long text**, a **scale** between two ends you name, a **single choice** or **multiple choice** from options you list one per line, or a **yes or no**.
+- **The temperature check**, which is always 1 to 10 and colored by band. A form holds at most one, because the record's session list, the Fellows screen's Coaching tab, the CSV export and Themes all read it.
+- **A data panel**, which draws part of the record where you place it: the fellow's discussion topics (on a draft only), their goals with the conversation under each, their GCF history, or their attendance calendar with the term's figures above it.
+
+**Change an item's kind** from the select on its row. The words, the caption and both switches stay, the options stay between the two choice kinds, and whatever the new kind needs starts fresh. **Duplicate** an item to get a copy right under it, ready to reword.
+
+#### Who reads each answer
+
+Two switches on every question decide who else reads the answer:
+
+- **Shared with the fellow after the session is completed** puts the question and the coach's answer on the fellow's coaching history beside the snapshot. Every answer without it stays staff-only.
+- **Show on the Fellows Coaching tab** makes the answer a column on that tab, under a short heading you give it, so the questions you want to scan across a whole cohort are the ones that appear there.
+
+The school's standard form marks its five check-in prompts for the tab and shares nothing.
+
+#### Saving, and what a change does to sessions
 
 **Save writes the whole form at once.** Until you press it, nothing has changed for anyone, which is why a half-written question is safe to leave open. If somebody else saved the same form while you had it open, your save is refused and asks you to reload, rather than silently overwriting theirs.
 
-**Editing a form cannot change a session.** A session copies the form it was started with, so rewording, reordering, or deleting a form leaves every session already begun exactly as it was — the screen says so beside the controls that would otherwise look dangerous. Deleting the default form only means that starting a session asks which form to use every time, until another is made the default.
+**Editing a form cannot change a session.** A session copies the form it was started with, so rewording, reordering, or deleting a form leaves every session already begun exactly as it was. The screen says so beside the controls that would otherwise look dangerous. Deleting the default form only means that starting a session asks which form to use every time, until another is made the default.
 
 ### Copying the lessons from GitHub
 
-**Admin → Lessons** lists the curricula courses can show: each a GitHub repository written for GitBook, such as the software engineering curriculum. **Add** one with a name, its repository as `owner/repo`, and a branch if it should not be the default. The LMS copies every curriculum from GitHub every 15 minutes. After pushing an edit that should not wait, press **Sync now** on its row: the lessons update at once, and the row lists anything to fix — a page the table of contents links that does not exist, an image a lesson shows that is not in the repository, or a GitBook block the LMS cannot draw, which fellows would otherwise see as plain text. A curriculum no course shows can be removed; one a course shows cannot, until its courses choose another.
+**Admin → Lessons** lists the curricula courses can show: each a GitHub repository written for GitBook, such as the software engineering curriculum. **Add** one with a name, its repository as `owner/repo`, and a branch if it should not be the default.
+
+The LMS copies every curriculum from GitHub every 15 minutes. After pushing an edit that should not wait, press **Sync now** on its row. The lessons update at once, and the row lists anything to fix:
+
+- a page the table of contents links that does not exist
+- an image a lesson shows that is not in the repository
+- a GitBook block the LMS cannot draw, which fellows would otherwise see as plain text
+
+A curriculum no course shows can be removed; one a course shows cannot, until its courses choose another.
 
 ### Reaching every program
 
@@ -164,7 +214,14 @@ This is remembered by your browser, so it is per computer rather than per accoun
 
 **Press a column's heading to sort the rows by it**, and press it again to reverse it. A fellow with nothing in that column, such as no score yet or no GitHub account, sits at the bottom whichever way the column points, and fellows who tie on the column are in name order.
 
-**Sort sorts by up to three columns at once.** The button sits beside **Full screen** above the gradebook's tabs, the Performance, Coaching and Trends tabs of the Fellows screen, The whole term on the Attendance screen, and a check's attempts page. Each row of the panel is one column with its own direction, and you drag the rows into order: the first column decides the order, and each column below it orders only the fellows who tie on the columns above. Sorting by Missing and then Handed in late, for example, puts the fellows with the most missing work first, and among fellows with the same number missing, the ones who handed in the most late. **Reset sorting** returns the table to the order it opened in. Where a screen has a second table beneath, such as removed fellows, both tables follow the same sort.
+**Sort sorts by up to three columns at once.** The button sits beside **Full screen** above these tables:
+
+- the gradebook's tabs
+- the Performance, Coaching and Trends tabs of the Fellows screen
+- The whole term on the Attendance screen
+- a check's attempts page
+
+Each row of the Sort panel is one column with its own direction, and you drag the rows into order. The first column decides the order, and each column below it orders only the fellows who tie on the columns above. Sorting by Missing and then Handed in late, for example, puts the fellows with the most missing work first, and among fellows with the same number missing, the ones who handed in the most late. **Reset sorting** returns the table to the order it opened in. Where a screen has a second table beneath, such as removed fellows, both tables follow the same sort.
 
 **Pressing a heading keeps a sort of several columns.** Pressing a column that is already in the sort reverses that column and leaves the others in place. Pressing any other column replaces the whole sort with that one column, so when the sort holds more than one column, the screen names the columns it would replace and asks first.
 
@@ -172,21 +229,29 @@ The roster has no Sort button, and each of its tables is sorted by its own headi
 
 ### Starting a program, and adding its courses
 
-**New program** on the Programs screen asks for three things: a name, a **term** — when it starts, in whatever words you use — and which **fellowship** it is a run of. The name and the term both, because a school runs several programs a year and each program runs every year, so either alone would not say which one you meant. A program is created **empty**.
+#### Creating the program
+
+**New program** on the Programs screen asks for three things: a name, a **term** — when it starts, in whatever words you use — and which **fellowship** it is a run of. The form asks for both the name and the term because a school runs several programs a year and each program runs every year, so either alone would not say which one you meant. A program is created **empty**.
 
 **The fellowship decides which competencies its fellows set goals against**, and nothing else. Unlike the name and the term it can be changed later, from the program's Settings screen; goals already set keep the wording they were built on, so nobody's record changes underneath them.
 
 The first thing a new program needs is its roster: who you are expecting, and the join link to send them. The courses come next.
 
+#### Adding a course
+
 **New course** on the program's Settings screen asks for a name and a **short name** — a few characters that go at the front of every repository the course generates, so `fse-f26-swe-1-4-loops-jsmith` sits beside next spring's `fse-s27-…`. One is suggested from the course name and the program; edit it if you would rather read something else across forty repository names.
 
-**The short name is settled when the course is created and cannot be changed afterwards**, because the repositories are already named after it and renaming here would not rename theirs. That is why creating a course has a review step. Its Settings screen shows it, an example repository name built from it, and how many repositories already carry it.
+**The short name is settled when the course is created and cannot be changed afterwards**, because the repositories are already named after it and renaming here would not rename theirs. That is why creating a course has a review step. The course's Settings screen shows the short name, an example repository name built from it, and how many repositories already carry it.
 
 **The course's name, on the other hand, can be changed whenever you like** — the two controls sit next to each other on that screen for exactly that reason. The name is what fellows see in their sidebar, what every heading says, and what a subscribed calendar puts beside each deadline, and nothing in the application matches on it. The short name below it is in the name of forty repositories on GitHub, and changing it here would rename none of them.
 
+#### Copying last year's course
+
 **You can copy last year's course.** Choose any course you instruct — in any program, which is the ordinary case — and its modules and assignments are copied across, **unpublished and with the dates cleared**, so you set the new year's due dates rather than inheriting last year's.
 
-**A new course arrives unpublished, and that is deliberate.** Everybody on the program's roster is already a student of every course in it, so publishing is what decides which ones they can find yet. A course beginning in March stays out of sight until you publish it, and **Hide from fellows** takes it back out. That is not the same as archiving: archiving is for a course that has *finished*, and a course somebody spent nine months on must not read as one that never began.
+#### Publishing a course
+
+**A new course arrives unpublished, and that is deliberate.** Everybody on the program's roster is already a student of every course in it, so publishing is what decides which courses they can find yet. A course beginning in March stays out of sight until you publish it, and **Hide from fellows** takes it back out. Hiding is not the same as archiving: archiving is for a course that has *finished*, and a course somebody spent nine months on must not read as one that never began.
 
 ### Modules, and the order the course is taught in
 
@@ -198,15 +263,13 @@ A module cannot be removed while an assignment is still in it. Move or remove th
 
 ### Writing an assignment
 
-**Add assignment**, from inside the module, project, or assessment it belongs to on the **Coursework** screen. The form opens with that unit already chosen — its heading says which, and **Belongs to** is set to it — so pressing the button inside a unit is the whole of answering "where does this go". The field stays changeable, so reaching for the wrong one is fixed on the form rather than by going back.
+**Add assignment**, from inside the module, project, or assessment it belongs to on the **Coursework** screen. The form opens with that unit already chosen — its heading says which, and **Belongs to** is set to it — so pressing the button inside a unit is the whole of answering "where does this go". The field stays changeable, so reaching for the wrong unit is fixed on the form rather than by going back.
 
 Every assignment belongs to a unit and has a title, a point value, a due date, and a **completion threshold** — the share of the points that counts as complete, 75 percent by default, matching the program's Complete/Incomplete policy. The threshold is set under **How it is graded**, and changing it on an assignment that already has grades re-marks every graded submission against the new threshold.
 
-**Four kinds, and the kind cannot be changed once the assignment exists**, because changing it would change what its existing submissions are. How a self-directed assignment is handed in *can* be changed afterwards, which is what lets you open an existing assignment up to a second format.
+#### The four kinds of assignment
 
-**Handed in by** is the other choice that cannot be taken back. Leave it on **Each student, on their own** for ordinary work, or pick a **team set** and the assignment becomes one piece of work per team, with one grade shared by everybody on it. Any kind can be team work — a repository, a document, a file, a link. The readout under the picker says how many teams the set holds and how many fellows are on none of them, because a fellow on no team has nothing to accept.
-
-It is editable up to the moment you publish and fixed afterwards. Turning it on later would mean deciding whose work survives among students who had already handed in separately; turning it off would leave everybody but one member holding a grade whose feedback belonged to somebody else's submission. Neither is a decision this form should make quietly, so it makes neither.
+**There are four kinds, and the kind cannot be changed once the assignment exists**, because changing it would change what its existing submissions are. How a self-directed assignment is handed in *can* be changed afterwards, which is what lets you open an existing assignment up to a second format.
 
 | Kind             | How it reaches the student                                                                                | How they hand it back                                              | How it is graded                        |
 | ---------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------- |
@@ -215,36 +278,143 @@ It is editable up to the moment you publish and fixed afterwards. Turning it on 
 | **Link or file** | Nothing is handed out; the assignment is the instructions                                                 | A link to work made anywhere — Canva, Loom, Figma, a deployed site — or a file into private storage, or either, as you choose | By hand, or a drafted report you review |
 | **Task**         | Nothing is handed out; the task is something to do, such as setting up a laptop or joining Slack          | Nothing is handed in; the task is marked done                      | Done or not done, worth one point       |
 
-**Every section is one scored unit, and a section can be tagged with skills.** An assignment's sections are the things that get a score: each question of a short response, each exercise of a coding assignment, each checklist item of a project, each criterion of a hand-graded rubric. The sections list shows one line per section — its label, its points, and **Skill Assessed**, which holds the skills from your program's taxonomy that the section is evidence of. The picker lists every skill under its group, with a skill's sub-skills beneath it, and each has a box to tick, so an exercise that asks for a guard clause and an accumulator is tagged with both. A search box narrows the list. A section with nothing ticked counts toward no skill. Labels and headings are whatever you type; there is no section type to choose. A heading is written once, as a row above the sections under it: **Add a heading above** on a section starts a new group from that section, the heading's name is typed in its row, and removing the row leaves its sections under the heading above. The arrows on a section or a heading row move it up or down, and a section moved past a heading row joins that group. The report groups sections by their heading. Only a repository assignment has tests, so a document, file or link assignment is never offered them. A section's **Tests** are the tests from the template's suite that count toward it alone, ticked from a list: every test the template declares, under its file and its describe block, with a search box and a box on each block that ticks every test in it. A test another section has chosen says so beside its name and stays tickable. With none ticked the whole suite counts toward the section.
+#### Team work
 
-**Suggest structure**, beneath the Rubric picker in **How it is graded**, asks the model to read the assignment once and suggest everything below it that can be read from the assignment: the instructions file, the files graded, the sections, the skills each section is evidence of, and the tests that count toward each section. For a repository assignment it reads the template's instructions file and other Markdown files, its test files, its starter code under `src/`, and the list of every file; the answer key is not read. For a document, file or link assignment it reads the rubric you chose and suggests the sections and their skills. Where the instructions break a part of the assignment into rows that each carry points, such as a rubric table under each ticket of a project, each row becomes its own section under a heading named for that part, and a row that names its skills gives its section those skills. Rows that take points away, such as craft deductions, are left out. The proposal appears under the button: the instructions file, with the one chosen now beside it where they differ, each section with its points, skills and number of tests, the files that would be graded with the ones that are new marked "added", any files that would stop being graded, and notes such as a file that was too large to read. Nothing changes until you press **Use this structure**. A suggestion with the same name as a section already in the list keeps that section's earlier reviews, and keeps its skills where it has any; the model's skills fill sections that have none. Suggested files are always files the template holds, never the given tests, and a suggestion that names no files leaves Files graded as it is. "Files created by the student" is never turned on by a suggestion. Where the assignment has a test runner, each suggested section arrives with the tests named after its function already ticked. A test whose name does not say which section it checks, such as "returns true for 4", is then placed by the model, which reads the test files and the instructions to work out the section. A test matched by name is never moved. The notes say which sections had tests chosen by reading, so you can check them, and name any test that was matched with no section. Edit the result as you like.
+**Handed in by** is the other choice that cannot be taken back. Leave it on **Each student, on their own** for ordinary work, or pick a **team set** and the assignment becomes one piece of work per team, with one grade shared by everybody on it. Any kind can be team work — a repository, a document, a file, a link. The readout under the picker says how many teams the set holds and how many fellows are on none of them, because a fellow on no team has nothing to accept.
 
-**Removing a section that has been graded retires it.** A review that scored the section still shows that score, so the section cannot disappear from the assignment's record. The remove button on such a section reads **Retire** and says how many submissions were graded on it. A retired section is no longer graded and does not count toward the assignment's points. It moves to the **Retired sections** line under the list, which opens to show each one with a **Restore** button. A section no review has scored is deleted outright. Renaming a section or a heading rewrites the name on every earlier review, so old and new reports read the same.
+**Handed in by** is editable up to the moment you publish and fixed afterwards. Turning team work on later would mean deciding whose work survives among students who had already handed in separately. Turning it off would leave everybody but one member holding a grade whose feedback belonged to somebody else's submission. Neither is a decision this form should make quietly, so it makes neither.
 
-**Suggest skills**, above the sections list, asks the model for skills alone and shows its suggestion with a reason beside each picker. Use it to tag sections you wrote by hand, or to tag again after the taxonomy gains skills, since Suggest structure never replaces a tag a section already has. A section's name says which part of the assignment it is and nothing about what it asks for, so the model also reads the assignment: for a repository assignment the instructions file and the template's other Markdown files, its test files, and the starter code under `src/`; for a document, file or link assignment the chosen rubric. The answer key is not read. A message says so when a file was too large to read or the template could not be reached, and the suggestions are then made from what was read. Where a skill holds sub-skills, the model suggests the sub-skills the section scores. Nothing is tagged until you press **Use** on a suggestion or **Use every suggestion**. To tag several sections at once by hand, tick them and choose their skills in the bar that appears; the choice replaces whatever those sections were tagged with.
+#### Repository assignments
 
-**Re-tagging a section that has already been graded** asks one question when you save: whether the rounds graded under it should follow the new skills. Each round keeps a copy of the skills its sections were graded as evidence of, which is what the Skills tabs read. **Apply to graded rounds** rewrites that copy, which is right when the old tag was a mistake; **Keep them as graded** leaves past rounds where they were and only new rounds take the new tag, which is right when the taxonomy's reading changed.
-
-**A short response is its questions and one Writing Quality section.** Each question is a section holding its own technical score, and a section labeled Writing Quality holds the rubric's one writing score for the whole submission. Suggest structure lists both kinds from the short response file. The model writes one report and the application records a score per question and the writing score, so a fellow's understanding of each question and their writing can be read apart, on the Skills tab and in the gradebook. Re-tagging a section later changes every fellow's figures for it, including work graded before the tag existed.
-
-For a **code** assignment you name two repositories, pasted as ordinary browser addresses:
+For a **code** assignment you name two repositories, pasted as ordinary browser addresses, and then choose the instructions file and the files graded:
 
 - The **template**, which every student's repository is generated from. It has to have GitHub's template flag set — the form checks, because otherwise the failure lands on the first student who presses Accept. Private is fine if it is in an organization this deployment covers.
 - The **answer keys**, which are reference solutions the grading model reads. **This repository must be private**, and a public one is refused rather than warned about. You name a *folder* inside it and every file under that folder is used; the form lists exactly which files it resolved to, and names anything it skipped. Pasting the address of the folder you already have open in GitHub fills both fields at once.
 - The **Instructions file**, which is the file in the template that tells fellows what to do, normally `README.md`. The model reads it from the template, never from the fellow's copy, so every fellow is graded against the same instructions. Saving records which commit of the template the file is read at, and the form shows that commit. When the template has changed since, the form shows the template's latest commit beside an **Update to the template's latest commit** button; until you press it, grading keeps reading the recorded commit.
-- The **Files graded**, which is a checklist of the template's files and folders. A checked file is graded when the fellow changes it, and an unchecked file is never sent to the model, so a fellow's stray edit to a file outside the assignment cannot move their score. Checking a folder checks the files in it now; a file added to the template later is checked by hand. **Files created by the student** decides whether files the fellow adds are graded: check it for a project where fellows create their own files, and leave it unchecked where they only fill in files the template gives them. An assignment graded by the model must check at least one file, or the report cannot be generated.
+- The **Files graded**, which is a checklist of the template's files and folders. A checked file is graded when the fellow changes it, and an unchecked file is never sent to the model, so a fellow's stray edit to a file outside the assignment cannot move their score. Checking a folder checks the files in it now; a file added to the template later is checked by hand. An assignment graded by the model must check at least one file, or the report cannot be generated.
+- **Files created by the student**, beneath Files graded, decides whether files the fellow adds are graded. Check it for a project where fellows create their own files, and leave it unchecked where they only fill in files the template gives them.
+
+#### Google Drive assignments
 
 For a **Google Drive** assignment you paste the link of the template every fellow copies. A Doc or Slides template has to be shared with **Anyone with the link**, because the Tutor reads the template's text to answer fellows' questions about the assignment. When you paste a new template link, the form reads the template the way the Tutor will and refuses a template shared only within the school, so you find out while writing the assignment instead of from a fellow whose questions went unanswered. A Sheet template is not checked, because the Tutor does not read Sheets.
+
+#### Link or file assignments
 
 For a **link or file** assignment you tick **how fellows may hand it in** — a link, a file, or both. Ticking both is how you run a choose-your-own-path assignment: the same reflection comes back as a Word document from one fellow, a Google Slides link from another, and a two-minute Loom recording from a third, all graded against the same sections. The fellow sees both forms on their own screen and can use either or both, because one submission holds up to ten links and files together and you see all of them.
 
 If a file is one of the ways in, you also tick which file types you will accept — PDF, images, Word and plain text, spreadsheets, Jupyter notebooks, Python. The size limit is 25MB and is the same everywhere. Ticking Python accepts a `.py` file and nothing else, which is the right shape for an exercise handed in as one script; Python work spread across several files belongs in a code assignment, where the repository holds all of it.
 
-For a **task** you decide **who marks it done**. **Fellows can mark this done themselves** is ticked to start with, and a fellow then marks the task done on their own screen. Untick it when only you can confirm that the task is done, such as a form whose responses only you can see. You can set either verdict on any task from its queue, which lists the whole roster because a task has no submission to wait for. Marking a task not done sends it back to the fellow, who can see that it came back.
+#### Task assignments
 
-**Sections are what gets scored, and one rubric scores them.** An assignment that collects work is divided into one or more sections, all graded the same way: by the model or by hand. A new repository assignment starts with a section the model grades, and a document, file or link assignment starts with one graded by hand. **Grade this by hand instead** and **Have the model grade this instead** switch every section at once and keep each section's name, heading, points and skills; switching to hand grading removes the tests chosen for each section, because a hand-graded section has none. An assignment graded by the model names one **Rubric**, chosen from a list, and the model scores every section against it. An assignment graded by hand names no rubric. Rubrics are written on the [Rubrics screen](#rubrics-and-the-rules-a-report-follows).
+For a **task** you decide **who marks it done**. **Fellows can mark this done themselves** is ticked to start with, and a fellow then marks the task done on their own screen. Untick it when only you can confirm that the task is done, such as a form whose responses only you can see.
 
-Every kind takes **assignment instructions**, written in Markdown, which the student reads in the assignment panel. They are optional: each kind's own screen already states the mechanical steps of handing in, so this is for anything specific to the assignment. For a link assignment this is where you say where to start: a sentence linking to the Canva template your students copy reads better than a bare URL with no explanation of what to do with it.
+You can set either verdict on any task from its queue, which lists the whole roster because a task has no submission to wait for. Marking a task not done sends it back to the fellow, who can see that it came back.
+
+#### Instructions for fellows
+
+Every kind takes **assignment instructions**, written in Markdown, which the student reads in the assignment panel. They are optional: each kind's own screen already states the mechanical steps of handing in, so the instructions are for anything specific to the assignment. For a link assignment the instructions are where you say where to start: a sentence linking to the Canva template your students copy reads better than a bare URL with no explanation of what to do with it.
+
+#### Sections
+
+**Every section is one scored unit.** An assignment that collects work is divided into one or more sections, and the sections are the things that get a score: each question of a short response, each exercise of a coding assignment, each checklist item of a project, each criterion of a hand-graded rubric.
+
+The sections list shows one line per section, with its label, its points, and **Skill Assessed**. Labels and headings are whatever you type; there is no section type to choose. The report groups sections by their heading.
+
+#### Grading by the model or by hand
+
+**One rubric scores every section.** All of an assignment's sections are graded the same way: by the model or by hand. A new repository assignment starts with a section the model grades, and a document, file or link assignment starts with one graded by hand. An assignment graded by the model names one **Rubric**, chosen from a list, and the model scores every section against it. An assignment graded by hand names no rubric. Rubrics are written on the [Rubrics screen](#rubrics-and-the-rules-a-report-follows).
+
+**Grade this by hand instead** and **Have the model grade this instead** switch every section at once and keep each section's name, heading, points and skills. Switching to hand grading removes the tests chosen for each section, because a hand-graded section has none.
+
+#### Tagging a section with skills
+
+**Skill Assessed** holds the skills from your program's taxonomy that the section is evidence of. A section with nothing ticked counts toward no skill. The picker:
+
+- lists every skill under its group, with a skill's sub-skills beneath it
+- has a box to tick beside each skill and sub-skill, so an exercise that asks for a guard clause and an accumulator is tagged with both
+- has a search box that narrows the list
+
+To tag several sections at once by hand, tick the sections and choose their skills in the bar that appears. The choice replaces whatever those sections were tagged with.
+
+#### Headings, and the order of sections
+
+A heading is written once, as a row above the sections under it.
+
+- **Add a heading above** on a section starts a new group from that section, and the heading's name is typed in its row.
+- Removing a heading row leaves its sections under the heading above.
+- The arrows on a section or a heading row move it up or down. A section moved past a heading row joins that group.
+
+#### Tests that count toward a section
+
+Only a repository assignment has tests, so a document, file or link assignment is never offered them. A section's **Tests** are the tests from the template's suite that count toward that section alone. With none ticked, the whole suite counts toward the section.
+
+The tests are ticked from a list of every test the template declares, under its file and its describe block. The list has a search box, and a box on each describe block ticks every test in it. A test another section has chosen says so beside its name and stays tickable.
+
+#### Suggest structure
+
+**Suggest structure**, beneath the Rubric picker in **How it is graded**, asks the model to read the assignment once and suggest everything below it that can be read from the assignment: the instructions file, the files graded, the sections, the skills each section is evidence of, and the tests that count toward each section. What the model reads depends on the kind of assignment:
+
+- For a **repository** assignment, it reads the template's instructions file and other Markdown files, its test files, its starter code under `src/`, and the list of every file. The answer key is not read.
+- For a **document, file or link** assignment, it reads the rubric you chose and suggests the sections and their skills.
+
+Where the instructions break a part of the assignment into rows that each carry points, such as a rubric table under each ticket of a project, each row becomes its own section under a heading named for that part, and a row that names its skills gives its section those skills. Rows that take points away, such as craft deductions, are left out.
+
+The proposal appears under the button. It shows:
+
+- the instructions file, with the one chosen now beside it where they differ
+- each section with its points, skills and number of tests
+- the files that would be graded, with the ones that are new marked "added"
+- any files that would stop being graded
+- notes, such as a file that was too large to read
+
+**Nothing changes until you press Use this structure.** When you press it:
+
+- A suggestion with the same name as a section already in the list keeps that section's earlier reviews, and keeps its skills where it has any. The model's skills fill sections that have none.
+- Suggested files are always files the template holds, never the given tests. A suggestion that names no files leaves Files graded as it is.
+- "Files created by the student" is never turned on by a suggestion.
+
+Edit the result as you like.
+
+<details>
+<summary>How Suggest structure chooses each section's tests</summary>
+
+Where the assignment has a test runner, each suggested section arrives with the tests named after its function already ticked. A test whose name does not say which section it checks, such as "returns true for 4", is then placed by the model, which reads the test files and the instructions to work out the section. A test matched by name is never moved. The notes say which sections had tests chosen by reading, so you can check them, and name any test that was matched with no section.
+
+</details>
+
+#### Suggest skills
+
+**Suggest skills**, above the sections list, asks the model for skills alone and shows its suggestion with a reason beside each picker. Use it to tag sections you wrote by hand, or to tag again after the taxonomy gains skills, since Suggest structure never replaces a tag a section already has. Where a skill holds sub-skills, the model suggests the sub-skills the section scores. Nothing is tagged until you press **Use** on a suggestion or **Use every suggestion**. The button appears only once the assignment names something for the model to read: a template repository, or a **Rubric** on an assignment graded by the model. An assignment graded by hand names no rubric, so its sections are tagged by hand.
+
+<details>
+<summary>What Suggest skills reads</summary>
+
+A section's name says which part of the assignment it is and nothing about what it asks for, so the model also reads the assignment. For a repository assignment it reads the instructions file and the template's other Markdown files, its test files, and the starter code under `src/`. For a document, file or link assignment it reads the chosen rubric. The answer key is not read. A message says so when a file was too large to read or the template could not be reached, and the suggestions are then made from what was read.
+
+</details>
+
+#### Removing or renaming a section
+
+**Removing a section that has been graded retires it.** A review that scored the section still shows that score, so the section cannot disappear from the assignment's record. The remove button on such a section reads **Retire** and says how many submissions were graded on it.
+
+A retired section is no longer graded and does not count toward the assignment's points. It moves to the **Retired sections** line under the list, which opens to show each one with a **Restore** button. A section no review has scored is deleted outright.
+
+Renaming a section or a heading rewrites the name on every earlier review, so old and new reports read the same.
+
+#### Re-tagging a section that has been graded
+
+**Re-tagging a section that has already been graded** asks one question when you save: whether the rounds graded under it should follow the new skills. Each round keeps a copy of the skills its sections were graded as evidence of, which is what the Skills tabs read.
+
+- **Apply to graded rounds** rewrites that copy, which is right when the old tag was a mistake.
+- **Keep them as graded** leaves past rounds where they were, and only new rounds take the new tag, which is right when the taxonomy's reading changed.
+
+#### Short responses
+
+**A short response is its questions and one Writing Quality section.** Each question is a section holding its own technical score, and a section labeled Writing Quality holds the rubric's one writing score for the whole submission. Suggest structure lists both kinds from the short response file.
+
+The model writes one report, and the application records a score per question and the writing score, so a fellow's understanding of each question and their writing can be read apart, on the Skills tab and in the gradebook. Re-tagging a section later changes every fellow's figures for it, including work graded before the tag existed.
+
+#### Publishing, copying and sharing an assignment
 
 **An assignment is a draft until you publish it.** Students cannot see an unpublished one at all — a module that is full to you reads as empty to them. Publish and unpublish are on the Assignments list.
 
@@ -266,21 +436,88 @@ Every kind takes **assignment instructions**, written in Markdown, which the stu
 
 **Resources** are the things in a module that are not work: a link, a note written in Markdown that opens in place, or a YouTube or Vimeo video that plays without leaving the page. They are never graded and have no publish step — students see one as soon as you add it.
 
-**A check for understanding** is one question you attach to a resource — about that reading, that note, or that video. Tick **Add a check for understanding** at the bottom of the resource's form and write four things: the learning objective it checks, the question, what a level-2 answer looks like, and what a level-3 answer looks like. All but the objective are Markdown, so a question can show code. Fellows see only the question: the objective and both examples stay with you and the review, so the objective may say plainly what a good answer shows. There is nothing to write for level 1: an answer that shows neither the facts nor the connections is level 1, and the review can tell that without an example. You also choose how long a fellow waits between attempts, in days and hours. The wait starts at 0 days and 0 hours, which lets a fellow try again as soon as the review of their last attempt arrives; the limit of three attempts still applies.
+#### Writing a check for understanding
 
-Once fellows have answered, the check's page under the curriculum shows every attempt, and a **Summarize the answers** button asks Claude to read all of them and write what they have in common: the themes among the level 3 answers, the level 2 answers, and the level 1 answers, then the common failure modes, each with the fellows whose answers show it and what to return to in class. The page also carries the cohort picker the other course screens share, which narrows the counts and the table, and the summary is of the fellows shown: each cohort has its own, written beside the whole room's rather than over it, so co-teachers can each summarize their own. The summary stays on the page until you write it again, and says how many answers have arrived since it was written. It is written for you; fellows never see it, and no fellow's name is sent to the model.
+**A check for understanding** is one question you attach to a resource — about that reading, that note, or that video. Tick **Add a check for understanding** at the bottom of the resource's form and write four things:
 
-Each fellow may answer up to three times. Every answer is reviewed by Claude the moment it is handed in and placed in one of three categories — **Blocked**, **Understands facts**, or **Making connections** — with two sentences to the fellow saying what the answer showed and what to think about next. Those two sentences never give the answer away, because the fellow may try again. Nothing about a check is graded, due, or in the gradebook: it is a reading of how a concept landed, for them and for you.
+1. the learning objective it checks
+2. the question
+3. what a level-2 answer looks like
+4. what a level-3 answer looks like
 
-The row on the Coursework screen says how many fellows have answered, as "12 of 25 answered", and opens the **attempts page**: two overviews — **current understanding**, from each fellow's latest attempt, and **first understanding**, from their first — then who asked to go over it with an instructor and who has not answered yet. Beneath is a table of every fellow with their first attempt, their current level, how many attempts they have made, and when; every column sorts, and opening a row shows every response they gave. On any attempt you can set a different level — the fellow then sees yours rather than the review's — or run the review again, which is what to do when an attempt says the review did not run.
+All but the objective are Markdown, so a question can show code. Fellows see only the question: the objective and both examples stay with you and the review, so the objective may say plainly what a good answer shows. There is nothing to write for level 1: an answer that shows neither the facts nor the connections is level 1, and the review can tell that without an example.
+
+You also choose how long a fellow waits between attempts, in days and hours. The wait starts at 0 days and 0 hours, which lets a fellow try again as soon as the review of their last attempt arrives; the limit of three attempts still applies.
+
+#### How each answer is reviewed
+
+Each fellow may answer up to three times. Every answer is reviewed by Claude the moment it is handed in and placed in one of three categories — **Blocked**, **Understands facts**, or **Making connections** — with two sentences to the fellow saying what the answer showed and what to think about next. Those two sentences never give the answer away, because the fellow may try again.
+
+Nothing about a check is graded, due, or in the gradebook: a check is a reading of how a concept landed, for the fellows and for you.
+
+#### The attempts page
+
+The row on the Coursework screen says how many fellows have answered, as "12 of 25 answered", and opens the **attempts page**. From top to bottom it holds:
+
+- two overviews: **current understanding**, from each fellow's latest attempt, and **first understanding**, from their first
+- who asked to go over the question with an instructor, and who has not answered yet
+- a table of every fellow with their first attempt, their current level, how many attempts they have made, and when. Every column sorts, and opening a row shows every response the fellow gave.
+
+On any attempt you can set a different level — the fellow then sees yours rather than the review's — or run the review again, which is what to do when an attempt says the review did not run.
+
+The page also carries the cohort picker the other course screens share, which narrows the counts and the table.
+
+#### Summarizing the answers
+
+Once fellows have answered, **Summarize the answers** on the attempts page asks Claude to read all of the answers and write what they have in common:
+
+- the themes among the level 3 answers, the level 2 answers, and the level 1 answers
+- the common failure modes, each with the fellows whose answers show it and what to return to in class
+
+The summary is of the fellows shown. Each cohort has its own summary, written beside the whole room's rather than over it, so co-teachers can each summarize their own. The summary stays on the page until you write it again, and says how many answers have arrived since it was written. It is written for you; fellows never see it, and no fellow's name is sent to the model.
+
+#### Removing a check
 
 Unticking the box removes the check and every attempt at it, and the form says how many fellows' attempts that is before you save. Removing the resource removes its check the same way.
 
 ### Fellows, and the roster
 
-**Fellows** is one screen with five tabs, each at its own address. **Roster** is who is on the program, in alphabetical order, and is where a program's name leads from everywhere else. **Performance** and **Coaching** are how the same fellows are doing; Performance is described under [Performance: who needs support](#performance-who-needs-support). The Coaching tab reads one coaching form at a time: a picker above the table offers every form a completed session in the program was run through, and each row is that fellow's latest session through the chosen form, so answers to one form's questions never sit under another's headings. The choice is in the address, as the cohort is, so a link carries it. **Trends** shows where every fellow will finish the program, one cell per figure. Each cell counts how many more failures that figure's bar still allows over the whole program, such as **can miss 22** for attendance or **can be late 9** for arrivals, or how far past the bar the fellow already is, such as **4 too many**, **hand in 2 late** or **resubmit 3**. A count marked with **~** rests on an estimated total for the year, and loses the mark once you type a total. The count ignores how the fellow has done lately; the cell's color carries that, from the pace of the last four weeks: on pace for that bar, able to reach it with a better pace, or out of reach. So an amber **can miss 22** is a fellow whose recent pace, kept up, would use more than 22. Hover a cell for the count in a sentence and what the recent pace would do with it, and click a name to open the Trends tab of that fellow's record. Its columns sit under three headings: Reliable Presence for Attendance and On-time Arrivals, Reliable Delivery for Deadlines Hit, Assignments Submitted and Graded Assignments Completed, and Content Mastery for projects and assessments, and, in a program that asks for the GCF, Timed Problem Solving for its GCF column. The table opens with the fewest figures on track first; a figure's column sorts out of reach first, then can reach the bar, then on pace, and within each by the count, fewest left first. **Skills** is how each fellow is developing in each graded skill area, described under Skills below. The cohort picker in the header narrows every tab, and the tab links carry it.
+**Fellows** is one screen with five tabs, each at its own address:
 
-**One roster for the whole program**, entered once rather than once per course. A fellow who joins is a student of every course in it.
+- **Roster** is who is on the program, in alphabetical order, and is where a program's name leads from everywhere else.
+- **Performance** is how the fellows are doing now, described under [Performance: who needs support](#performance-who-needs-support).
+- **Coaching** shows each fellow's latest coaching session, described below.
+- **Trends** shows where every fellow will finish the program, described below.
+- **Skills** is how each fellow is developing in each graded skill area, described under [Skills](#skills).
+
+The cohort picker in the header narrows every tab, and the tab links carry it.
+
+#### The Coaching tab
+
+The Coaching tab reads one coaching form at a time. A picker above the table offers every form a completed session in the program was run through, and each row is that fellow's latest session through the chosen form, so answers to one form's questions never sit under another's headings. The choice is in the address, as the cohort is, so a link carries it.
+
+#### The Trends tab
+
+Trends shows where every fellow will finish the program, one cell per figure.
+
+**Each cell counts how many more failures that figure's bar still allows over the whole program**, such as **can miss 22** for attendance or **can be late 9** for arrivals. A fellow already past the bar shows how far past it they are instead, such as **4 too many**, **hand in 2 late** or **resubmit 3**. A count marked with **~** rests on an estimated total for the year, and loses the mark once you type a total.
+
+**The cell's color comes from the pace of the last four weeks**, because the count ignores how the fellow has done lately. The color shows one of three states: on pace for that bar, able to reach it with a better pace, or out of reach. So an amber **can miss 22** is a fellow whose recent pace, kept up, would use more than 22.
+
+Hover a cell for the count in a sentence and what the recent pace would do with it, and click a name to open the Trends tab of that fellow's record.
+
+The columns sit under these headings:
+
+- **Reliable Presence**: Attendance and On-time Arrivals
+- **Reliable Delivery**: Deadlines Hit, Assignments Submitted and Graded Assignments Completed
+- **Content Mastery**: projects and assessments
+- **Timed Problem Solving**: the GCF column, in a program that asks for the GCF
+
+The table opens with the fewest figures on track first. A figure's column sorts out of reach first, then can reach the bar, then on pace, and within each by the count, fewest left first.
+
+#### Enrolling fellows
+
+**One roster serves the whole program**, entered once rather than once per course. A fellow who joins is a student of every course in it.
 
 **Enrolling fellows is on the program's Settings screen**, under **Enrollment**, because it is done once in September and rarely after. Its two panels work together.
 
@@ -290,7 +527,11 @@ Unticking the box removes the check and every attempt at it, and the form says h
 
 If a link goes astray, **regenerate** it. Everybody already in stays in, and the old link stops working.
 
+#### Removing a fellow
+
 **Removing a fellow** takes them out of your lists and stops them handing anything else in, in every course of the program. **It does not take their work back** — they keep reading the feedback they were given, and their graded work moves to a "Removed fellows" table at the bottom of each gradebook rather than vanishing from it. **Restore** puts them back.
+
+#### Cohorts and sorting on the roster
 
 A column on the roster names each fellow's **cohort**, or says "No cohort" where nobody has placed them, because that is the question you ask while reading the roster. Placing them is the **Cohorts** section of the program's Settings screen.
 
@@ -298,21 +539,61 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 
 ### Skills
 
-**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow's **points earned over points possible on every approved section tagged with a skill in the group, so far this term**, with the share beside it and how many sections are behind it beneath. The chevron on a group's heading opens the group: its name moves to a row of its own across the top, and beneath it sit a Total column and a column per skill. A second press closes it. A skill that holds sub-skills opens the same way, into a third row holding its Total and a column per sub-skill, so the group and the skill a column belongs to are always above it. Holding the pointer over a skill's or sub-skill's heading shows its definition. An **Average** row above the fellows gives each column's average share across the fellows with something graded in it, and how many fellows that is; it stays at the top whatever the sort, and the cohort picker narrows it with the roster. **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open. Press any column heading to sort the roster by it, lowest share first, then highest, then back to name order; a fellow with nothing graded in that column sorts last. Nothing is colored and nobody is sorted into a band: a skill share is a grade, and the Performance tab already answers who needs support this week. The cohort picker narrows the roster as it does on every tab.
+**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell is that fellow's **points earned over points possible on every approved section tagged with a skill in the group, so far this term**, with the share beside it and how many sections are behind it beneath.
 
-**Which work counts toward which skill.** A section of any assignment can be tagged with one skill or several at authoring, whichever way it is graded. A tagged section's whole score counts toward every skill and sub-skill it is tagged with, and toward nothing when it is tagged with none. A section tagged with a sub-skill also counts toward the skill that sub-skill belongs to. A skill's figure and a group's figure each count a section once, however many of its tags lead there: a 2/3 section tagged with two sub-skills of Python Programming adds 2/3 to each sub-skill, 2/3 to Python Programming and 2/3 to Implementation. Only approved reports count, and only the latest round of a resubmitted assignment. Where you changed a score in the review screen, your score is what is read. Tagging a section later, or changing its tag, moves every fellow's figures for it.
+#### Reading the grid
+
+- **Opening a group.** The chevron on a group's heading opens the group: its name moves to a row of its own across the top, and beneath it sit a Total column and a column per skill. A second press closes it. A skill that holds sub-skills opens the same way, into a third row holding its Total and a column per sub-skill, so the group and the skill a column belongs to are always above it.
+- **Definitions.** Holding the pointer over a skill's or sub-skill's heading shows its definition.
+- **The Average row.** An **Average** row above the fellows gives each column's average share across the fellows with something graded in it, and how many fellows that is. It stays at the top whatever the sort, and the cohort picker narrows it with the roster.
+- **Full screen.** **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open.
+- **Sorting.** Press any column heading to sort the roster by it, lowest share first, then highest, then back to name order. A fellow with nothing graded in that column sorts last.
+
+Nothing is colored and nobody is sorted into a band: a skill share is a grade, and the Performance tab already answers who needs support this week. The cohort picker narrows the roster as it does on every tab.
+
+#### Which work counts toward which skill
+
+A section of any assignment can be tagged with one skill or several at authoring, whichever way it is graded.
+
+- A tagged section's whole score counts toward every skill and sub-skill it is tagged with, and toward nothing when it is tagged with none.
+- A section tagged with a sub-skill also counts toward the skill that sub-skill belongs to.
+- A skill's figure and a group's figure each count a section once, however many of its tags lead there: a 2/3 section tagged with two sub-skills of Python Programming adds 2/3 to each sub-skill, 2/3 to Python Programming and 2/3 to Implementation.
+- Only approved reports count, and only the latest round of a resubmitted assignment.
+- Where you changed a score in the review screen, your score is what is read.
+
+Tagging a section later, or changing its tag, moves every fellow's figures for it.
+
+#### Proofreading flagged
 
 **Proofreading flagged**, beneath the group holding Technical Writing, counts the fellow's assignments with a section tagged Technical Writing whose report raised a spelling, grammar or rendering flag. It is a count rather than a score, because the rubric scores attention to detail as half of one writing band.
 
-**A fellow's own Skills tab**, on their record, reads the taxonomy whole for one person: a card per group showing the group's figure, which opens on a press to a row per skill with its figure or a dash where nothing counts toward it yet, and under each skill every approved section behind the figure, oldest due date first. A skill that holds sub-skills has a **Sub-skills** row beneath its list, which opens to each sub-skill's figure and the sections tagged with it, so a fellow with 11 of 15 in Object-Oriented Programming can see which part of it the missing points came from. While you scroll through an open group, its heading and the heading of the skill you are reading stay at the top of the screen. That list is where development shows — a run of low scores on reading a traceback that became full marks in October is visible there and invisible in a single figure. Each assignment title opens the fellow's work in that course with the submission selected and its feedback showing, so the report a score was read from is one click away.
+#### One fellow's Skills tab
+
+**A fellow's own Skills tab**, on their record, reads the taxonomy whole for one person. It shows a card per group with the group's figure. A press opens the card to a row per skill, with its figure or a dash where nothing counts toward it yet, and under each skill every approved section behind the figure, oldest due date first.
+
+A skill that holds sub-skills has a **Sub-skills** row beneath its list, which opens to each sub-skill's figure and the sections tagged with it, so a fellow with 11 of 15 in Object-Oriented Programming can see which part of it the missing points came from. While you scroll through an open group, its heading and the heading of the skill you are reading stay at the top of the screen.
+
+That list is where development shows — a run of low scores on reading a traceback that became full marks in October is visible there and invisible in a single figure. Each assignment title opens the fellow's work in that course with the submission selected and its feedback showing, so the report a score was read from is one click away.
 
 ### Performance: who needs support
 
 The **Performance** tab of the Fellows screen sorts the roster into three groups, so the fellows to talk to today are at the top instead of somewhere in an alphabetical list. Fellows never see this tab, their group, or any of its colors.
 
+#### Choosing the dates
+
 **Every column counts the same dates.** The **Filters** above the table set them: **Last week**, **Last 2 weeks**, **Last month** or **Whole term**, or any range you type into the dates beside them. Each preset counts back from today while the program is running. The range can never reach past the program's last session or last deadline, because there would be nothing to count there, so once a program is over its **Last week** is its final week. The table opens on the last two weeks, or on the whole term once the program is over.
 
-**A program that asks for the GCF adds a GCF column**, described under [GCF](#gcf). **The columns measure four things,** and in every column a higher percentage is better. **Attendance** and **On-time Arrivals** are the sessions attended and arrived at on time. **Deadlines Hit**, **Assignments Submitted** and one **Graded … Completed** column for each kind of work appear twice: once under **All courses**, which adds up every course shown, and again under each course. Each course also has **Understanding**, the average level of the checks for understanding the fellow answered in those dates. Understanding is never colored.
+#### What the columns measure
+
+**The columns measure four things,** and in every column a higher percentage is better.
+
+- **Attendance** and **On-time Arrivals** are the sessions attended and arrived at on time.
+- **Deadlines Hit**, **Assignments Submitted** and one **Graded … Completed** column for each kind of work appear twice: once under **All courses**, which adds up every course shown, and again under each course.
+- **Understanding**, under each course, is the average level of the checks for understanding the fellow answered in those dates. Understanding is never colored.
+
+**A program that asks for the GCF adds a GCF column**, described under [GCF](#gcf).
+
+#### How a fellow's group is decided
 
 **Every colored cell is a percentage read against the program's bar for that figure.** A cell is **red** under its bar and **green** at or over it. A work cell is colored as soon as one assignment sits behind it, so a fellow's first project or assessment is read the day it is graded. An attendance cell has **no color** when fewer than 4 sessions sit behind it. Hover a cell to read its rule.
 
@@ -326,19 +607,37 @@ The **Performance** tab of the Fellows screen sorts the roster into three groups
 
 **Within each group, the fellows with the most red cells come first**, then those with the lowest share of deadlines hit, then those with the lowest attendance. The **Red Cells** column counts each fellow's red cells, and its heading carries the sort arrow when the page opens. Any other order is chosen as described in [Sorting a table](#sorting-a-table).
 
-**Each program sets its own bars**, in the **Bar for each figure** section of the program's Settings screen. There is one bar for each figure: Attendance, On-time Arrivals, Deadlines Hit, Assignments Submitted, and a Graded … Completed bar for each of assignments, projects and assessments. Every bar starts at 75 percent, except projects and assessments, which start at 100 percent, so a single incomplete project deliverable or assessment part is red. Any instructor of the program can change them. **A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does grouping work?** lists the program's bars.
+#### Setting the program's bars
+
+**Each program sets its own bars**, in the **Bar for each figure** section of the program's Settings screen. There is one bar for each figure: Attendance, On-time Arrivals, Deadlines Hit, Assignments Submitted, and a Graded … Completed bar for each of assignments, projects and assessments. Every bar starts at 75 percent, except projects and assessments, which start at 100 percent, so a single incomplete project deliverable or assessment part is red. Any instructor of the program can change them.
+
+**A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does grouping work?** lists the program's bars.
+
+#### The Performance Summary
 
 **The Performance Summary above the table** says, for each colored column, what share of the fellows with a figure in it are meeting the bar. It has one column for **All courses** and, when more than one course with released work is shown, one column for each course, so you can see whether fellows are doing better in one course than another. Attendance belongs to the whole program, so its rows have no course columns.
 
-**An arrow marks a fellow who has moved.** When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
+#### Arrows for a fellow who has moved
 
-**Three filters narrow what the groups are read from.** The dates set the days counted. The measure filter leaves measures out, so you can ask who is under the bar for attendance and deadlines alone. The course filter reads only the courses you choose. The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
+When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
+
+#### Narrowing the table
+
+**Three filters narrow what the groups are read from:**
+
+- The dates set the days counted.
+- The measure filter leaves measures out, so you can ask who is under the bar for attendance and deadlines alone.
+- The course filter reads only the courses you choose.
+
+The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
 
 ### Cohorts, and splitting the marking
 
 **Cohorts** is a section of the program's Settings screen, and cohorts divide the roster between instructors. Create one — "Cohort A" — place fellows in it, and the cohort picker narrows triage, the gradebook, the coursework list, and an assignment's queue to just those fellows. If you and a co-teacher split a roster, set your cohort once and **every course of the program** defaults to your half.
 
-**A fellow is in at most one cohort**, so the screen is a card per cohort with that cohort's fellows listed inside it in alphabetical order. The first card is **No cohort**, and it is always there, because somebody who joined by the link in October and was never placed is invisible to every instructor working a cohort — this is the card that names them. Each cohort card carries how many fellows are in it, a **Rename** and a **Remove**, and every fellow listed has a **Move to** that sends them to another cohort. Every change is saved as you make it. Removing a cohort puts its fellows back in No cohort, and **Reset** does the same for every cohort at once, leaving the cohorts themselves in place.
+**A fellow is in at most one cohort**, so the screen is a card per cohort with that cohort's fellows listed inside it in alphabetical order. The first card is **No cohort**, and it is always there, because somebody who joined by the link in October and was never placed is invisible to every instructor working a cohort — this is the card that names them.
+
+Each cohort card carries how many fellows are in it, a **Rename** and a **Remove**, and every fellow listed has a **Move to** that sends them to another cohort. Every change is saved as you make it. Removing a cohort puts its fellows back in No cohort, and **Reset** does the same for every cohort at once, leaving the cohorts themselves in place.
 
 A cohort grants nothing and withholds nothing. Anybody who instructs the program can still grade anybody's work — which is what lets a colleague cover for you.
 
@@ -346,11 +645,18 @@ A cohort grants nothing and withholds nothing. Anybody who instructs the program
 
 **Team sets** belong to a course rather than to the program, and they are not cohorts. A cohort is a filter you pick and fellows never see; a **team** hands in one piece of work and receives one grade, and everybody on it can see who else is on it.
 
-**Teams** on a course's sidebar is where they live. Make a set — "Unit 3 project teams" — and then **Create teams** inside it. Either ask for a number of empty teams and place each fellow by hand, or **Distribute evenly**: say how many fellows a team should have, tick **Keep cohorts together** if each cohort should be teamed among itself, and the screen works out how many teams that makes, makes them, and deals everybody onto them at random. It never makes a team of one — 19 fellows in twos is eight pairs and one three; 5 in threes is a three and a two. Press it again to reshuffle: it reuses the teams already there, adds only what it needs, and tells you if any are left empty. Make one set per project: the same fellows divided differently for each, with an earlier project's arrangements sitting in their own set rather than cluttering anything.
+**Teams** on a course's sidebar is where they live. Make a set — "Unit 3 project teams" — and then **Create teams** inside it. There are two ways to fill a set:
+
+- Ask for a number of empty teams and place each fellow by hand.
+- **Distribute evenly**: say how many fellows a team should have, and tick **Keep cohorts together** if each cohort should be teamed among itself. The screen works out how many teams that makes, makes them, and deals everybody onto them at random. It never makes a team of one — 19 fellows in twos is eight pairs and one three; 5 in threes is a three and a two. Press it again to reshuffle: it reuses the teams already there, adds only what it needs, and tells you if any are left empty.
+
+Make one set per project: the same fellows divided differently for each, with an earlier project's arrangements sitting in their own set rather than cluttering anything.
 
 The collapsed row tells you what you need before publishing: how many teams, how many fellows are placed, and — in amber — **how many are on no team**. Somebody on no team of the set an assignment is handed in by has nothing to accept at all, and this is the last screen that can say so before they notice it themselves.
 
-**Once work has been handed in through a set, its teams are fixed.** Fellows already on a team stay where they are — moving one would put them in line for work their new team already handed in, or take them off work their old team's grade describes — and Distribute evenly is off. A fellow on **no team** can still be placed, which is how a late arrival joins; until then they accept and hand in the assignment **as themselves**, on a row of their own that is graded on its own, and that row stays theirs if they are placed afterwards. The extensions sheet lists those fellows beside the teams. For a different arrangement, make a new set and point the next assignments at it.
+**Once work has been handed in through a set, its teams are fixed.** Fellows already on a team stay where they are — moving one would put them in line for work their new team already handed in, or take them off work their old team's grade describes — and Distribute evenly is off.
+
+A fellow on **no team** can still be placed, which is how a late arrival joins. Until then they accept and hand in the assignment **as themselves**, on a row of their own that is graded on its own, and that row stays theirs if they are placed afterwards. The extensions sheet lists those fellows beside the teams. For a different arrangement, make a new set and point the next assignments at it.
 
 A set an assignment is handed in through cannot be removed, and neither can a team that has handed work in: their submissions name them and carry released grades.
 
@@ -358,55 +664,112 @@ A set an assignment is handed in through cannot be removed, and neither can a te
 
 **One check-in a day for the whole program**, however many courses somebody is taking. A fellow arrives at the building once, so there is one morning to open and one code to type — where before, three courses meeting on a Tuesday meant three sessions and three codes saying the same thing.
 
-**Say when the program meets, and every day makes itself.** The Attendance screen's **Schedule** tab holds everything about which days exist. Under **Class meets**, give a first day, a last day, the weekdays it meets and what time class starts. Every meeting day from today onward becomes a session with its code already made: check-in opens two hours before class, being on time is measured from the start time, and the code stops working eight hours after that. Nobody presses anything, on any morning. Before you save, the screen says how many days it is about to make and how many it will remove.
+**The Attendance screen has three tabs, in the order they are asked about:**
+
+- **Today** is the morning's board.
+- **The whole term** is the record: the grid and the export.
+- **Schedule** is which days exist — the rule, the calendar it produces, and the printable codes.
+
+Everything about attendance is on this one screen; the program's settings screen is about what the program is and who runs it. Each tab has its own address, as the Fellows tabs do, so you can bookmark The whole term, send a colleague a link to the Schedule, or open any tab from search.
+
+#### Setting the schedule
+
+**Say when the program meets, and every day makes itself.** The **Schedule** tab holds everything about which days exist. Under **Class meets**, give a first day, a last day, the weekdays the program meets and what time class starts. Every meeting day from today onward becomes a session with its code already made:
+
+- Check-in opens two hours before class.
+- Being on time is measured from the start time.
+- The code stops working eight hours after the start time.
+
+Nobody presses anything, on any morning. Before you save, the screen says how many days it is about to make and how many it will remove.
 
 **The two hours before class are the point.** Fellows arrive early, and until now the ones who did could not sign in until somebody opened the day — so the most reliably early people were the ones left waiting. An arrival before class counts as present, and the minute they arrived is recorded either way.
 
-**Or press Start, as before.** A program with no schedule works exactly as it always did: press **Start check-in** on the Attendance screen and a four-digit code appears with a **Copy** button beside it. Either way, give the code out however costs you least: read it aloud, paste it into the Zoom chat, put it on your first slide, or press **Project the code** for a full-screen page to put on a projector or share into Zoom. Fellows type it on their dashboard or on their own attendance screen, already signed in as themselves.
+#### Starting check-in without a schedule
 
-**Remove the days you do not meet.** Under the same Schedule tab, **The program's days** is a calendar you page through month by month. A filled square is a day that was held and whose record is in, a dashed one is a day scheduled ahead, and a plain number is a day the program does not meet — so a holiday in the middle of a working week is a hole you can see. Open any day to read or correct it, or to remove that one day. **Remove days** above the calendar takes out a single day or a whole break at once: choose a first day and the last day follows it, so one Tuesday costs one field. A day somebody has already checked into is kept rather than destroyed, and the screen names it. A holiday nobody removes in time opens itself, takes no check-ins, and marks the whole roster absent — which shows up as a column of red on the term grid, and removing the day afterwards takes those absences with it.
+**Or press Start, as before.** A program with no schedule works exactly as it always did: press **Start check-in** on the Attendance screen and a four-digit code appears with a **Copy** button beside it.
+
+Either way, give the code out however costs you least: read it aloud, paste it into the Zoom chat, put it on your first slide, or press **Project the code** for a full-screen page to put on a projector or share into Zoom. Fellows type it on their dashboard or on their own attendance screen, already signed in as themselves.
+
+#### Changing which days the program meets
+
+Under the Schedule tab, **The program's days** is a calendar you page through month by month:
+
+- A filled square is a day that was held and whose record is in.
+- A dashed square is a day scheduled ahead.
+- A plain number is a day the program does not meet, so a holiday in the middle of a working week is a hole you can see.
+
+Open any day to read or correct it, or to remove that one day.
+
+**Remove the days you do not meet.** **Remove days** above the calendar takes out a single day or a whole break at once: choose a first day and the last day follows it, so one Tuesday costs one field. A day somebody has already checked into is kept rather than destroyed, and the screen names it. A holiday nobody removes in time opens itself, takes no check-ins, and marks the whole roster absent. That shows up as a column of red on the term grid, and removing the day afterwards takes those absences with it.
 
 **Add a day the calendar has none for.** A blank square today or later is an offer: press it and a dialog says what the day will look like before you make it. That is how a holiday that turned out not to be one comes back, and how a make-up Saturday is added.
 
 **Write up a day that has already passed.** The calendar reaches back to the first day under **Class meets**, and a past meeting day with no session is a link to that day's screen. Press **Start check-in** there and the day becomes a session you can fill in by hand. That is how a program set up in the LMS after it began gets its first weeks recorded: open each missing day in turn, mark everyone, and move to the next.
 
-**Three tabs, in the order they are asked about.** **Today** is the morning's board. **The whole term** is the record: the grid and the export. **Schedule** is which days exist — the rule, the calendar it produces, and the printable codes. Everything about attendance is on this one screen; the program's settings screen is about what the program is and who runs it. Each tab has its own address, as the Fellows tabs do, so you can bookmark The whole term, send a colleague a link to the Schedule, or open any tab from search.
+#### Printing the coming codes
 
-**Each column of the grid says how many turned up.** A rate per day sits at the top of the grid, under the date and above the fellows, so one bad morning in a term is visible without counting a column of letters. The dates stay put as you scroll down the roster.
+**Three weeks of codes print on one sheet.** **Print the coming codes**, beside the calendar, gives a page for the people who open the building before an instructor arrives. Choose the day the sheet should start on, and it lists every day the program meets from there through three weeks later, each with its four-digit code. A full Monday-to-Friday stretch is fifteen rows, and a stretch across a break is fewer, because the sheet prints the mornings that exist rather than a fixed count.
 
-**Three weeks of codes print on one sheet.** **Print the coming codes**, beside the calendar, gives a page for the people who open the building before an instructor arrives. Choose the day the sheet should start on and it lists every day the program meets from there through three weeks later, each with its four-digit code — fifteen rows for a full Monday-to-Friday stretch, fewer across a break, because the sheet prints the mornings that exist rather than a fixed count. Print at the end of a Monday, start the sheet on the Tuesday, and it is still good on the Monday three weeks after. It says to give out today's code only, and that replacing a code or removing a day makes that row wrong. It says to give out today's code only, and that replacing a code or removing a day makes that row wrong.
+Print at the end of a Monday, start the sheet on the Tuesday, and it is still good on the Monday three weeks after. The sheet says to give out today's code only, and that replacing a code or removing a day makes that row wrong.
+
+#### The code
 
 **The code does not change, and that is what makes a late arrival somebody else's problem rather than yours.** It works until check-in closes, so a fellow who sits down at twenty past reads it out of the chat or asks the person next to them. You never have to stop the lesson to put a code back on screen, and you never have to give the shared screen over to it in the first place.
 
 If a code reaches somebody who is not in class, press **Has this code got out?** and replace it. The old code stops working immediately, and you give the new one out the same way you gave out the first.
 
-Two things prove two different facts, and separating them is the point: the code proves somebody was in the room or on the call at that moment, and being signed in proves who they are. It replaces a Google Form where one short code did both jobs and a picklist meant anybody could submit as anybody.
+<details>
+<summary>Why a check-in needs both a code and a sign-in</summary>
 
-**The board fills in live** while the session runs — who has checked in, who has not, and four counts across the top. Beside it, every fellow has four buttons: Present, Late, Absent, Excused. Phones die and people are in the bathroom, so correcting a row is one click, and the screen says in words whether a mark came from the fellow or from you.
+Two things prove two different facts, and separating them is the point: the code proves somebody was in the room or on the call at that moment, and being signed in proves who they are. This replaces a Google Form where one short code did both jobs and a picklist meant anybody could submit as anybody.
+
+</details>
+
+#### Running a morning
+
+**The board fills in live** while the session runs — who has checked in, who has not, and four counts across the top. Beside the board, every fellow has four buttons: Present, Late, Absent, Excused. Phones die and people are in the bathroom, so correcting a row is one click, and the screen says in words whether a mark came from the fellow or from you.
 
 **Give several fellows the same mark at once.** Tick the box beside each fellow, or the box beside a group's heading to tick everyone in that group, and a bar above the list offers Present, Late, Absent and Excused. Pressing one gives every ticked fellow that mark, exactly as pressing their own button would. A fellow who already has that mark is left as they are, so a fellow's own check-in is never relabeled as yours. Writing up a past day is usually two steps: tick everyone and press Present, then correct the few who were not there.
 
-**Arriving in the first five minutes is on time**, and a program can set its own number on its Settings screen. One number for the whole program, because there is one morning. It applies to sessions started from then on and never rewrites a morning already recorded.
+**Arriving in the first five minutes is on time**, and a program can set its own number on its Settings screen. There is one number for the whole program, because there is one morning. A changed number applies to sessions started from then on and never rewrites a morning already recorded.
 
-**A session ends when you press End, or eight hours after it started, whichever comes first.** Extend buys another thirty minutes as often as you need. The backstop exists so a session nobody closed does not leave a working code alive until the next day. Ending it writes down who was absent; **Reopen** puts it back and clears exactly those absences, keeping every check-in and every decision you made.
+**A session ends when you press End, or eight hours after it started, whichever comes first.** **Extend** buys another thirty minutes as often as you need. The eight-hour limit exists so a session nobody closed does not leave a working code alive until the next day. Ending a session writes down who was absent; **Reopen** puts it back and clears exactly those absences, keeping every check-in and every decision you made.
 
 **Started one by mistake?** Delete it, as long as nobody has checked in — a session on the wrong date would otherwise mark the whole roster absent for a day they were never expected.
 
-**The whole term** is the second tab: a grid of every fellow against every session, where clicking a date opens that session to correct it, with an **Arrives** column beside the rate saying when each fellow usually checks in. Who to talk to about their attendance is read on the **Performance** tab of the program's **Fellows** screen, which opens on each fellow's last two weeks rather than the term's rate, because somebody at 88 percent who has missed this week is the person to call today. The grid downloads as a CSV with one row per fellow per session, and a column saying whether each mark came from the fellow or from staff.
+**No cohort filter on Today, unlike most instructor screens.** Attendance is taken for everybody present, and a remembered filter would have the morning board reading "11 of 15" — a number that is wrong about the room while looking entirely correct.
 
-**The grid opens on the last two weeks**, in first-name order. A term is sixty columns and the ones you want are the recent ones, so it draws the latest session's week and the week before, and the double arrow between the term's figures and the first date brings the earlier dates in; the same arrow puts them away. The rate and the counts beside each name are for the whole term whichever is showing. **The cohort picker** above the grid narrows this tab the way it narrows the gradebook — the grid and the download both follow it, so a file you download describes the fellows you were looking at. Today is never narrowed, because attendance is taken for everybody in the room.
+#### Jumping to a date
 
-**Jump to a date**, on Today and on every day's screen, opens the Schedule tab's calendar in a dialog, held days and scheduled days alike, and any square with a session opens that day's screen — to correct a past morning, or to read a coming day's code. A past meeting day with no session opens too, so it can be written up. The calendar opens on the month of the day you are looking at, so working through October one day at a time keeps you in October. **Today**, above the calendar, is the way back to today's board.
+**Jump to a date**, on Today and on every day's screen, opens the Schedule tab's calendar in a dialog, held days and scheduled days alike. Any square with a session opens that day's screen — to correct a past morning, or to read a coming day's code. A past meeting day with no session opens too, so it can be written up. The calendar opens on the month of the day you are looking at, so working through October one day at a time keeps you in October. **Today**, above the calendar, is the way back to today's board.
 
-**When somebody arrives is the other half of the record, and it answers a different question from whether they turned up.** A fellow marked present at 10:47 every Monday has a perfect attendance rate and a problem. So each fellow's average check-in time is reported overall and by day of the week — "on average they check in at 10:20 AM, but on Mondays at 10:47 AM" — on this screen for everybody at once, on their own record when you open one, and on the fellow's own attendance page so they can read it before you mention it.
+#### The whole term
 
-Three things about that figure, so it can be quoted safely. **Only mornings they checked in are counted**, so an absence neither raises it nor lowers it. **The day of the week comes from the session** rather than from the moment they typed the code. And **a weekday with fewer than three check-ins shows no average at all**, because a mean over one morning is a number somebody would repeat.
+**The whole term** is the second tab: a grid of every fellow against every session. Clicking a date opens that session to correct it, and an **Arrives** column beside the rate says when each fellow usually checks in. The grid downloads as a CSV with one row per fellow per session, and a column saying whether each mark came from the fellow or from staff.
+
+**Each column of the grid says how many turned up.** A rate per day sits at the top of the grid, under the date and above the fellows, so one bad morning in a term is visible without counting a column of letters. The dates stay put as you scroll down the roster.
+
+**The grid opens on the last two weeks**, in first-name order. A term is sixty columns and the ones you want are the recent ones, so the grid draws the latest session's week and the week before. The double arrow between the term's figures and the first date brings the earlier dates in, and the same arrow puts them away. The rate and the counts beside each name are for the whole term whichever is showing.
+
+**The cohort picker** above the grid narrows this tab the way it narrows the gradebook. The grid and the download both follow it, so a file you download describes the fellows you were looking at. Today is never narrowed, because attendance is taken for everybody in the room.
+
+Who to talk to about their attendance is read on the **Performance** tab of the program's **Fellows** screen, which opens on each fellow's last two weeks rather than the term's rate, because somebody at 88 percent who has missed this week is the person to call today.
+
+#### Arrival times
+
+**When somebody arrives is the other half of the record, and it answers a different question from whether they turned up.** A fellow marked present at 10:47 every Monday has a perfect attendance rate and a problem. So each fellow's average check-in time is reported overall and by day of the week — "on average they check in at 10:20 AM, but on Mondays at 10:47 AM". It appears on this screen for everybody at once, on the fellow's record when you open one, and on the fellow's own attendance page so they can read it before you mention it.
+
+Three rules make that figure safe to quote:
+
+- **Only mornings they checked in are counted**, so an absence neither raises it nor lowers it.
+- **The day of the week comes from the session** rather than from the moment they typed the code.
+- **A weekday with fewer than three check-ins shows no average at all**, because a mean over one morning is a number somebody would repeat.
+
+#### Excused absences, and fellows who join late
 
 **An excused absence counts neither for nor against a fellow.** It is left out of every attendance figure — the fellow's rate, each day's rate, the Performance tab, and the warnings about who is often absent or arriving late — and counted on its own in the grid's E column. So excusing a fellow for a hospital appointment leaves their rate where it was.
 
 **Every fellow on the roster is measured against every session, whenever they joined.** A fellow who joins after the program has begun is excused for the days before they arrived: open their record, and on its Attendance tab use **Excuse days** over that stretch. Until then, those days count as missed.
-
-**No cohort filter here, unlike most instructor screens.** Attendance is taken for everybody present, and a remembered filter would have the morning board reading "11 of 15" — a number that is wrong about the room while looking entirely correct.
 
 ### GCF
 
@@ -418,33 +781,100 @@ Three things about that figure, so it can be quoted safely. **Only mornings they
 
 ### Coaching a fellow
 
-Open a fellow from the roster and their record has five tabs under their details, each at its own address so a link can name one and the back button returns to one, and each with an **On this page** list beside it — or a rail of bars at the right edge on a narrow screen — that jumps to its sections. **Performance** takes one area at a time, each starting with its last few weeks. **Attendance** shows their recent mornings and when they arrive, then the term's figures and, beneath them, the same **calendar the fellow sees on their own Attendance screen**, square for square, so you can see which mornings they missed, arrived late to, or were excused from, and the two of you can look at the same square in a conversation. **Coursework** is one row per course: where they stand on the whole course, and beneath it that course's recent work and recent checks for understanding. The checks reading says how many of their last five checks they answered, how many ended Blocked, and whether they asked for help on those; unlike attendance and work, it never turns red, because a check is an honest reading rather than a verdict. Last, in a program that asks for the GCF, is their **GCF** history. **Trends** is three readings of the fellow: **Whole program**, each figure across the year and where it will finish, described below; **Last few weeks**, attendance, work and understanding over a recent window in one card, the same card every coaching session opens with; and beneath them **Themes**, also described below. **Skills** is their figure in each graded skill area, described under Skills above. **Coaching** is what passes between a coach and a fellow: what the fellow wants to raise next time, their goals, coaching sessions, and notes, each section saying plainly who can read it. **Tutor** lists the fellow's conversations with the Tutor across the program's courses, so you can read what they asked and what they were told.
+Open a fellow from the roster and their record has five tabs under their details. Each tab is at its own address, so a link can name one and the back button returns to one, and each has an **On this page** list beside it — or a rail of bars at the right edge on a narrow screen — that jumps to its sections.
 
-**You can correct a fellow's name from here.** Signing up fills the name from a GitHub login or an email address, so a roster opens with `bspector` and `amina.k` on it until somebody fixes them — and the fellows who never notice are the ones who never open their Profile screen. The pencil beside the name is the fix. It is the one thing on this page that is not about this program: a person has one name, so it changes what they are called in every course, every gradebook and on their own screen, and it replaces a name they may have chosen themselves. The dialog says so before you save.
+#### The tabs of a fellow's record
 
-**Start a coaching session** and you get a form built for the conversation. If the school keeps more than one coaching form, it asks which to use first, with the usual one already chosen; the session keeps that form however the form is changed afterwards. Every session opens the same way: **Set the session date** at the top to the day you actually meet — it is what the session is listed under on their record and in their coaching history, and it is fixed once you complete the session — then the fellow's **Last few weeks**, exactly as their record shows them and for you only (none of it is recorded, and the fellow does not see it), then a strip showing exactly the figures the record shows — attendance, and each course's completed, missing, and late counts. The strip is not decoration: **what you are both looking at is what gets recorded** when you complete the session, dated, as a snapshot the fellow keeps. After the strip comes the form itself, section by section as an admin wrote it under **Admin → Coaching forms**: questions answered in text, on a scale, by choosing from options, or with a yes or no, and beside them the parts of the record the form shows — **what the fellow wants to discuss**, the topics they have added from their own Goals page, each with the date they added it; their goals; their GCF history; or their attendance calendar. Every question says beside it who reads the answer: **Staff only**, or **Shared with the fellow on completion**. The school's standard form opens with a staff-only **Pre-session notes** field for your observations, trends and the questions you want to be sure to raise, then a 1–10 temperature check, a set of check-in prompts, a place for your own notes, and a section for revisiting the goals they already set — what has moved, what shows it, and what to adjust — with their goals listed underneath. Start the session days early if you like — it is a draft the fellow cannot see until you complete it, and the snapshot is taken only then. Everything you type saves on its own.
+- **Performance** takes one area at a time, each starting with its last few weeks.
+- **Attendance** shows their recent mornings and when they arrive, then the term's figures. Beneath them is the same **calendar the fellow sees on their own Attendance screen**, square for square, so you can see which mornings they missed, arrived late to, or were excused from, and the two of you can look at the same square in a conversation.
+- **Coursework** is one row per course: where they stand on the whole course, and beneath it that course's recent work and recent checks for understanding. The checks reading says how many of their last five checks they answered, how many ended Blocked, and whether they asked for help on those. Unlike attendance and work, it never turns red, because a check is an honest reading rather than a verdict. Last, in a program that asks for the GCF, is their **GCF** history.
+- **Trends** is three readings of the fellow: **Whole program**, each figure across the year and where it will finish; **Last few weeks**, attendance, work and understanding over a recent window in one card, the same card every coaching session opens with; and beneath them **Themes**. Whole program and Themes are described below.
+- **Skills** is their figure in each graded skill area, described under [Skills](#skills).
+- **Coaching** is what passes between a coach and a fellow: what the fellow wants to raise next time, their goals, coaching sessions, and notes, each section saying plainly who can read it.
+- **Tutor** lists the fellow's conversations with the Tutor across the program's courses, so you can read what they asked and what they were told.
+
+#### Correcting a fellow's name
+
+**You can correct a fellow's name from here.** Signing up fills the name from a GitHub login or an email address, so a roster opens with `bspector` and `amina.k` on it until somebody fixes them — and the fellows who never notice are the ones who never open their Profile screen. The pencil beside the name is the fix.
+
+The name is the one thing on this page that is not about this program: a person has one name, so changing it changes what they are called in every course, every gradebook and on their own screen, and it replaces a name they may have chosen themselves. The dialog says so before you save.
+
+#### Running a coaching session
+
+**Start a coaching session** and you get a form built for the conversation. If the school keeps more than one coaching form, it asks which to use first, with the usual one already chosen; the session keeps that form however the form is changed afterwards.
+
+Every session opens the same way:
+
+1. **Set the session date** at the top to the day you actually meet. The date is what the session is listed under on their record and in their coaching history, and it is fixed once you complete the session.
+2. The fellow's **Last few weeks**, exactly as their record shows them and for you only. None of it is recorded, and the fellow does not see it.
+3. A strip showing exactly the figures the record shows — attendance, and each course's completed, missing, and late counts. **What you are both looking at is what gets recorded** when you complete the session, dated, as a snapshot the fellow keeps.
+4. The form itself, section by section as an admin wrote it under **Admin → Coaching forms**.
+
+The form holds questions answered in text, on a scale, by choosing from options, or with a yes or no, and beside them the parts of the record the form shows: **what the fellow wants to discuss** (the topics they have added from their own Goals page, each with the date they added it), their goals, their GCF history, or their attendance calendar. Every question says beside it who reads the answer: **Staff only**, or **Shared with the fellow on completion**.
+
+The school's standard form opens with a staff-only **Pre-session notes** field for your observations, trends and the questions you want to be sure to raise. Then come a 1–10 temperature check, a set of check-in prompts, a place for your own notes, and a section for revisiting the goals they already set — what has moved, what shows it, and what to adjust — with their goals listed underneath.
+
+Start the session days early if you like: a session is a draft the fellow cannot see until you complete it, and the snapshot is taken only then. Everything you type saves on its own.
+
+#### Goals in a session
 
 **The goals belong to the fellow, and the session is where you talk them through.** Their goals appear on the form beside your questions: you guide somebody to set one, or to move where they say they stand, and they do it on their own screen. Nothing on this page edits a goal.
 
-**Write to them under a goal.** Open a goal, on the form or on the record, and there is a conversation beneath it: a comment from you — "Can you add a timeframe?" — which the fellow sees on their Goals page with a count on their sidebar, and can answer there or by changing the goal. You can reply in turn. The author can edit a comment at any time, which marks it **Edited** for both sides without notifying anyone, or withdraw it, which leaves "Withdrawn." in its place so that a reply beneath it still answers something. Nothing about the conversation is logged: the other side reads it the moment it exists.
-
 **Open a goal to read the plan behind it** — what success looks like to them, the skills, habits and mindsets they are after, and what they said they would do before the next session — **and the updates they have written under it**: progress notes in their words, with any files they attached, which you can open. The same rows, opening the same way, are on the Coaching tab of their record, so preparing for a conversation and having it show you the same words. A goal is named by the fellow now; the competency it is about, if any, sits beneath the name.
 
-**Completing a session shares the snapshot, and any answers the form marks as shared.** Until then it is a staff-only draft the fellow cannot see; completing it gives them the dated figures, and beneath those the questions marked **Shared with the fellow on completion** with what you wrote under them, and closes the form to further editing. The confirmation names how many answers they will see. The temperature check and every other answer stay staff-only for good, and their goals are unaffected either way.
+**Write to them under a goal.** Open a goal, on the form or on the record, and there is a conversation beneath it: a comment from you — "Can you add a timeframe?" — which the fellow sees on their Goals page with a count on their sidebar, and can answer there or by changing the goal. You can reply in turn.
+
+The author of a comment can edit it at any time, which marks it **Edited** for both sides without notifying anyone, or withdraw it, which leaves "Withdrawn." in its place so that a reply beneath it still answers something. Nothing about the conversation is logged: the other side reads it the moment it exists.
+
+#### Completing or discarding a session
+
+**Completing a session shares the snapshot, and any answers the form marks as shared.** Until then the session is a staff-only draft the fellow cannot see. Completing it gives them the dated figures, and beneath those the questions marked **Shared with the fellow on completion** with what you wrote under them, and closes the form to further editing. The confirmation names how many answers they will see. The temperature check and every other answer stay staff-only for good, and their goals are unaffected either way.
 
 **Each session on the record names the form it was run through**, beside its date, as the form was called that day — so a first-session conversation and a mid-term one are told apart down the list, and a form renamed or deleted since changes nothing here.
 
-**Download CSV** beside the sessions on a fellow's record gives their whole coaching history as a spreadsheet: one row per session, oldest first, with the form, the temperature, every answer under its question, and the attendance and per-course figures each completed session recorded. Sessions run through different forms share the columns their forms have in common, and a session that was never asked a question has an empty cell under it. A session still in progress is a row marked "In progress" with its figures left empty, because it has not recorded any. The file holds the staff-only answers, so treat it as you would the record itself.
+**Started one on the wrong person?** **Discard** it. A draft goes entirely, the fellow never saw any of it, and their goals are untouched. Discard is offered on drafts only — once a session is completed the fellow has read its snapshot, and taking that back is a different thing from throwing away a form nobody saw.
 
-**Started one on the wrong person?** **Discard** it. A draft goes entirely, the fellow never saw any of it, and their goals are untouched. It is offered on drafts only — once a session is completed the fellow has read its snapshot, and taking that back is a different thing from throwing away a form nobody saw.
+#### Downloading a fellow's coaching history
 
-**What they want to discuss** is the first section of the Coaching tab: the topics the fellow has added from their Goals page, in their words and in the order they wrote them, each with its date. They are the fellow's to keep or remove, and the dates are how you tell what is new since the last conversation. The same list is at the top of a draft session form.
+**Download CSV** beside the sessions on a fellow's record gives their whole coaching history as a spreadsheet: one row per session, oldest first, with the form, the temperature, every answer under its question, and the attendance and per-course figures each completed session recorded.
+
+Sessions run through different forms share the columns their forms have in common, and a session that was never asked a question has an empty cell under it. A session still in progress is a row marked "In progress" with its figures left empty, because it has not recorded any. The file holds the staff-only answers, so treat it as you would the record itself.
+
+#### Discussion topics and notes
+
+**What they want to discuss** is the first section of the Coaching tab: the topics the fellow has added from their Goals page, in their words and in the order they wrote them, each with its date. The topics are the fellow's to keep or remove, and the dates are how you tell what is new since the last conversation. The same list is at the top of a draft session form.
 
 **Notes** are the last section: free-form markdown observations, never shown to fellows. A fellow may still ask to read their record, so the section says what to write: what happened and what was decided, as you would say it to them. Who wrote, edited, or deleted a note is logged — the words themselves never are.
 
-**Whole program** opens the Trends tab. Each of the seven figures the program sets a bar for is drawn as a line across the year: its whole-term share at the end of every week so far, then two dashed lines to the program's end, one at the pace of the last four weeks and one for a perfect record from today. Where the fellow is under a bar today, a dot on the bar marks the earliest date they could meet it. Hover the chart, or use the arrow keys, to read any week. Projects and assessments are too few for a line, so each piece of work is a box instead: complete, incomplete, waiting, or expected later. Under each figure's title is the same count its cell shows on the Fellows › Trends table, and under the chart a sentence says what the count means, such as "They can have 15 more absences among the 80 remaining sessions and still reach 75%. At the recent pace of 70% they would have about 24 more, 9 too many, finishing at 70%." For Assignments Submitted and the Completed figures it also compares how many the fellow has handed in, or had graded complete, each week lately with how many a week the bar takes, and says how much earlier work must be handed in late or resubmitted when the work still to come cannot reach the bar alone. A piece of work counts as complete from the moment a grade saying so was released, so a fellow who fell behind and caught up shows both. **Sessions still to come are counted from the schedule; work still to come is estimated** from the rate it has come due so far, and the totals for the year can be changed in the boxes above the charts. A changed total and the course filter are kept in the address, not saved, and running courses are counted unless you choose others.
+#### Whole program trends
 
-**Themes** sit on the Trends tab, beneath the card: Claude's reading of the record, written for you before a conversation, and never shown to the fellow. Choose which parts it reads — the figures and trends, their goals and topics, your sessions' answers, your notes, and their released feedback, all ticked to start with — add a focus if you want one, such as "Compare against the goals set last time", and press **Generate**. About half a minute later you have three to six **themes**, most important first. Each says whether it is **New**, **Continuing**, **Changed** or **Resolved** since the last summary, names the one detail behind it, and ends with a question to ask. **Click a theme** to see how Claude got there: the dated records it rests on and how they add up. **Each summary builds on the last one**: it reads the previous themes and then only what is new since, so the summary after next month's conversation picks up where this one left off. **Correct it before you rely on it.** Edit any part of a theme, or remove one that is wrong, and the next summary treats your version as right — which also means anything you type into it is read by Claude next time. It may repeat a circumstance a coach wrote down, saying which note or session it came from, but it never guesses at one. Earlier summaries stay listed beneath, and any of them can be deleted. Who generated, edited, or deleted a summary is logged, never its words.
+**Whole program** opens the Trends tab. Each of the seven figures the program sets a bar for is drawn as a line across the year: its whole-term share at the end of every week so far, then two dashed lines to the program's end, one at the pace of the last four weeks and one for a perfect record from today. Where the fellow is under a bar today, a dot on the bar marks the earliest date they could meet it. Hover the chart, or use the arrow keys, to read any week.
+
+Projects and assessments are too few for a line, so each piece of work is a box instead: complete, incomplete, waiting, or expected later.
+
+Under each figure's title is the same count its cell shows on the Fellows › Trends table, and under the chart a sentence says what the count means, such as "They can have 15 more absences among the 80 remaining sessions and still reach 75%. At the recent pace of 70% they would have about 24 more, 9 too many, finishing at 70%."
+
+For Assignments Submitted and the Completed figures, the sentence also compares how many the fellow has handed in, or had graded complete, each week lately with how many a week the bar takes. When the work still to come cannot reach the bar alone, it says how much earlier work must be handed in late or resubmitted. A piece of work counts as complete from the moment a grade saying so was released, so a fellow who fell behind and caught up shows both.
+
+**Sessions still to come are counted from the schedule; work still to come is estimated** from the rate it has come due so far, and the totals for the year can be changed in the boxes above the charts. A changed total and the course filter are kept in the address, not saved, and running courses are counted unless you choose others.
+
+#### Themes
+
+**Themes** sit on the Trends tab, beneath the card: Claude's reading of the record, written for you before a conversation, and never shown to the fellow.
+
+**Generating a summary.** Choose which parts Claude reads — the figures and trends, their goals and topics, your sessions' answers, your notes, and their released feedback, all ticked to start with. Add a focus if you want one, such as "Compare against the goals set last time", and press **Generate**. About half a minute later you have three to six **themes**, most important first. Each theme:
+
+- says whether it is **New**, **Continuing**, **Changed** or **Resolved** since the last summary
+- names the one detail behind it
+- ends with a question to ask
+
+**Click a theme** to see how Claude got there: the dated records it rests on and how they add up.
+
+**Each summary builds on the last one**: it reads the previous themes and then only what is new since, so the summary after next month's conversation picks up where this one left off.
+
+**Correct it before you rely on it.** Edit any part of a theme, or remove one that is wrong, and the next summary treats your version as right — which also means anything you type into it is read by Claude next time. A summary may repeat a circumstance a coach wrote down, saying which note or session it came from, but it never guesses at one.
+
+Earlier summaries stay listed beneath, and any of them can be deleted. Who generated, edited, or deleted a summary is logged, never its words.
 
 ### Triage: what is waiting on you
 
@@ -456,63 +886,202 @@ Open a fellow from the roster and their record has five tabs under their details
 - **Not yet due** — assignments due later. Assignments with no due date come last when the list is ordered by due date.
 - **Resubmissions** — work handed in again after a grade was released. These fellows already have feedback, so grade the first submissions above before these.
 
-**Each assignment's row carries up to three figures** about its submissions that are waiting for a grade. The yellow figure is how many are waiting. The red figure is how many of those were handed in late, and it is left off when none were; a fellow who met an agreed extension is not counted as late. The grey figure is how many days ago the oldest of them was handed in. For a resubmission the days are counted from the last time the fellow resubmitted or pushed to it, so a resubmission the fellow keeps pushing to shows fewer days than it has actually waited. Each figure has its own icon: a page for the count, a clock with an alert mark for the late count, and an hourglass for the days. On a narrow screen each figure is the icon and the number alone, in the same colors.
+Triage is one course at a time, on purpose: what you should do next depends on which course you are teaching this hour. The cohort picker narrows it further, to the fellows you grade.
 
-**Sort**, beside the filter, changes the order of the assignments inside each pile: by due date with the oldest first (the order the screen opens in), by due date with the newest first, the most submissions first, the most late submissions first, or the longest-waiting submission first. Your choice is remembered for each course, in the browser you made it in, and **Grade all ungraded submissions** opens its list with the assignments in the same order.
+#### The figures on each row
+
+**Each assignment's row carries up to three figures** about its submissions that are waiting for a grade:
+
+- **The yellow figure**, beside a page icon, is how many are waiting.
+- **The red figure**, beside a clock with an alert mark, is how many of those were handed in late. It is left off when none were, and a fellow who met an agreed extension is not counted as late.
+- **The grey figure**, beside an hourglass, is how many days ago the oldest of them was handed in. For a resubmission the days are counted from the last time the fellow resubmitted or pushed to it, so a resubmission the fellow keeps pushing to shows fewer days than it has actually waited.
+
+On a narrow screen each figure is the icon and the number alone, in the same colors.
+
+#### Sorting and folding the piles
+
+**Sort**, beside the filter, changes the order of the assignments inside each pile:
+
+- by due date with the oldest first (the order the screen opens in)
+- by due date with the newest first
+- the most submissions first
+- the most late submissions first
+- the longest-waiting submission first
+
+Your choice is remembered for each course, in the browser you made it in, and **Grade all ungraded submissions** opens its list with the assignments in the same order.
 
 Only piles with work in them appear; an empty pile is left off the screen. Each pile can be folded closed from its heading, and every pile is open again the next time you visit.
 
-Triage is one course at a time, on purpose: what you should do next depends on which course you are teaching this hour. The cohort picker narrows it further, to the fellows you grade.
+#### Questions by Slack
 
 **A fellow's question can also reach you as a Slack DM**, once you turn that on from your Profile — immediately, or as a digest of the questions still waiting, at the hour and on the days you choose. A second setting there sends you a summary of everything in your grading pile, across all your courses, on the days you choose. See [Slack notifications](#slack-notifications); the digest and the questions list read the same rule, so neither shows a thread the other would not.
 
-Because it is the first screen of a course, it is also where a course name takes you. Clicking one in the sidebar from a program's roster, from the program list, or from anywhere else outside a course opens that course's triage. Clicking one while you are already inside a different course keeps the screen you are on instead — from one course's gradebook, another course's name opens *its* gradebook.
+#### Where a course's name leads
+
+Because Triage is the first screen of a course, it is also where a course name takes you. Clicking one in the sidebar from a program's roster, from the program list, or from anywhere else outside a course opens that course's triage. Clicking one while you are already inside a different course keeps the screen you are on instead — from one course's gradebook, another course's name opens *its* gradebook.
 
 ### Grading
 
-Open an assignment to get its **queue**: every fellow down one side, the work and the review pane on the other. Tabs for All, To do, and Graded. From a fellow's name anywhere you get the other axis — **one fellow's whole record in this course**, every assignment including the ones they never started. A second screen, reached from the roster, is about the *person* rather than the work: their attendance, their cohort, their GCF results, and a row per course of the program. Its **Last few weeks** card, on the Trends tab, is a recent window rather than the term: the last few mornings by the same rule as the attendance screen's list, when they arrive in the morning, overall and by weekday, and whether each course's work has slipped, by the same rule as the gradebook's list.
+Open an assignment to get its **queue**: every fellow down one side, the work and the review pane on the other, with tabs for All, To do, and Graded.
+
+#### The queue, and a fellow's record
+
+From a fellow's name anywhere you get the other axis — **one fellow's whole record in this course**, every assignment including the ones they never started.
+
+A second screen, reached from the roster, is about the *person* rather than the work: their attendance, their cohort, their GCF results, and a row per course of the program. Its **Last few weeks** card, on the Trends tab, is a recent window rather than the term: the last few mornings by the same rule as the attendance screen's list, when they arrive in the morning, overall and by weekday, and whether each course's work has slipped, by the same rule as the gradebook's list.
 
 **All ungraded submissions** is the same queue given a longer list: every submission in the course that is waiting for a grade, whichever assignment it belongs to. Open it with **Grade all ungraded submissions** on Triage, or choose it in the assignment picker above a queue. It follows the cohort picker, so it holds your half of the roster when you have chosen a cohort.
 
-**Sort**, above the list in a queue, changes the order of the submissions: by status (the order a queue opens in, with work waiting for a grade first), by when the work was first handed in with the oldest or the newest first, or by name. Work still to grade always stays above work already graded, and each of those two groups is sorted on its own. On **All ungraded submissions** the menu orders the assignments instead, with the same five choices as Triage, and it shares the choice you made there; the submissions under each assignment stay in the order they were first handed in. Previous and Next in grading mode follow the order you chose, and the choice is remembered for every assignment's queue, in the browser you made it in.
+#### Sorting the queue
 
-**When work was handed in.** Each row in a queue says how long ago the work last changed, such as "3 hrs ago". Hold the pointer over the row to read the exact times. The first line is when the fellow first handed the work in, which is the time a **Late** badge is judged against. A second line, **Latest activity**, appears when the work changed after that, for example when the fellow handed it in again.
+**Sort**, above the list in a queue, changes the order of the submissions: by status (the order a queue opens in, with work waiting for a grade first), by when the work was first handed in with the oldest or the newest first, or by name. Work still to grade always stays above work already graded, and each of those two groups is sorted on its own.
 
-**Answering a fellow's question.** The review pane has a **Comments** tab holding the conversation about that fellow's work, and the tab shows a dot when a reply is owed. A fellow can write there before handing anything in, so the tab is present whether or not there is a report. Write your reply in the same place; the fellow reads it in their own assignment panel. A task's pane holds the same conversation, so you can say why you sent a task back. You can edit your own comment at any time with the pencil beside it, which marks it **Edited** for both sides; the fellow is not notified of an edit.
+On **All ungraded submissions** the menu orders the assignments instead, with the same five choices as Triage, and it shares the choice you made there; the submissions under each assignment stay in the order they were first handed in.
 
-**Reading the work beside the grade.** What the grade rests on gets a column of its own, and holds its place while the score and the feedback scroll past it — reading and writing about it are one task, and they belong on the screen together. What goes in that column is whatever the submission has: a PDF or an image handed in; a Python file, syntax-coloured with line numbers, read on the screen rather than downloaded and opened in an editor; a Google Doc, Sheet or Slides deck a student linked, read in place rather than in another tab; the changed files of a pull request, with the diff of each one; the address of a link this application cannot show; or, where none of those exist yet, **How this score was reached** and the test evidence beside the section report rather than under it. It happens on its own, when the review pane is wide enough to hold both, and the screen returns to a single column when it is not. There is no setting: the pane either has the room or it does not, and the preview's own **Hide** is there for when you would rather have the width. The score and the feedback stop widening once they are comfortable to write in, so a bigger window shows you more of the student's work rather than more space around your own writing. To change the split, drag the grip on the line between the two columns: left gives the grade more room, right gives it to the work. The width you choose is remembered in your browser for every student and every assignment, and a double-click on the grip returns it to the default. A PDF opens fitted to the width of its column, with the browser viewer's own row of buttons put away — scrolling moves through the pages, ctrl+scroll changes the size, and **Download** is above the document where it always was. A Python file is drawn as code with its line numbers beside it, and selecting a block copies the code without the numbers. Nothing runs it: it is text on a screen, and **Download** is in the same place.
+Previous and Next in grading mode follow the order you chose, and the choice is remembered for every assignment's queue, in the browser you made it in.
 
-**Reading the code without leaving the review.** For an assignment collected as a repository, the column beside the grade lists every file the student changed and shows the diff of each, syntax highlighted, with line numbers on both sides. Where a line was edited rather than rewritten, the characters that changed are shaded darker than the rest of the line, so renaming `isEmpty` to `isAlive` points at the two words instead of leaving you to compare the two lines by eye. Up to five files open on arrival, which is most submissions; past that they start collapsed as a list of names, and **Expand all** opens them. A committed lockfile sorts to the bottom, labelled, and never opens on its own. The diff runs from the template that student started from, which is the first commit of their repository, to their current commit, so it holds all of their work even when they committed to their own `main` or merged a pull request before review. When a student has merged pull requests, the card says how many, because the pull request on GitHub then shows only part of the work. Every file also links out to itself on GitHub, which is where a binary file, a very large diff, and anything past the five-hundredth line of one file still have to be read.
+#### When work was handed in
 
-**A linked Google document opens in place.** Where a student hands in a Doc, a Sheet, or a Slides deck, it is embedded in that column read-only — the address is still printed above it, because handing in the instructor's template instead of your own copy is the commonest mistake on this kind of assignment and the two differ only at the end of the URL. It needs the document to be shared with anyone who has the link. If Google asks for access instead, the card says what that means and who can fix it.
+Each row in a queue says how long ago the work last changed, such as "3 hrs ago". Hold the pointer over the row to read the exact times. The first line is when the fellow first handed the work in, which is the time a **Late** badge is judged against. A second line, **Latest activity**, appears when the work changed after that, for example when the fellow handed it in again.
 
-**Grading mode** is the way to give it that room on a laptop. It puts away the application sidebar and the list of fellows, leaving **Previous**, **Next**, your place in the list, and a dropdown of every name in it for going straight to one. Movement and the dropdown both follow whatever the search box, the cohort picker and the tabs are showing. Leaving it puts everything back the way you had it.
+#### Answering a fellow's question
 
-**Running the tests.** For a code assignment, **Run tests** executes *your* tests, from the template repository, against the student's code, in a sandbox with no network access and no credentials in it. Students never have write access to the template, so the tests cannot be edited by the person being graded. The result is a pass rate and every failure's name and message. **A run that errored or timed out is never turned into a score of zero** — the screen says which happened.
+The review pane has a **Comments** tab holding the conversation about that fellow's work, and the tab shows a dot when a reply is owed. A fellow can write there before handing anything in, so the tab is present whether or not there is a report. Write your reply in the same place; the fellow reads it in their own assignment panel. A task's pane holds the same conversation, so you can say why you sent a task back.
 
-**Generating a report.** **Generate report** gives the model the rubric, your answer keys, the assignment's instructions file as the template holds it, the files the student changed among those the assignment grades, the verified test results, and the assignment's sections — each question, exercise or checklist item by name, with what it is worth and the skills it is tagged with — and it returns a summary and a score and feedback for every section. A pull request that changes none of the graded files gets no report, and the screen lists the files it did change. A pull request is read up to 80 files and 400 KB, and the notice above the draft names any file left out. **It is always a draft.** Nothing is posted and nothing counts as graded until you approve it. The review screen shows the summary first, then one line per section with its score box, its feedback and the model's reasoning for the score, grouped under the headings the assignment declares; **Preview comment** shows the whole report as the student will read it. Grading a short response by hand opens the same summary box and one line per question.
+You can edit your own comment at any time with the pencil beside it, which marks it **Edited** for both sides; the fellow is not notified of an edit.
 
-Test results are an *input* to the rubric rather than the score. Anything the report claims about tests, lint, or SQL output is checked against what actually ran, and a report whose claims do not match is held for review rather than shown to you as though it were fine.
+#### Reading the work beside the grade
 
-**Doing a screen's worth at once.** A due date passes and a roster's work arrives together, so the queue and a fellow's record each have one button that generates a report for everything currently outstanding on that screen. It covers exactly what is showing — narrow the list to one cohort and it offers that cohort's.
+What the grade rests on gets a column of its own, and holds its place while the score and the feedback scroll past it — reading and writing about the work are one task, and they belong on the screen together. That column holds whatever the submission has:
 
-**Editing.** The summary and every section's score and feedback are editable in place. A score you type on a section is the only number you change: the section's heading in the comment, the total in the title and the score the gradebook records all follow it. Your edit is kept alongside the model's original rather than over it, so you can put it back. Students only ever see your version.
+- a PDF or an image handed in
+- a Python file, syntax-colored with line numbers, read on the screen rather than downloaded and opened in an editor
+- a Google Doc, Sheet or Slides deck a student linked, read in place rather than in another tab
+- the changed files of a pull request, with the diff of each one
+- the address of a link this application cannot show
+- where none of those exist yet, **How this score was reached** and the test evidence, beside the section report rather than under it
 
-**Writing in Markdown.** Every box that takes Markdown, here and anywhere else in the application, for instructors and students alike, shows the formatting as you type: `**bold**` appears bold, `*italic*` appears italic, and `` `code` `` appears as code, with the asterisks and backticks still there but faded. What is saved is exactly what you typed. Tab indents a line and Shift+Tab takes the indent back out; to leave the box with the keyboard instead, press Escape and then Tab. Pressing Enter on a bulleted or numbered line starts the next one, and pressing Enter on an empty bullet ends the list. Ctrl+Z (⌘+Z on a Mac) undoes any of it. Beneath every such box is a link to the curriculum's Markdown guide, which opens in a new tab so nothing written in the box is lost.
+**The two columns appear on their own** when the review pane is wide enough to hold both, and the screen returns to a single column when it is not. There is no setting: the pane either has the room or it does not, and the preview's own **Hide** is there for when you would rather have the width. The score and the feedback stop widening once they are comfortable to write in, so a bigger window shows you more of the student's work rather than more space around your own writing.
 
-**Approving.** One press does everything: records the grade, decides complete or incomplete against the threshold, posts the feedback as a comment on the student's pull request, and shows it to the student. **There is no separate publish step** — feedback appears the moment you approve, and appears even if the GitHub comment fails to send. Working down the **To do** tab, approving opens the next fellow still waiting, so a screen's worth of grading is a run of approvals rather than an approval and a click each time. On the other tabs the released report stays on screen, and a grade whose comment failed to send stays too — it is still outstanding work, and the retry is on it. From the keyboard, Ctrl+Enter (⌘+Enter on a Mac) anywhere in the grade form asks to release, and Enter then confirms; Escape cancels.
+**To change the split**, drag the grip on the line between the two columns: left gives the grade more room, right gives it to the work. The width you choose is remembered in your browser for every student and every assignment, and a double-click on the grip returns it to the default.
 
-Three things are refused rather than warned about, because each one would produce a wrong grade: approving the same draft twice, approving a draft that describes a commit the student has since pushed past, and approving a report whose text states a different score than the one recorded.
+**A PDF** opens fitted to the width of its column, with the browser viewer's own row of buttons put away. Scrolling moves through the pages, ctrl+scroll changes the size, and **Download** is above the document where it always was.
 
-**Grading by hand** is the same screen with an empty draft, and the form is already on it: a summary box, and one line per section of the assignment with an empty score box and an empty feedback box. Filling in either one opens the draft and carries what you wrote onto it — a score the moment you leave its box, a feedback box the moment you open it — so the total, **Discard this feedback** and **Release Feedback** appear on a bar fixed at the foot of the form as soon as there is a grade to release. Everything after that is identical. A section left with no score or no feedback is refused rather than released as a zero. Opening a submission and leaving it alone opens no draft, a score typed and cleared out again opens none either, and nothing can open a second draft over the one you have started.
+**A Python file** is drawn as code with its line numbers beside it, and selecting a block copies the code without the numbers. Nothing runs it: it is text on a screen, and **Download** is in the same place.
 
-**Writing the report yourself on an assignment the model grades.** Beside **Generate report** is **Write it yourself**, which opens the same empty form — a summary and one line per section, scored out of the same points — for when you would rather write the report than read the model's. **Generate a report instead** above the form takes you back as long as nothing has been written. To replace a report the model already wrote, discard it first, and the choice between generating and writing appears in its place. The model's report is kept on record, out of sight, so what it cost is still counted. **Grade again** appears only beside a report the model wrote: generating adds a new report on top rather than replacing the one on screen, so offering it beside your own writing would bury that writing underneath a second report still waiting for review.
+#### Reading the code without leaving the review
 
-**A report you wrote, after the student pushes again.** A report describes one commit, so once the student pushes past it, approving is refused. Beneath a report you wrote, **Start again from this text** carries every score and every word onto the newer commit in a new draft, so you can check them against the code that is there and release; the old draft is kept, out of sight. It waits while your latest change is still being saved, so nothing you typed is left behind. Beneath a report the model wrote, the way through is generating a new one.
+For an assignment collected as a repository, the column beside the grade lists every file the student changed and shows the diff of each, syntax highlighted, with line numbers on both sides. Where a line was edited rather than rewritten, the characters that changed are shaded darker than the rest of the line, so renaming `isEmpty` to `isAlive` points at the two words instead of leaving you to compare the two lines by eye.
 
-**A resubmission is graded fresh**, and its feedback is a new comment rather than an edit of the first, so the two read in order are the record of what the student changed. While you write the new round, **Previous feedback** beneath it lists every round the student was sent before, each opening to the scores and report they received, so you can check the new work against what you told them last time. The **Changed files** beside it start from the commit that previous review graded, so they show only what the student changed after reading it, and a Markdown answer shades only the new edits. **Since the template** switches back to everything on the pull request.
+- Up to five files open on arrival, which is most submissions. Past that they start collapsed as a list of names, and **Expand all** opens them.
+- A committed lockfile sorts to the bottom, labeled, and never opens on its own.
+- Every file links out to itself on GitHub, which is where a binary file, a very large diff, and anything past the five-hundredth line of one file still have to be read.
 
-**Deleting feedback that should not have gone out.** **Delete** sits at the foot of a released grade and inside each earlier round on the **History** tab. Use it for feedback released by mistake, for a wrong round you have since corrected, or for a release made while trying things out. Before anything is deleted, a confirmation lists everything that will change, and the deletion cannot be undone. The fellow, or every member of the team, stops seeing that round in the LMS. What happens to the grade depends on which round you delete. Deleting an earlier round leaves the grade as it is, because the newest round is the grade. Deleting the newest round makes the round before it the grade again, and you choose **Graded** to take the work out of the grading queue or **Resubmitted** to put it back in the queue for a new round; Resubmitted is chosen for you when the fellow has already handed in revised work. Deleting the only round clears the grade and returns the work to the queue as handed in and ungraded. The comment on the pull request and any Slack message about the feedback stay where they are, so delete the comment on GitHub yourself if it has to go. If a correction or another round is open on the submission, release or discard it before deleting the newest round.
+When a student has merged pull requests, the card says how many, because the pull request on GitHub then shows only part of the work.
+
+<details>
+<summary>Where the diff starts</summary>
+
+The diff runs from the template that student started from, which is the first commit of their repository, to their current commit, so it holds all of their work even when they committed to their own `main` or merged a pull request before review.
+
+</details>
+
+#### A linked Google document
+
+Where a student hands in a Doc, a Sheet, or a Slides deck, it is embedded in that column read-only. The address is still printed above it, because handing in the instructor's template instead of your own copy is the commonest mistake on this kind of assignment and the two differ only at the end of the URL. The embedded view needs the document to be shared with anyone who has the link. If Google asks for access instead, the card says what that means and who can fix it.
+
+#### Grading mode
+
+**Grading mode** is the way to give the work that room on a laptop. It puts away the application sidebar and the list of fellows, leaving **Previous**, **Next**, your place in the list, and a dropdown of every name in it for going straight to one. Movement and the dropdown both follow whatever the search box, the cohort picker and the tabs are showing. Leaving grading mode puts everything back the way you had it.
+
+#### Running the tests
+
+For a code assignment, **Run tests** executes *your* tests, from the template repository, against the student's code, in a sandbox with no network access and no credentials in it. Students never have write access to the template, so the tests cannot be edited by the person being graded. The result is a pass rate and every failure's name and message. **A run that errored or timed out is never turned into a score of zero** — the screen says which happened.
+
+#### Generating a report
+
+**Generate report** gives the model:
+
+- the rubric
+- your answer keys
+- the assignment's instructions file as the template holds it
+- the files the student changed among those the assignment grades
+- the verified test results
+- the assignment's sections — each question, exercise or checklist item by name, with what it is worth and the skills it is tagged with
+
+The model returns a summary and a score and feedback for every section. A pull request that changes none of the graded files gets no report, and the screen lists the files it did change. A pull request is read up to 80 files and 400 KB, and the notice above the draft names any file left out.
+
+**A report is always a draft.** Nothing is posted and nothing counts as graded until you approve it. The review screen shows the summary first, then one line per section with its score box, its feedback and the model's reasoning for the score, grouped under the headings the assignment declares. **Preview comment** shows the whole report as the student will read it. Grading a short response by hand opens the same summary box and one line per question.
+
+**Test results are an *input* to the rubric rather than the score.** Anything the report claims about tests, lint, or SQL output is checked against what actually ran, and a report whose claims do not match is held for review rather than shown to you as though it were fine.
+
+#### Doing a screen's worth at once
+
+A due date passes and a roster's work arrives together, so the queue and a fellow's record each have one button that generates a report for everything currently outstanding on that screen. The button covers exactly what is showing — narrow the list to one cohort and it offers that cohort's.
+
+#### Editing a report
+
+The summary and every section's score and feedback are editable in place. A score you type on a section is the only number you change: the section's heading in the comment, the total in the title and the score the gradebook records all follow it. Your edit is kept alongside the model's original rather than over it, so you can put the original back. Students only ever see your version.
+
+#### Writing in Markdown
+
+Every box that takes Markdown, here and anywhere else in the application, for instructors and students alike, shows the formatting as you type: `**bold**` appears bold, `*italic*` appears italic, and `` `code` `` appears as code, with the asterisks and backticks still there but faded. What is saved is exactly what you typed.
+
+- Tab indents a line and Shift+Tab takes the indent back out. To leave the box with the keyboard instead, press Escape and then Tab.
+- Pressing Enter on a bulleted or numbered line starts the next one, and pressing Enter on an empty bullet ends the list.
+- Ctrl+Z (⌘+Z on a Mac) undoes any of it.
+
+Beneath every such box is a link to the curriculum's Markdown guide, which opens in a new tab so nothing written in the box is lost.
+
+#### Approving
+
+One press does everything: it records the grade, decides complete or incomplete against the threshold, posts the feedback as a comment on the student's pull request, and shows it to the student. **There is no separate publish step** — feedback appears the moment you approve, and appears even if the GitHub comment fails to send.
+
+Working down the **To do** tab, approving opens the next fellow still waiting, so a screen's worth of grading is a run of approvals rather than an approval and a click each time. On the other tabs the released report stays on screen, and a grade whose comment failed to send stays too — it is still outstanding work, and the retry is on it.
+
+From the keyboard, Ctrl+Enter (⌘+Enter on a Mac) anywhere in the grade form asks to release, and Enter then confirms; Escape cancels.
+
+Three things are refused rather than warned about, because each one would produce a wrong grade:
+
+- approving the same draft twice
+- approving a draft that describes a commit the student has since pushed past
+- approving a report whose text states a different score than the one recorded
+
+#### Grading by hand
+
+**Grading by hand** is the same screen with an empty draft, and the form is already on it: a summary box, and one line per section of the assignment with an empty score box and an empty feedback box. Filling in either one opens the draft and carries what you wrote onto it — a score the moment you leave its box, a feedback box the moment you open it — so the total, **Discard this feedback** and **Release Feedback** appear on a bar fixed at the foot of the form as soon as there is a grade to release. Everything after that is identical.
+
+A section left with no score or no feedback is refused rather than released as a zero. Opening a submission and leaving it alone opens no draft, a score typed and cleared out again opens none either, and nothing can open a second draft over the one you have started.
+
+#### Writing the report yourself
+
+Beside **Generate report** is **Write it yourself**, which opens the same empty form — a summary and one line per section, scored out of the same points — for when you would rather write the report than read the model's. **Generate a report instead** above the form takes you back as long as nothing has been written.
+
+To replace a report the model already wrote, discard it first, and the choice between generating and writing appears in its place. The model's report is kept on record, out of sight, so what it cost is still counted.
+
+**Grade again** appears only beside a report the model wrote. Generating adds a new report on top rather than replacing the one on screen, so offering Grade again beside your own writing would bury that writing underneath a second report still waiting for review.
+
+#### A report you wrote, after the student pushes again
+
+A report describes one commit, so once the student pushes past it, approving is refused. Beneath a report you wrote, **Start again from this text** carries every score and every word onto the newer commit in a new draft, so you can check them against the code that is there and release; the old draft is kept, out of sight. The button waits while your latest change is still being saved, so nothing you typed is left behind. Beneath a report the model wrote, the way through is generating a new one.
+
+#### Grading a resubmission
+
+**A resubmission is graded fresh**, and its feedback is a new comment rather than an edit of the first, so the two read in order are the record of what the student changed.
+
+While you write the new round, **Previous feedback** beneath it lists every round the student was sent before, each opening to the scores and report they received, so you can check the new work against what you told them last time. The **Changed files** beside it start from the commit that previous review graded, so they show only what the student changed after reading it, and a Markdown answer shades only the new edits. **Since the template** switches back to everything on the pull request.
+
+#### Deleting feedback that should not have gone out
+
+**Delete** sits at the foot of a released grade and inside each earlier round on the **History** tab. Use it for feedback released by mistake, for a wrong round you have since corrected, or for a release made while trying things out. Before anything is deleted, a confirmation lists everything that will change, and **the deletion cannot be undone**. The fellow, or every member of the team, stops seeing that round in the LMS.
+
+What happens to the grade depends on which round you delete:
+
+- **An earlier round**: the grade stays as it is, because the newest round is the grade.
+- **The newest round**: the round before it becomes the grade again. You choose **Graded** to take the work out of the grading queue, or **Resubmitted** to put it back in the queue for a new round. Resubmitted is chosen for you when the fellow has already handed in revised work.
+- **The only round**: the grade is cleared and the work returns to the queue as handed in and ungraded.
+
+The comment on the pull request and any Slack message about the feedback stay where they are, so delete the comment on GitHub yourself if it has to go. If a correction or another round is open on the submission, release or discard it before deleting the newest round.
 
 ### Section scores for one assignment
 
@@ -566,19 +1135,78 @@ If it refuses, the message says which of these happened:
 
 ### The lessons
 
-A course whose instructors have chosen a curriculum has a **Lessons** row under it in your sidebar. The lessons open with every module listed on the left, where a module's arrow shows its chapters, and "On this page" on the right; on a narrower screen the modules move behind a button and the outline becomes a rail of short bars at the right edge, one per section with the one you are reading dark, which opens into the list when you rest on it or tap it, and the heading of the section you are reading stays at the top. Links to other lessons open them in place, and every code block has a button to copy it. The magnifier at the top of a lesson makes its text Large or Larger, and the size is remembered on that computer. The search box in the bar above the lessons finds the sections that match the words you type, and opens each at its heading. Every Python block has a **Run** button beside Copy: pressing it opens the code in an editor with a terminal beneath, runs it in your browser, and takes what you type at `input()`. Each block runs on its own, so a block that builds on code shown earlier in the lesson carries the earlier code it needs, which runs first and is shown folded above the block under "Earlier code this block uses", in the editor too, so you can open it to see what has to come before your lines; a block the author marked as not runnable has Copy and no Run; Stop ends a program that will not finish and Reset puts the lesson's code back. An HTML block runs the same way in a frame, together with the CSS and JavaScript blocks that follow it, with a console under the frame; a JavaScript block on its own shows only its console. The first run on a computer downloads Python once, which takes a moment. Nothing you run is saved. Code words such as `for` and `if` are looked for in the lessons' code rather than their sentences, so "for" finds `for` loops and not "for example", and "for loop" lists every section about loops with the `for` loops first.
+A course whose instructors have chosen a curriculum has a **Lessons** row under it in your sidebar.
+
+#### Reading a lesson
+
+The lessons open with every module listed on the left, where a module's arrow shows its chapters, and "On this page" on the right.
+
+On a narrower screen the modules move behind a button, and the outline becomes a rail of short bars at the right edge, one per section, with the one you are reading dark. The rail opens into the list when you rest on it or tap it, and the heading of the section you are reading stays at the top.
+
+- Links to other lessons open them in place.
+- Every code block has a button to copy it.
+- The magnifier at the top of a lesson makes its text Large or Larger, and the size is remembered on that computer.
+
+#### Searching the lessons
+
+The search box in the bar above the lessons finds the sections that match the words you type, and opens each at its heading. Code words such as `for` and `if` are looked for in the lessons' code rather than their sentences, so "for" finds `for` loops and not "for example", and "for loop" lists every section about loops with the `for` loops first.
+
+#### Running code in a lesson
+
+Every Python block has a **Run** button beside Copy. Pressing it opens the code in an editor with a terminal beneath, runs it in your browser, and takes what you type at `input()`.
+
+- **Each block runs on its own.** A block that builds on code shown earlier in the lesson carries the earlier code it needs, which runs first. That code is shown folded above the block under "Earlier code this block uses", in the editor too, so you can open it to see what has to come before your lines.
+- A block the author marked as not runnable has Copy and no Run.
+- **Stop** ends a program that will not finish, and **Reset** puts the lesson's code back.
+- An HTML block runs the same way in a frame, together with the CSS and JavaScript blocks that follow it, with a console under the frame. A JavaScript block on its own shows only its console.
+
+The first run on a computer downloads Python once, which takes a moment. Nothing you run is saved.
 
 ### The Tutor
 
-**Ask the Tutor**, in the middle of the bar above the lessons, opens a page where you can ask about the course's lessons in your own words: what a term means, why an example works, what to read next. On an assignment, the **Tutor** tab of the panel does the same for the assignment, and it also reads the assignment's instructions and its template: a code assignment's README, or the text of a Drive assignment's Doc or Slides deck. The Tutor cannot see your own copy of the work, so paste the part you are asking about into your question. The Tutor answers from the course's lessons, with the words appearing as it writes them, names the lesson and section to read, ends with a **Check for Understanding** question, and lists the sections its answer is based on as references. The question box is the same formatted editor as every other, with Edit as Markdown one button away; the latest question stays at the top of the window while its answer is read. When you ask it to explain a concept, it first asks what you already know or think about it, and explains from there in its next reply. It does not write your assignment code, even a line of it — ask it what the idea is, and it asks what you would try first. A question about anything other than the course gets one sentence saying so. Your instructors can read every conversation, and the chat says so. Each person can ask sixty questions an hour.
+**Ask the Tutor**, in the middle of the bar above the lessons, opens a page where you can ask about the course's lessons in your own words: what a term means, why an example works, what to read next.
 
-Your instructors can read what you asked, and what the Tutor answered, on the **Tutor** tab of your record. Instructors have the same page from their own lessons, to see what it tells fellows; those conversations are their own.
+On an assignment, the **Tutor** tab of the panel does the same for the assignment, and it also reads the assignment's instructions and its template: a code assignment's README, or the text of a Drive assignment's Doc or Slides deck. The Tutor cannot see your own copy of the work, so paste the part you are asking about into your question.
+
+#### How the Tutor answers
+
+The Tutor answers from the course's lessons, with the words appearing as it writes them. Each answer:
+
+- names the lesson and section to read
+- ends with a **Check for Understanding** question
+- lists the sections it is based on as references
+
+When you ask it to explain a concept, it first asks what you already know or think about it, and explains from there in its next reply.
+
+The question box is the same formatted editor as every other, with Edit as Markdown one button away. The latest question stays at the top of the window while its answer is read.
+
+#### What the Tutor will not do
+
+- **It does not write your assignment code**, even a line of it. Ask it what the idea is, and it asks what you would try first.
+- A question about anything other than the course gets one sentence saying so.
+- Each person can ask sixty questions an hour.
+
+#### Who can read your conversations
+
+Your instructors can read every conversation, and the chat says so. They read what you asked, and what the Tutor answered, on the **Tutor** tab of your record. Instructors have the same page from their own lessons, to see what it tells fellows; those conversations are their own.
 
 ### Your dashboard
 
 Signing in lands you here, and it is the one screen that spans every course you are in. **Nothing on it can be dismissed** — handing the work in is what clears a deadline, handing it in again is what clears a second attempt, and marking feedback read is what clears a report.
 
-At the top, **your week**: one row for each program you are in, with this week's mornings as squares and your attendance for the term beside them. One row rather than one per course, because there is one morning. Green is present, green with a corner mark is late, amber is excused, red is absent, and a dashed outline is a day the program did not meet. On a morning your instructor has started a session, the row also carries the box to type the code into.
+#### Your week
+
+At the top, **your week**: one row for each program you are in, with this week's mornings as squares and your attendance for the term beside them. There is one row per program rather than one per course, because there is one morning.
+
+- Green is present.
+- Green with a corner mark is late.
+- Amber is excused.
+- Red is absent.
+- A dashed outline is a day the program did not meet.
+
+On a morning your instructor has started a session, the row also carries the box to type the code into.
+
+#### Your work
 
 Then the work, in five lists:
 
@@ -592,29 +1220,45 @@ Then the work, in five lists:
 
 Graded work never appears as a deadline, including work that came back below the threshold. Resubmitting is a second go at work you already handed in, and calling it overdue would say you missed a deadline you met.
 
+#### Checking in
+
 **Checking in** is on your dashboard, in your week's row, and on your **Attendance** screen beside the program's name in the sidebar. Either works and both want the same thing: the four-digit code your instructor gave out for today — **one code, whatever you have classes in**. The code does not change during the session, so if you arrive late you can get it from the chat or from the person next to you rather than asking your instructor to stop. Neither screen says anything at all on a day the program does not meet.
 
 **Arriving early counts as on time.** Where the program has said when it meets, check-in opens two hours before class and you can sign in as soon as you sit down. Before then both screens say what time the box will appear, so there is nothing to do and nobody to ask. Your week also shows the days still to come as hollow squares, so next Tuesday being a class day is something you can see.
 
-Once you are in, it says so for the rest of the day. If it says **Late** and you were here on time, tell your instructor — they can change it. If check-in has closed and you missed it, the Attendance screen says that too, and the answer is the same: tell your instructor, because they are the only ones who can record it.
+Once you are in, the screen says so for the rest of the day. If it says **Late** and you were here on time, tell your instructor — they can change it. If check-in has closed and you missed it, the Attendance screen says that too, and the answer is the same: tell your instructor, because they are the only ones who can record it.
 
-**Your full attendance record** is on that Attendance screen, in the sidebar beside your program's name. It says how many sessions you have been to and shows the whole term as a **calendar you can page through month by month**, in the same colours as the week on your dashboard. Grey is a session where nothing was recorded for you. An excused absence counts neither for nor against you, which the screen says rather than leaving you to work it out.
+#### Your full attendance record
+
+**Your full attendance record** is on that Attendance screen, in the sidebar beside your program's name. It says how many sessions you have been to and shows the whole term as a **calendar you can page through month by month**, in the same colors as the week on your dashboard. Grey is a session where nothing was recorded for you. An excused absence counts neither for nor against you, which the screen says rather than leaving you to work it out.
 
 ### Your due dates in your own calendar
 
 Your **Profile** has an address you can add to Google Calendar, Apple Calendar, or Outlook once. From then on your calendar fetches it by itself, and **every deadline from every course you are in appears there** — including assignments published after you subscribed, and deadlines your instructor moves.
 
-Press **Create my calendar link** and you get an address. **Copy** puts it on your clipboard, which is what you need for Apple Calendar and Outlook; **Add to Google Calendar** opens Google with it already filled in. Each deadline arrives as a half-hour block ending when the work is due, and the exact minute is in the title: *Due at 11:59 PM: swe-1-5-arrays*, with the course's name and a link back to the assignment inside it.
+#### Adding it to your calendar
 
-**It carries titles and due dates and nothing else.** No grades, no feedback, and nothing about what you have or have not handed in. That is deliberate, because the address is the only thing protecting it: anyone holding it can read your deadlines. Treat it as private, do not paste it into a calendar the whole roster can see, and if it goes somewhere you did not intend, **Replace this address** on the same screen makes the old one stop working immediately. You will need to add the new address to your calendar afterwards.
+Press **Create my calendar link** and you get an address.
+
+- **Copy** puts the address on your clipboard, which is what you need for Apple Calendar and Outlook.
+- **Add to Google Calendar** opens Google with the address already filled in.
 
 **Subscribe to the address — do not import a file.** Every calendar application offers both, a click apart, and the wrong one looks like it worked: importing copies today's deadlines in once and never updates again. In Google Calendar the right one is **Other calendars → From URL**; in Apple Calendar it is **File → New Calendar Subscription**. The **Add to Google Calendar** button on your Profile takes the correct path for you, and opening the address in a browser does not — a browser offers you the file, which is the import route.
 
-It arrives called **Marcy Lab School — due dates**, and you can rename it in your own calendar without breaking anything.
+The calendar arrives called **Marcy Lab School — due dates**, and you can rename it in your own calendar without breaking anything.
+
+#### What it shows
+
+Each deadline arrives as a half-hour block ending when the work is due, and the exact minute is in the title: *Due at 11:59 PM: swe-1-5-arrays*, with the course's name and a link back to the assignment inside it.
+
+**It carries titles and due dates and nothing else.** No grades, no feedback, and nothing about what you have or have not handed in. That is deliberate, because the address is the only thing protecting it: anyone holding it can read your deadlines. Treat it as private, and do not paste it into a calendar the whole roster can see. If it goes somewhere you did not intend, **Replace this address** on the same screen makes the old one stop working immediately. You will need to add the new address to your calendar afterwards.
+
+#### How quickly a change reaches your calendar
 
 **A calendar checks for changes about once a day.** So a deadline that moves tonight may not show in yours until tomorrow, and this application is always the thing that is right about a due date. If something looks wrong in your calendar, your dashboard is the answer.
 
-**Google gives you no way to make it check now**, and nothing this application sends can hurry it — the feed asks to be re-read every twelve hours and Google decides for itself. If you need a change immediately, remove the calendar and add the same address again, which fetches it there and then; a subscription holds nothing of its own, so you lose nothing by doing that. **Apple Calendar and Outlook let you choose the interval**, down to a few minutes, which is worth knowing if you want your calendar to keep up rather than catch up.
+- **Google gives you no way to make it check now**, and nothing this application sends can hurry it — the feed asks to be re-read every twelve hours and Google decides for itself. If you need a change immediately, remove the calendar and add the same address again, which fetches it there and then; a subscription holds nothing of its own, so you lose nothing by doing that.
+- **Apple Calendar and Outlook let you choose the interval**, down to a few minutes, which is worth knowing if you want your calendar to keep up rather than catch up.
 
 ### Slack notifications
 
@@ -622,13 +1266,28 @@ Two things about your work produce a **direct message in the Marcy Lab Slack**: 
 
 **Nothing is sent until you turn it on.** The settings live on your Profile, directly below the calendar address, and both start at **Off** for everybody — this application will not message you in a workspace you share with your whole cohort because somebody decided for you.
 
-**The first setting is for things that happen to your work**: feedback released, and comments. Choose **immediately**, or a **digest** carrying everything since the previous one. A digest arrives at the hour you pick, on the days you tick: every day, weekdays only, every day but Sunday, or just Tuesdays and Fridays. A digest after days you left unticked covers those days too, so nothing is lost by skipping them. Immediate messages arrive whenever the event happens, on any day. A digest never repeats what you have already read here — feedback you opened last night, or a comment you read before 9am, does not appear in the morning.
+#### Messages about your work
 
-**The second is a summary of what is outstanding**, and it is either a **digest**, at the hour and on the days you choose, or off. There is no "immediately", because a pile of work has no moment to be immediate about. For a fellow the summary lists what is due in the next seven days and anything already overdue, worded as your dashboard words it. For an instructor it lists what is waiting in your grading pile, across every course you teach, broken down by cohort.
+**The first setting is for things that happen to your work**: feedback released, and comments. Choose **immediately**, or a **digest** carrying everything since the previous one.
+
+- Immediate messages arrive whenever the event happens, on any day.
+- A digest arrives at the hour you pick, on the days you tick: every day, weekdays only, every day but Sunday, or just Tuesdays and Fridays. A digest after days you left unticked covers those days too, so nothing is lost by skipping them.
+- A digest never repeats what you have already read here — feedback you opened last night, or a comment you read before 9am, does not appear in the morning.
+
+#### A summary of what is outstanding
+
+**The second setting is a summary of what is outstanding**, and it is either a **digest**, at the hour and on the days you choose, or off. There is no "immediately", because a pile of work has no moment to be immediate about.
+
+- For a fellow, the summary lists what is due in the next seven days and anything already overdue, worded as your dashboard words it.
+- For an instructor, it lists what is waiting in your grading pile, across every course you teach, broken down by cohort.
 
 **A summary arrives only when there is something in it.** Nothing due and nothing missed means no message, rather than a cheerful one saying so.
 
+#### Connecting to Slack
+
 **Connecting to Slack is automatic.** The first time something is sent, your sign-in email is looked up in the workspace. If you use a different email in Slack, the Profile card says the lookup failed and takes the address you actually use — that address changes nothing but where your own notifications go.
+
+#### For instructors
 
 Instructors get the other half of the conversation: a DM when a fellow writes on work they graded or on a thread they have written in, at the same choice of cadence. An instructor's daily digest only carries questions that are **still waiting** at 9am — one answered overnight, or resolved on the triage screen, says nothing.
 
@@ -654,31 +1313,49 @@ You can answer up to three times, with a wait between attempts that your instruc
 
 ### Working on an assignment
 
-Pressing any row opens a panel over the list, with the instructions, what you have handed in, and your feedback. It has an address you can bookmark or send to somebody.
+Pressing any row opens a panel over the list, with the instructions, what you have handed in, and your feedback. The panel has an address you can bookmark or send to somebody.
 
-**Accepting.** Only two kinds have an Accept button, and it is **inside the panel**, so you open the assignment and read what it asks before you accept it. A **code** assignment generates your own repository. A **Google Drive** assignment opens Google's own prompt to take your own copy. **A link or file assignment hands out nothing**, so there is no Accept — the first thing you do is hand in.
+#### Accepting
+
+Only two kinds of assignment have an Accept button, and it is **inside the panel**, so you open the assignment and read what it asks before you accept it.
+
+- A **code** assignment generates your own repository.
+- A **Google Drive** assignment opens Google's own prompt to take your own copy.
+- **A link or file assignment hands out nothing**, so there is no Accept — the first thing you do is hand in.
 
 Accepting needs your GitHub account to be connected. If it is not, the course page says so.
 
-**Handing in a code assignment.** Work on the **`draft`** branch, then open a pull request into **`main`** and add your instructor as a reviewer. **That pull request is the hand-in — there is no submit button.** Pushing more commits to an open pull request does not hand in again; it just updates what your instructor will read.
+#### Handing in a code assignment
 
-**Working as a team.** Some assignments are handed in by a team, and the panel says so at the top: your team's name and who else is on it. There is **one piece of work between you and one grade shared by all of you**, so the panel shows who handed in what is standing — and **anybody on the team can add to it or take something off it**, which is worth agreeing on before two of you do. A code assignment gives the team one repository, named after the team, that every member can push to.
+Work on the **`draft`** branch, then open a pull request into **`main`** and add your instructor as a reviewer. **That pull request is the hand-in — there is no submit button.** Pushing more commits to an open pull request does not hand in again; it just updates what your instructor will read.
 
-The grade and the feedback arrive on everybody's own page at the same moment, and reading it is still your own: marking your feedback read does not mark it read for your teammates. If your instructor is part-way through reading your team's work, nobody can change what is attached until they are done — the panel says so rather than letting somebody try.
+#### Handing in everything else
 
-**Handing in everything else.** A Drive assignment takes a link. A link or file assignment takes whichever your instructor allowed — and where they allowed both, you get both forms: **Add a link** and **Add a file**, one above the other.
+A Drive assignment takes a link. A link or file assignment takes whichever your instructor allowed — and where they allowed both, you get both forms: **Add a link** and **Add a file**, one above the other.
 
-**Everything you attach is part of what you handed in.** A submission can hold several things at once — a write-up as a Google Doc link and a photograph of your whiteboard as a file, say — and your instructor sees all of them. The list on your own page is in the order you attached them; your instructor reads it with the most recent at the top, each card saying when it arrived, so work you resubmit is the work they open first. A submission holds up to ten attachments.
+**Everything you attach is part of what you handed in.** A submission can hold several things at once — a write-up as a Google Doc link and a photograph of your whiteboard as a file, say — and your instructor sees all of them. A submission holds up to ten attachments. The list on your own page is in the order you attached them; your instructor reads it with the most recent at the top, each card saying when it arrived, so work you resubmit is the work they open first.
 
 Adding something never replaces anything. What is already attached is listed above the forms, each with a **Remove** button, and removing is how you take something off: if you pasted the wrong link, add the right one and remove the wrong one. Your place in your instructor's queue is kept either way — correcting your work does not put you at the back.
 
 While your instructor is reading your work, the list is fixed: the forms and the Remove buttons go away and the panel says why. This is not an error, and when their feedback arrives you can attach revised work and ask for another look.
 
-**Asking a question.** The panel's **Comments** tab is a conversation with your instructors about this one assignment, and you can write there before you have handed anything in. Your question goes to the top of your instructor's list of things waiting on them, and their reply appears in the same tab. You can edit your own comment at any time with the pencil beside it, which marks it **Edited** for both sides; your instructor is not notified of an edit.
+#### Working as a team
+
+Some assignments are handed in by a team, and the panel says so at the top: your team's name and who else is on it. There is **one piece of work between you and one grade shared by all of you**, so the panel shows who handed in what is standing — and **anybody on the team can add to it or take something off it**, which is worth agreeing on before two of you do. A code assignment gives the team one repository, named after the team, that every member can push to.
+
+The grade and the feedback arrive on everybody's own page at the same moment, and reading it is still your own: marking your feedback read does not mark it read for your teammates. If your instructor is part-way through reading your team's work, nobody can change what is attached until they are done — the panel says so rather than letting somebody try.
+
+#### Asking a question
+
+The panel's **Comments** tab is a conversation with your instructors about this one assignment, and you can write there before you have handed anything in. Your question goes to the top of your instructor's list of things waiting on them, and their reply appears in the same tab. You can edit your own comment at any time with the pencil beside it, which marks it **Edited** for both sides; your instructor is not notified of an edit.
+
+#### Marking a task done
 
 **A task has nothing to hand in.** Some assignments are things to do, such as setting up your laptop. You mark a task done yourself, unless it is one that only your instructor can confirm, and the panel says which. If your instructor marks a task not done, it comes back to you to redo.
 
-**What the status means.** There are five words an assignment can carry, and between them they say whose move it is:
+#### What the status means
+
+There are five words an assignment can carry, and between them they say whose move it is:
 
 | Status          | What it means                                                                  |
 | --------------- | ------------------------------------------------------------------------------ |
@@ -690,7 +1367,7 @@ While your instructor is reading your work, the list is fixed: the forms and the
 
 **Submitted covers four different things happening on your instructor's side, on purpose.** None of them is something you can act on, and being told that a grading run failed would invite a question you cannot answer. If something has gone wrong there, your instructor sees it and it is theirs to fix.
 
-**Graded is blue rather than green.** Green is reserved for one thing — meeting the completion threshold — so the score beside the status is what tells you whether you passed, in green or red, with an icon as well as a colour.
+**Graded is blue rather than green.** Green is reserved for one thing — meeting the completion threshold — so the score beside the status is what tells you whether you passed, in green or red, with an icon as well as a color.
 
 ### Your feedback
 
@@ -706,15 +1383,33 @@ The **Feedback** tab shows every round, oldest first, each with its score and it
 
 **Goals** sits beside Attendance in your sidebar, and what is on it is yours.
 
+#### Topics for your next session
+
 **Before your next coaching session** is the first thing on it: a list of what you want to raise with your coach. Add a topic the moment it comes up during the week — a question, a decision, something you want help with — and your coach reads the list before you meet. Remove a topic once you have talked about it; nothing removes it for you.
 
-Beneath that are your goals. Set a goal for something you want to get better at, **in your own words** — specific enough that you would know when you had reached it, which is the point of writing it yourself. If it is about one of the competencies your fellowship uses, choose the skill to work toward or the pitfall to work away from; if it is not, leave that off. Then write what success would look like, the skills, habits and mindsets that would get you there, and what you will do before the next coaching session. Say where you are with it — Foundational, Developing, Proficient, Exceeds — or leave that until you have decided.
+#### Setting a goal
 
-**Under each goal, write updates as you go.** An update is how it is going: a few lines in markdown, a link written as `[what it is](https://…)`, and files as evidence — a screenshot, a document — up to ten per update at the same size and kinds as any upload here. Edit or remove an update whenever you like. Your instructors can read them and open the files; nobody else can.
+Beneath that are your goals. Set a goal for something you want to get better at, **in your own words** — specific enough that you would know when you had reached it, which is the point of writing it yourself. A goal holds:
+
+- **The competency it is about**, if any. If it is about one of the competencies your fellowship uses, choose the skill to work toward or the pitfall to work away from; if it is not, leave that off.
+- **What success would look like.**
+- **The skills, habits and mindsets** that would get you there.
+- **What you will do before the next coaching session.**
+- **Where you are with it** — Foundational, Developing, Proficient, Exceeds — or leave that until you have decided.
 
 **Change any of it whenever you like**, and remove a goal when it stops being what you are working on. You do not need permission and you do not need to wait for a session, though most goals get agreed in one.
 
-**Your instructors can see your goals**, which is the point of keeping them here rather than in a notebook: they read them before a coaching session and talk them through with you. They cannot edit them. **What they can do is write to you under one.** Open a goal and there is a conversation beneath it: a coach may ask "Can you add a timeframe?", and you answer there, or by changing the goal, or both. A comment you have not opened yet shows as **new** on the goal and as a count on the Goals row in your sidebar; opening the goal clears it. You can edit your own comment at any time, which marks it **Edited**, or withdraw it, which leaves "Withdrawn." in its place.
+#### Updates under a goal
+
+**Under each goal, write updates as you go.** An update is how it is going: a few lines in markdown, a link written as `[what it is](https://…)`, and files as evidence — a screenshot, a document — up to ten per update at the same size and kinds as any upload here. Edit or remove an update whenever you like. Your instructors can read your updates and open the files; nobody else can.
+
+#### What your instructors see, and their comments
+
+**Your instructors can see your goals**, which is the point of keeping them here rather than in a notebook: they read them before a coaching session and talk them through with you. They cannot edit them.
+
+**What they can do is write to you under one.** Open a goal and there is a conversation beneath it: a coach may ask "Can you add a timeframe?", and you answer there, or by changing the goal, or both. A comment you have not opened yet shows as **new** on the goal and as a count on the Goals row in your sidebar; opening the goal clears it. You can edit your own comment at any time, which marks it **Edited**, or withdraw it, which leaves "Withdrawn." in its place.
+
+#### Your coaching history
 
 Beneath your goals is your **coaching history**: one dated snapshot per session of where things stood that day — your attendance and each course's figures at the moment the conversation ended — and, beneath the figures, anything your coach chose to share with you from the session: the question as it was asked and what they wrote. It is a record of that conversation, not a live scoreboard; your current standing is on your dashboard and your course pages.
 

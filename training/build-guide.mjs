@@ -27,13 +27,29 @@ let html = marked.parse(source, { gfm: true });
 html = html.replace(/<h1[^>]*>[\s\S]*?<\/h1>/, "");
 
 const sections = [];
-html = html.replace(/<h([23])[^>]*>([\s\S]*?)<\/h\1>/g, (_match, level, inner) => {
+// Two headings with one anchor would send a link from the quick reference to the wrong place, so the build stops.
+const usedIds = new Set();
+html = html.replace(/<h([234])[^>]*>([\s\S]*?)<\/h\1>/g, (_match, level, inner) => {
   const id = slug(inner);
+  if (usedIds.has(id)) throw new Error(`Two headings in FEATURES.md share the anchor #${id}. Rename one.`);
+  usedIds.add(id);
   const title = inner.replace(/<[^>]+>/g, "");
   if (level === "2") sections.push({ id, title, tasks: [] });
-  else if (sections.length > 0) sections[sections.length - 1].tasks.push({ id, title });
+  else if (level === "3" && sections.length > 0) sections[sections.length - 1].tasks.push({ id, title, parts: [] });
+  else if (level === "4") {
+    const tasks = sections.length > 0 ? sections[sections.length - 1].tasks : [];
+    if (tasks.length > 0) tasks[tasks.length - 1].parts.push({ id, title });
+  }
   return `<h${level} id="${id}">${inner}</h${level}>`;
 });
+
+// A task with sub-headings opens with a list of them, so a reader can jump to the part they came for.
+for (const task of sections.flatMap((section) => section.tasks)) {
+  if (task.parts.length === 0) continue;
+  const links = task.parts.map((part) => `<li><a href="#${part.id}">${part.title}</a></li>`).join("");
+  const heading = new RegExp(`(<h3 id="${task.id}">[\\s\\S]*?</h3>)`);
+  html = html.replace(heading, `$1<nav class="in-section" aria-label="In this section"><p>In this section</p><ul>${links}</ul></nav>`);
+}
 
 // A wide table scrolls inside its own box, so the page itself never scrolls sideways.
 html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>");
@@ -96,7 +112,17 @@ const page = `<title>Marcy LMS Guide</title>
   header.top p { color: var(--muted); margin: 0 0 1.5rem; }
   main h2 { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.2; margin: 3rem 0 0.75rem; padding-top: 1.5rem; border-top: 2px solid var(--ink); text-wrap: balance; }
   main h3 { font-family: var(--font-display); font-size: 1.2rem; line-height: 1.3; margin: 2.25rem 0 0.5rem; color: var(--accent); text-wrap: balance; }
-  main h2, main h3 { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 1rem); }
+  main h4 { font-family: var(--font-display); font-size: 1.05rem; line-height: 1.3; margin: 2rem 0 0.4rem; text-wrap: balance; }
+  main h2, main h3, main h4 { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 1rem); }
+  nav.contents a.current { background: var(--accent-soft); color: var(--accent); }
+  nav.in-section { margin: 0.75rem 0 1.5rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 0.9rem; }
+  nav.in-section p { margin: 0 0 0.35rem; font-weight: 600; color: var(--muted); }
+  nav.in-section ul { margin: 0; padding: 0; list-style: none; columns: 2 14rem; column-gap: 1.5rem; }
+  nav.in-section li { break-inside: avoid; padding: 0.1rem 0; }
+  main details { margin: 1rem 0; padding: 0.5rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  main summary { cursor: pointer; font-weight: 500; color: var(--accent); }
+  main details[open] summary { margin-bottom: 0.5rem; }
+  main li + li { margin-top: 0.25rem; }
   main p, main li { overflow-wrap: anywhere; }
   main a { color: var(--accent); }
   main hr { border: 0; margin: 0; }
@@ -129,6 +155,41 @@ const page = `<title>Marcy LMS Guide</title>
 <script>
   // On a phone the list of tasks starts closed, so the guide itself is the first thing on screen.
   if (window.matchMedia("(max-width: 60rem)").matches) document.getElementById("contents-list").open = false;
+
+  // The sidebar marks the task being read, so a reader deep in a long task can see where they are.
+  {
+    const contents = document.querySelector("nav.contents");
+    const headings = [...document.querySelectorAll("main h2[id], main h3[id]")];
+    const linkFor = new Map([...contents.querySelectorAll("a")].map((link) => [link.getAttribute("href").slice(1), link]));
+    let current = null;
+    const mark = () => {
+      let reading = null;
+      for (const heading of headings) {
+        if (heading.getBoundingClientRect().top > 120) break;
+        reading = heading;
+      }
+      const link = reading ? linkFor.get(reading.id) : null;
+      if (link === current) return;
+      current?.classList.remove("current");
+      current?.removeAttribute("aria-current");
+      current = link;
+      if (!link) return;
+      link.classList.add("current");
+      link.setAttribute("aria-current", "location");
+      // Scrolling the sidebar itself, rather than calling scrollIntoView, keeps the page where the reader left it.
+      const top = link.getBoundingClientRect().top - contents.getBoundingClientRect().top + contents.scrollTop;
+      if (top < contents.scrollTop || top > contents.scrollTop + contents.clientHeight - link.offsetHeight) {
+        contents.scrollTop = top - contents.clientHeight / 3;
+      }
+    };
+    let queued = false;
+    addEventListener("scroll", () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; mark(); });
+    }, { passive: true });
+    mark();
+  }
 </script>
 `;
 
