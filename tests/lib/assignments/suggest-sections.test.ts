@@ -4,7 +4,9 @@ import {
   cleanSuggestion,
   fillTestGaps,
   MAX_DOCUMENT_CHARACTERS,
+  readChoices,
   readPlacements,
+  testsByName,
   unplacedTests,
   withinSizeLimit,
 } from "@/lib/assignments/suggest-sections";
@@ -206,6 +208,59 @@ describe("placing tests by reading", () => {
       nextKey: keys(),
     });
     expect(fillTestGaps({ adopted, tests: null, placements: null }).notes).toEqual([]);
+  });
+});
+
+describe("suggesting tests for the sections that have none", () => {
+  const tests = [
+    { path: "tests/test_a.py", suite: null, name: "test_is_even_returns_true" },
+    { path: "tests/test_a.py", suite: "TestParity", name: "test_four" },
+    { path: "tests/test_a.py", suite: null, name: "test_style" },
+  ];
+
+  it("gives a section the tests named after its function, and skips a label naming none", () => {
+    const chosen = testsByName(
+      [
+        { key: "a", label: "Question 1: `is_even`", tests: [] },
+        { key: "b", label: "Question 2: explain parity", tests: [] },
+      ],
+      tests,
+    );
+    expect([...chosen.keys()]).toEqual(["a"]);
+    expect(chosen.get("a")!.map((test) => test.name)).toEqual(["test_is_even_returns_true"]);
+  });
+
+  // A test can count toward more than one section on purpose, so holding it elsewhere does not rule it out.
+  it("chooses a test by name even when another section already holds it", () => {
+    const chosen = testsByName(
+      [
+        { key: "a", label: "Question 1: `is_even`", tests: [] },
+        { key: "b", label: "Question 3: is_even", tests: [] },
+      ],
+      tests,
+    );
+    expect(chosen.get("a")).toEqual([tests[0]]);
+    expect(chosen.get("b")).toEqual([tests[0]]);
+  });
+
+  it("reads the model's choices by number, dropping an unknown section, a repeat and an unknown test", () => {
+    const chosen = readChoices(
+      [
+        { key: " open-1 ", tests: [2, 2, 9, 1.5] },
+        { key: "open-1", tests: [3] },
+        { key: "closed", tests: [1] },
+        { key: "open-2", tests: [2, 3] },
+        { key: "open-3", tests: [] },
+      ],
+      ["open-1", "open-2", "open-3"],
+      tests,
+    );
+    expect(chosen).toEqual(
+      new Map([
+        ["open-1", [tests[1]]],
+        ["open-2", [tests[1], tests[2]]],
+      ]),
+    );
   });
 });
 

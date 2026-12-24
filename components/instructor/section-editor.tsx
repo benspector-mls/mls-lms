@@ -36,6 +36,11 @@ import { useTRPC } from "@/trpc/client";
  * alone, a label such as "Part 1" gives the model nothing to go on, yet it still returns a skill
  * and a reason, which an instructor could take for a reading of the assignment.
  *
+ * **Tests can be suggested too.** "Suggest tests" asks for tests only for the sections graded by
+ * the model that have none, and leaves every other section as it is. Each suggestion is shown
+ * beside the section's test picker until it is used. Skill and test suggestions each have their
+ * own "Use every" button, so taking one kind never applies the other.
+ *
  * **A heading is written once, above the sections under it.** Each section still stores its
  * heading as text, which is what the comment groups by; the list draws a run of sections sharing
  * a heading as one heading row with the sections nested beneath, so the heading is typed once and
@@ -160,6 +165,11 @@ export function SectionList({
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [bulkSkills, setBulkSkills] = React.useState<string[]>([]);
   const [suggestions, setSuggestions] = React.useState<ReadonlyMap<string, Suggestion>>(new Map());
+  /** The tests suggested for each section, and the template and branch they were read from. */
+  const [testSuggestions, setTestSuggestions] = React.useState<{
+    from: string | null;
+    byKey: ReadonlyMap<string, DeclaredTest[]>;
+  }>({ from: null, byKey: new Map() });
   /** The list as it stands, readable when a request answers rather than as it was when sent. */
   const current = React.useRef(sections);
   current.current = sections;
@@ -203,6 +213,47 @@ export function SectionList({
     }),
   );
 
+  const suggestTests = useMutation(
+    trpc.assignments.suggestTests.mutationOptions({
+      onSuccess: (result, sent) => {
+        for (const note of result.notes) toast.message(note);
+        setTestSuggestions({
+          from: templateIdentity(sent.source),
+          byKey: new Map(result.suggestions.map((entry) => [entry.key, entry.tests])),
+        });
+        if (result.suggestions.length === 0) {
+          toast.error("No tests were suggested.");
+          return;
+        }
+        toast.success(
+          result.suggestions.length === 1
+            ? "Tests suggested for 1 section."
+            : `Tests suggested for ${result.suggestions.length} sections.`,
+        );
+      },
+      onError: (error) => toast.error(error.message),
+    }),
+  );
+
+  /** Sections graded by the model with no tests: the only ones "Suggest tests" fills. */
+  const untested = hasRunner
+    ? sections.filter((section) => section.grading === "ai" && (section.tests ?? []).length === 0)
+    : [];
+  /*
+    Suggestions read from a template or branch other than the one the form names now are set
+    aside: using them would save test names the runner never reports.
+  */
+  const suggestedTests =
+    suggestSource?.kind === "template" && testSuggestions.from === templateIdentity(suggestSource)
+      ? testSuggestions.byKey
+      : new Map<string, DeclaredTest[]>();
+  /*
+    A test suggestion is shown, and used, only while its section still has no tests. A section
+    removed, or given tests by hand, since the request was sent would otherwise have its tests
+    replaced by "Use every test suggestion".
+  */
+  const pendingTests = untested.filter((section) => suggestedTests.has(section.key));
+
   const update = (index: number, next: SectionDraft) =>
     onChange(sections.map((old, i) => (i === index ? next : old)));
   const remove = (index: number) => {
@@ -236,14 +287,18 @@ export function SectionList({
       },
     ),
   );
-  /** Which section chose each test, by the test's key, for the "also …" note in the picker. */
+  /**
+   * The keys of the sections that chose each test, by the test's key, for the "used by … other
+   * sections" note in the picker. Keys rather than labels, because two sections can share a label
+   * and a row would then fail to count the other as a separate section.
+   */
   const claimedBy = React.useMemo(() => {
     const map = new Map<string, string[]>();
     for (const section of sections) {
       if (section.grading !== "ai") continue;
       for (const test of section.tests ?? []) {
         const key = testKey(test);
-        map.set(key, [...(map.get(key) ?? []), section.label.trim() || "an unnamed section"]);
+        map.set(key, [...(map.get(key) ?? []), section.key]);
       }
     }
     return map;
@@ -331,6 +386,18 @@ export function SectionList({
     );
     setSuggestions(new Map());
   };
+  const takeAllTests = () => {
+    const keys = new Set(pendingTests.map((section) => section.key));
+    onChange(
+      sections.map((section) => {
+        const tests = suggestedTests.get(section.key);
+        return keys.has(section.key) && tests && section.grading === "ai"
+          ? { ...section, tests }
+          : section;
+      }),
+    );
+    setTestSuggestions({ from: null, byKey: new Map() });
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -369,7 +436,46 @@ export function SectionList({
         )}
         {suggestions.size > 0 && (
           <Button type="button" variant="secondary" size="sm" onClick={takeAll}>
-            Use every suggestion
+            Use every skill suggestion
+          </Button>
+        )}
+        {suggestSource?.kind === "template" && untested.length > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={suggestTests.isPending}
+            onClick={() =>
+              suggestTests.mutate({
+                courseId,
+                title,
+                source: {
+                  templateRepo: suggestSource.templateRepo,
+                  templateRef: suggestSource.templateRef,
+                  instructionsPath: suggestSource.instructionsPath,
+                },
+                sections: sections.flatMap((section) =>
+                  section.grading === "ai"
+                    ? [
+                        {
+                          key: section.key,
+                          label: section.label,
+                          ...(section.heading ? { heading: section.heading } : {}),
+                          tests: section.tests ?? [],
+                        },
+                      ]
+                    : [],
+                ),
+              })
+            }
+          >
+            <Sparkles data-icon="inline-start" />
+            {suggestTests.isPending ? "Reading the tests…" : "Suggest tests"}
+          </Button>
+        )}
+        {pendingTests.length > 0 && (
+          <Button type="button" variant="secondary" size="sm" onClick={takeAllTests}>
+            Use every test suggestion
           </Button>
         )}
       </div>
@@ -429,6 +535,21 @@ export function SectionList({
                         const copy = new Map(current);
                         copy.delete(section.key);
                         return copy;
+                      });
+                    }}
+                    testSuggestion={
+                      pendingTests.includes(section)
+                        ? (suggestedTests.get(section.key) ?? null)
+                        : null
+                    }
+                    onTakeTestSuggestion={() => {
+                      const tests = suggestedTests.get(section.key);
+                      if (!tests || section.grading !== "ai") return;
+                      update(index, { ...section, tests });
+                      setTestSuggestions((current) => {
+                        const byKey = new Map(current.byKey);
+                        byKey.delete(section.key);
+                        return { ...current, byKey };
                       });
                     }}
                     reviewedSubmissions={reviewedBySection[section.key] ?? 0}
@@ -492,6 +613,8 @@ function SectionRow({
   onChange,
   onSkills,
   onTakeSuggestion,
+  testSuggestion,
+  onTakeTestSuggestion,
   reviewedSubmissions,
   onRemove,
 }: {
@@ -510,7 +633,7 @@ function SectionRow({
   canAddHeading: boolean;
   /** The template's suite as the list read it: loading, failed, or the tests. */
   templateTests: { isPending: boolean; error: { message: string } | null; data?: TemplateTest[] };
-  /** The labels of the sections that chose each test, by test key. */
+  /** The keys of the sections that chose each test, by test key. */
   claimedBy: ReadonlyMap<string, string[]>;
   onMove: (direction: -1 | 1) => void;
   onAddHeading: () => void;
@@ -518,6 +641,9 @@ function SectionRow({
   onChange: (next: SectionDraft) => void;
   onSkills: (skillIds: string[]) => void;
   onTakeSuggestion: () => void;
+  /** The tests "Suggest tests" chose for this section, or null when none is waiting. */
+  testSuggestion: DeclaredTest[] | null;
+  onTakeTestSuggestion: () => void;
   /** How many submissions have a review, released or waiting, that scored this section. */
   reviewedSubmissions: number;
   onRemove: () => void;
@@ -621,7 +747,7 @@ function SectionRow({
               chosen={section.tests ?? []}
               suite={templateTests}
               alsoChosenBy={(test) =>
-                (claimedBy.get(testKey(test)) ?? []).filter((label) => label !== section.label)
+                (claimedBy.get(testKey(test)) ?? []).filter((key) => key !== section.key)
               }
               ariaLabel={`Section ${index + 1} tests`}
               onChange={(tests) => {
@@ -654,6 +780,20 @@ function SectionRow({
         </div>
       )}
 
+      {testSuggestion !== null && (
+        <div className="flex flex-wrap items-center gap-2 pl-7 text-xs">
+          <span className="text-amber-800 dark:text-amber-200">
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              Suggested tests:{" "}
+            </span>
+            <span className="font-medium">{testSuggestion.map(testDisplay).join(", ")}</span>
+          </span>
+          <Button type="button" size="xs" variant="outline" onClick={onTakeTestSuggestion}>
+            Use
+          </Button>
+        </div>
+      )}
+
       {own.map((finding, i) => (
         <p
           key={i}
@@ -668,6 +808,11 @@ function SectionRow({
       ))}
     </li>
   );
+}
+
+/** Which template and branch a test suggestion was read from, as one comparable string. */
+function templateIdentity(source: { templateRepo: string; templateRef: string | null }): string {
+  return `${source.templateRepo}\u0000${source.templateRef ?? ""}`;
 }
 
 /** One choice in a searchable picker: its id and the name it is found by. */
@@ -1473,10 +1618,13 @@ function TestPicker({
                               checked={chosenKeys.has(testKey(test))}
                               onCheckedChange={(checked) => setChosen([test], checked === true)}
                             />
-                            <span className="min-w-0 flex-1 truncate">{test.name}</span>
+                            <span className="no-scrollbar min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
+                              {test.name}
+                            </span>
                             {others.length > 0 && (
                               <span className="shrink-0 text-xs text-muted-foreground">
-                                also {others.join(", ")}
+                                used by {others.length} other{" "}
+                                {others.length === 1 ? "section" : "sections"}
                               </span>
                             )}
                           </label>

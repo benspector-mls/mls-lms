@@ -23,14 +23,16 @@ import {
 } from "@/lib/assignments/spec";
 import {
   adoptSuggestion,
+  chooseTestsByReading,
   fillTestGaps,
   placeTestsByReading,
   suggestSections,
+  testsByName,
   unplacedTests,
   withinSizeLimit,
   type TestPlacement,
 } from "@/lib/assignments/suggest-sections";
-import { testsInFile } from "@/lib/assignments/test-names";
+import { testKey, testsInFile, type TemplateTest } from "@/lib/assignments/test-names";
 import { readTemplateFiles, readTemplateForSkills } from "@/lib/assignments/template-files";
 import { readTemplateTestFiles, readTemplateTests } from "@/lib/assignments/template-contents";
 import { auditActor, auditEventData } from "@/lib/audit/record";
@@ -1488,53 +1490,17 @@ export const assignmentsRouter = createTRPCRouter({
           return { ...filled, gradedPaths: null, instructionsPath: null };
         }
 
-        const fullName = normalizeRepoRef(input.source.templateRepo);
-        if (!fullName) throw new Error("That is not a GitHub repository, so it cannot be read.");
-        if (!isGithubAppConfigured()) {
-          throw new Error("The GitHub App is not configured here, so the template cannot be read.");
-        }
-        const read = await readTemplateForSkills(fullName, input.source.instructionsPath);
-        /*
-          The test files the model reads and the tests are chosen from. They come from the
-          template's own branch where the assignment names one, because that is the suite the
-          runner will run; otherwise they are the ones already read with the documents.
-        */
-        const testFiles =
-          input.source.templateRef !== null
-            ? await readTemplateTestFiles({
-                templateRepo: fullName,
-                templateRef: input.source.templateRef,
-              })
-            : read.tests;
+        const read = await readTemplateForSuggestion(input.source);
+        notes.push(...read.notes);
+        const { documents, readableTests } = read;
         const tests = input.source.choosesTests
-          ? testFiles.flatMap((file) => testsInFile(file.path, file.content))
+          ? read.testFiles.flatMap((file) => testsInFile(file.path, file.content))
           : null;
-        if (input.source.templateRef !== null) {
-          notes.push(
-            `The documents were read from the template's default branch and the tests from ` +
-              `${input.source.templateRef}, so check each section's tests.`,
-          );
-        }
-
-        // One size limit in the order the files matter: a large template loses its starter code
-        // before its tests, and its tests before its instructions.
-        const { sent, omitted } = withinSizeLimit([
-          ...read.documents,
-          ...testFiles,
-          ...read.sources,
-        ]);
-        const kept = (files: { path: string; content: string }[]) =>
-          files.filter((file) => sent.includes(file));
-        const documents = kept(read.documents);
-        const readableTests = kept(testFiles);
         if (documents.length === 0) {
           throw new Error(
             "The template has no instructions file or other Markdown file that could be read, " +
               "so there is nothing to suggest a structure from.",
           );
-        }
-        for (const path of [...read.unread, ...omitted]) {
-          notes.push(`${path} was not read, because it is too large or the limit was reached.`);
         }
         const suggestion = await suggestSections({
           assignmentTitle: title,
@@ -1542,7 +1508,7 @@ export const assignmentsRouter = createTRPCRouter({
             kind: "documents",
             documents,
             tests: readableTests,
-            sources: kept(read.sources),
+            sources: read.sources,
             paths: read.paths,
           },
           skills,
@@ -1589,6 +1555,115 @@ export const assignmentsRouter = createTRPCRouter({
           gradedPaths: suggestion.gradedPaths,
           instructionsPath: suggestion.instructionsPath,
         };
+      } catch (err) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }),
+
+  /**
+   * Suggested tests for the section editor's "Suggest tests" button: tests for each section that
+   * has none, for the instructor to use or ignore. A section that already has tests is sent so the
+   * model can see how the suite is divided, and is never given a suggestion. Nothing is written.
+   *
+   * Names first, because a match by name is exact and free: a section whose label names a
+   * function is given the tests named after it. The model is asked only about the sections names
+   * leave empty. Either way a test another section holds can be chosen again, because a test can
+   * count toward more than one section on purpose. A failure to ask the model is a note and not
+   * an error, since the matches by name are still worth having.
+   */
+  suggestTests: courseProcedure
+    .input(
+      z.object({
+        title: z.string(),
+        source: z.object({
+          templateRepo: z.string().min(3),
+          templateRef: z.string().nullable(),
+          instructionsPath: z.string().nullable(),
+        }),
+        sections: z
+          .array(
+            z.object({
+              key: z.string().min(1),
+              label: z.string(),
+              heading: z.string().optional(),
+              tests: z.array(z.object({ suite: z.string().nullable(), name: z.string() })),
+            }),
+          )
+          .min(1)
+          .max(200),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const title = input.title.trim() === "" ? "Untitled assignment" : input.title;
+      try {
+        const read = await readTemplateForSuggestion(input.source);
+        const notes = [...read.notes];
+        const tests = read.testFiles.flatMap((file) => testsInFile(file.path, file.content));
+        if (tests.length === 0) {
+          throw new Error("The template declares no tests, so there are none to suggest.");
+        }
+        const empty = input.sections.filter((section) => section.tests.length === 0);
+        const byName = testsByName(empty, tests);
+
+        let byReading = new Map<string, TemplateTest[]>();
+        const open = empty
+          .filter((section) => !byName.has(section.key))
+          .map((section) => section.key);
+        if (open.length > 0) {
+          // The model is offered only tests in files it is sent, so it never chooses a test it
+          // cannot read.
+          const paths = new Set(read.readableTests.map((file) => file.path));
+          try {
+            byReading = await chooseTestsByReading({
+              assignmentTitle: title,
+              documents: read.documents,
+              testFiles: read.readableTests,
+              sections: input.sections,
+              open,
+              tests: tests.filter((test) => paths.has(test.path)),
+            });
+          } catch (err) {
+            notes.push(
+              "The sections that names could not match were not matched by reading the test " +
+                `files: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+
+        const suggestions: { key: string; tests: { suite: string | null; name: string }[] }[] =
+          [];
+        for (const section of empty) {
+          const label = section.label.trim() || "An unnamed section";
+          const fromReading = byReading.get(section.key);
+          const chosen = byName.get(section.key) ?? fromReading;
+          if (!chosen) {
+            notes.push(`${label}: no test was found that checks it.`);
+            continue;
+          }
+          if (fromReading) {
+            const count = fromReading.length;
+            notes.push(
+              `${label}: ${count === 1 ? "1 test was" : `${count} tests were`} chosen by ` +
+                `reading the test files, so check ${count === 1 ? "it" : "them"}.`,
+            );
+          }
+          // Two test files can declare a test with the same suite and name, which a section
+          // stores once, so each test is kept the first time it appears.
+          const seen = new Set<string>();
+          const unique = chosen.filter((test) => {
+            if (seen.has(testKey(test))) return false;
+            seen.add(testKey(test));
+            return true;
+          });
+          suggestions.push({
+            key: section.key,
+            tests: unique.map(({ suite, name }) => ({ suite, name })),
+          });
+        }
+        return { suggestions, notes };
       } catch (err) {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -2487,6 +2562,58 @@ async function reviewedSubmissionsBySection(
     submissions.set(key, seen);
   }
   return new Map([...submissions].map(([key, seen]) => [key, seen.size]));
+}
+
+/**
+ * What "Suggest structure" and "Suggest tests" read from a template: the documents, the test
+ * files and the starter code, cut to one size limit, with a note for each thing the instructor
+ * should know was not read as asked.
+ *
+ * The test files come from the template's own branch where the assignment names one, because
+ * that is the suite the runner will run; otherwise they are the ones read with the documents.
+ * `testFiles` is every test file, which the tests are chosen from; `readableTests` is the ones
+ * within the size limit, which the model is sent.
+ *
+ * The size limit takes the files in the order they matter: a large template loses its starter
+ * code before its tests, and its tests before its instructions.
+ */
+async function readTemplateForSuggestion(source: {
+  templateRepo: string;
+  templateRef: string | null;
+  instructionsPath: string | null;
+}) {
+  const fullName = normalizeRepoRef(source.templateRepo);
+  if (!fullName) throw new Error("That is not a GitHub repository, so it cannot be read.");
+  if (!isGithubAppConfigured()) {
+    throw new Error("The GitHub App is not configured here, so the template cannot be read.");
+  }
+  const read = await readTemplateForSkills(fullName, source.instructionsPath);
+  const testFiles =
+    source.templateRef !== null
+      ? await readTemplateTestFiles({ templateRepo: fullName, templateRef: source.templateRef })
+      : read.tests;
+
+  const notes: string[] = [];
+  if (source.templateRef !== null) {
+    notes.push(
+      `The documents were read from the template's default branch and the tests from ` +
+        `${source.templateRef}, so check each section's tests.`,
+    );
+  }
+  const { sent, omitted } = withinSizeLimit([...read.documents, ...testFiles, ...read.sources]);
+  const kept = (files: { path: string; content: string }[]) =>
+    files.filter((file) => sent.includes(file));
+  for (const path of [...read.unread, ...omitted]) {
+    notes.push(`${path} was not read, because it is too large or the limit was reached.`);
+  }
+  return {
+    documents: kept(read.documents),
+    testFiles,
+    readableTests: kept(testFiles),
+    sources: kept(read.sources),
+    paths: read.paths,
+    notes,
+  };
 }
 
 /**

@@ -38,6 +38,11 @@ import {
  *
  * A suggestion, never a save: the procedure returns the sections and the instructor adopts and
  * edits them in the section editor.
+ *
+ * **"Suggest tests" keeps the sections and fills only the empty ones.** `testsByName` matches
+ * each section with no tests by the function its label names, and `chooseTestsByReading` asks
+ * the model about the sections names leave empty. Both may choose a test another section already
+ * holds, since a test can count toward more than one section on purpose.
  */
 
 const DEFAULT_MODEL = "claude-sonnet-5";
@@ -447,6 +452,171 @@ function placementUserPrompt(params: {
   }
   parts.push("", "## Tests to match", "");
   params.unplaced.forEach((test, index) => {
+    parts.push(`${index + 1}. "${testDisplay(test)}" in ${test.path}`);
+  });
+  parts.push("");
+  for (const document of params.documents) {
+    parts.push(`## Document: ${document.path}`, "", document.content, "");
+  }
+  for (const file of params.testFiles) {
+    parts.push(`## Test file: ${file.path}`, "", file.content, "");
+  }
+  return parts.join("\n");
+}
+
+/** A section as "Suggest tests" sends it: its key, label, heading and the tests it holds now. */
+export type SectionWithTests = {
+  key: string;
+  label: string;
+  heading?: string;
+  tests: DeclaredTest[];
+};
+
+/**
+ * "Suggest tests" by name: for each section given, the tests named after the function its label
+ * names, by section key. A section whose label names no function, or names one no test is named
+ * after, is left out.
+ *
+ * Every test in the suite is a candidate, including a test another section already holds,
+ * because a test can count toward more than one section on purpose.
+ */
+export function testsByName(
+  sections: SectionWithTests[],
+  tests: TemplateTest[],
+): Map<string, TemplateTest[]> {
+  const chosen = new Map<string, TemplateTest[]>();
+  for (const section of sections) {
+    const identifier = identifierOf(section.label);
+    if (identifier === null) continue;
+    const matched = tests.filter((test) => namedAfter(identifier, test));
+    if (matched.length > 0) chosen.set(section.key, matched);
+  }
+  return chosen;
+}
+
+const choiceSchema = z.object({
+  sections: z.array(
+    z.object({
+      /** The section's key exactly as given. */
+      key: z.string(),
+      /** The numbers of the tests that check the section, as the prompt lists them. */
+      tests: z.array(z.number()),
+    }),
+  ),
+});
+
+/**
+ * "Suggest tests" by reading: asks the model which tests check each section in `open`, from the
+ * instructions and the text of the test files. Every other section is sent with its tests so the
+ * model can see how the suite is already divided. Returns the tests chosen for each open section
+ * the model gave any to, by section key.
+ *
+ * Unlike `placeTestsByReading`, which gives each unplaced test to one section, this asks per
+ * section, so one test can be chosen for several sections and a test another section holds can
+ * be chosen again.
+ */
+export async function chooseTestsByReading(params: {
+  assignmentTitle: string;
+  documents: SourceDocument[];
+  testFiles: SourceDocument[];
+  sections: SectionWithTests[];
+  open: string[];
+  tests: TemplateTest[];
+}): Promise<Map<string, TemplateTest[]>> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set, so nothing can be suggested.");
+  if (params.open.length === 0 || params.tests.length === 0) return new Map();
+
+  const client = new Anthropic({ apiKey });
+  const response = await client.messages.parse({
+    model: process.env.ANTHROPIC_MODEL ?? DEFAULT_MODEL,
+    max_tokens: MAX_TOKENS,
+    output_config: { format: zodOutputFormat(choiceSchema) },
+    system: CHOICE_PROMPT,
+    messages: [{ role: "user", content: choiceUserPrompt(params) }],
+  });
+  if (!response.parsed_output) {
+    throw new Error("The model's test choices did not match the expected shape.");
+  }
+  return readChoices(response.parsed_output.sections, params.open, params.tests);
+}
+
+/**
+ * The model's choices by section key. An answer for a section not in `open`, a repeat answer for
+ * one section, and a test number not in the list are dropped; a section left with no tests is
+ * left out.
+ */
+export function readChoices(
+  answers: { key: string; tests: number[] }[],
+  open: string[],
+  tests: TemplateTest[],
+): Map<string, TemplateTest[]> {
+  const openKeys = new Set(open);
+  const chosen = new Map<string, TemplateTest[]>();
+  for (const answer of answers) {
+    const key = answer.key.trim();
+    if (!openKeys.has(key) || chosen.has(key)) continue;
+    const numbers = [...new Set(answer.tests)].filter((number) => Number.isInteger(number));
+    const picked = numbers.flatMap((number) => {
+      const test = tests[number - 1];
+      return test ? [test] : [];
+    });
+    if (picked.length > 0) chosen.set(key, picked);
+  }
+  return chosen;
+}
+
+const CHOICE_PROMPT = [
+  "# Choosing the tests for an assignment's sections",
+  "",
+  "An instructor at The Marcy Lab School is setting up an assignment for grading. The assignment",
+  "is divided into sections, each one scored unit such as a question or an exercise, and its",
+  "template repository has a test suite. Each test counts toward the score of every section",
+  "that chooses it. Some sections have no tests yet, and you are asked to choose theirs.",
+  "",
+  "For each section listed under \"Sections to choose tests for\", choose every numbered test",
+  "that checks it. Read the test's body in the test files: the function or class it calls, the",
+  "file it imports from, the describe block or class it sits in, and the behavior it asserts.",
+  "Read the instructions to see what the section asks the fellow to do. A test may already count",
+  "toward another section: choose it again when it also checks this section, because some tests",
+  "are meant to count toward more than one section. The other sections are listed with their",
+  "tests so you can see how the suite is divided.",
+  "",
+  "Return one entry per section to choose for: its key exactly as given, and the numbers of its",
+  "tests. Return an empty list of tests when no test checks the section, such as a section graded",
+  "by reading the fellow's writing, or when the files do not show which tests check it. An empty",
+  "list is better than a guess: the instructor is told which sections were left without tests.",
+].join("\n");
+
+function choiceUserPrompt(params: {
+  assignmentTitle: string;
+  documents: SourceDocument[];
+  testFiles: SourceDocument[];
+  sections: SectionWithTests[];
+  open: string[];
+  tests: TemplateTest[];
+}): string {
+  const open = new Set(params.open);
+  const describe = (section: SectionWithTests) => {
+    const under = section.heading ? ` (under the heading "${section.heading}")` : "";
+    return `${section.label}${under}`;
+  };
+  const parts = [`# Assignment: ${params.assignmentTitle}`, "", "## Sections to choose tests for", ""];
+  for (const section of params.sections) {
+    if (open.has(section.key)) parts.push(`- key \`${section.key}\`: ${describe(section)}`);
+  }
+  const others = params.sections.filter(
+    (section) => !open.has(section.key) && section.tests.length > 0,
+  );
+  if (others.length > 0) {
+    parts.push("", "## Other sections and their tests", "");
+    for (const section of others) {
+      const tests = section.tests.map((test) => `"${testDisplay(test)}"`).join(", ");
+      parts.push(`- ${describe(section)}: ${tests}`);
+    }
+  }
+  parts.push("", "## Tests", "");
+  params.tests.forEach((test, index) => {
     parts.push(`${index + 1}. "${testDisplay(test)}" in ${test.path}`);
   });
   parts.push("");

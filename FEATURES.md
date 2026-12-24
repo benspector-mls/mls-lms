@@ -382,7 +382,7 @@ A heading is written once, as a row above the sections under it.
 
 Only a repository assignment has tests, so a document, file or link assignment is never offered them. A section's **Tests** are the tests from the template's suite that count toward that section alone. With none ticked, the whole suite counts toward the section.
 
-The tests are ticked from a list of every test the template declares, under its file and its describe block. The list has a search box, and a box on each describe block ticks every test in it. A test another section has chosen says so beside its name and stays tickable.
+The tests are ticked from a list of every test the template declares, under its file and its describe block. The list has a search box, and a box on each describe block ticks every test in it. A test that other sections have chosen says how many beside its name, such as "used by 2 other sections", and stays tickable, because a test may count toward more than one section.
 
 #### Suggest structure
 
@@ -418,12 +418,25 @@ Where the assignment has a test runner, each suggested section arrives with the 
 
 #### Suggest skills
 
-**Suggest skills**, above the sections list, asks the model for skills alone and shows its suggestion with a reason beside each picker. Use it to tag sections you wrote by hand, or to tag again after the taxonomy gains skills, since Suggest structure never replaces a tag a section already has. Where a skill holds sub-skills, the model suggests the sub-skills the section scores. Nothing is tagged until you press **Use** on a suggestion or **Use every suggestion**. The button appears only once the assignment names something for the model to read: a template repository, or a **Rubric** on an assignment graded by the model. An assignment graded by hand names no rubric, so its sections are tagged by hand.
+**Suggest skills**, above the sections list, asks the model for skills alone and shows its suggestion with a reason beside each picker. Use it to tag sections you wrote by hand, or to tag again after the taxonomy gains skills, since Suggest structure never replaces a tag a section already has. Where a skill holds sub-skills, the model suggests the sub-skills the section scores. Nothing is tagged until you press **Use** on a suggestion or **Use every skill suggestion**. The button appears only once the assignment names something for the model to read: a template repository, or a **Rubric** on an assignment graded by the model. An assignment graded by hand names no rubric, so its sections are tagged by hand.
 
 <details>
 <summary>What Suggest skills reads</summary>
 
 A section's name says which part of the assignment it is and nothing about what it asks for, so the model also reads the assignment. For a repository assignment it reads the instructions file and the template's other Markdown files, its test files, and the starter code under `src/`. For a document, file or link assignment it reads the chosen rubric. The answer key is not read. A message says so when a file was too large to read or the template could not be reached, and the suggestions are then made from what was read.
+
+</details>
+
+#### Suggest tests
+
+**Suggest tests**, beside Suggest skills above the sections list, chooses tests for the sections that have none and leaves every other section as it is. Use it after writing sections by hand, or after adding a section to an assignment whose other sections already have their tests. The button appears on a repository assignment with a test runner, once at least one section graded by the model has no tests ticked.
+
+Each suggestion appears under that section's **Tests** picker. Nothing is ticked until you press **Use** on a suggestion or **Use every test suggestion**. A suggestion disappears if you tick tests for that section yourself, or if you change the template or its branch, because its tests were read from the old suite.
+
+<details>
+<summary>How Suggest tests chooses</summary>
+
+A section whose name names a function, such as `Question 2: is_even`, is given the tests named after that function. For the sections that names leave without tests, the model reads the instructions and the test files and chooses the tests that check each one. Either way, a test another section already uses can be suggested again, because a test may count toward more than one section. The notes say which sections had tests chosen by reading, so you can check them, and which sections were left without any.
 
 </details>
 
