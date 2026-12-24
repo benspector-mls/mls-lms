@@ -25,8 +25,12 @@ const eslintConfig = [
     //   reference. They carry their own Airbnb eslint config and are deliberately
     //   full of unfinished stub code, so linting them with this project's rules
     //   produced ~680 meaningless errors.
+    // .claude/worktrees: other checkouts of this project, each with its own
+    //   `.next` build output. `.next/**` matches only the root folder, so the
+    //   build output inside a worktree was linted file by file.
     ignores: [
       ".next/**",
+      ".claude/worktrees/**",
       "lib/generated/**",
       "swe-assignment-grading-guides/**",
       "assignment-templates/**",
