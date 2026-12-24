@@ -20,7 +20,7 @@ import type { SchoolDay } from "@/lib/school-time";
 /**
  * The dates every figure on the Performance tab is counted over.
  *
- * **It changes what is counted, and what the groups read.** Every column counts the sessions and
+ * **It changes what is counted, and so what is colored.** Every column counts the sessions and
  * deadlines that fell inside these days, so an instructor can ask how the roster did over the last
  * fortnight, over the whole term, or since the last cohort meeting. A cell marks where a fellow's
  * figure over these days sits well above or below their whole term.

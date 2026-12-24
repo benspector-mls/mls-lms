@@ -9,7 +9,8 @@ import { lateness } from "@/lib/submissions/hand-in";
 import { underBar, type Bars } from "./bars";
 
 /**
- * Where each fellow on a roster stands over the dates chosen: meeting the bar or not.
+ * Where each fellow on a roster stands over the dates chosen: which of their figures meet the
+ * program's bars and which fall under them.
  *
  * **Every figure is counted over one span of dates**, the last two weeks unless the instructor
  * chose others: the mornings attended and arrived at on time, the deadlines hit, the work handed
@@ -21,21 +22,16 @@ import { underBar, type Bars } from "./bars";
  * what a cell compares itself against, so a narrower span can show where a fellow is doing better
  * or worse than usual without a second set of columns; see `comparison`.
  *
- * **Every coloured cell on the row is red or green, and any red decides the group.** A red cell is
- * a figure under the program's bar for it, and a green one is at or over it; see `Bars`. Any red
- * puts a fellow in not meeting the bar, and all green in meeting it. The fellow's Trends section
+ * **Every coloured cell on the row is red or green.** A red cell is a figure under the program's
+ * bar for it, and a green one is at or over it; see `Bars`. The Performance tab counts each row's
+ * red cells and opens with the most first, so a fellow under any bar is near the top. The fellow's Trends section
  * reads the same bars, so over the default two weeks the two screens read the same line. They count
  * one case differently: work the fellow has not handed in and still has time for under an
  * extension is not yet due here, as in every term figure, where Trends counts it as a deadline hit.
  *
- * **Not enough to read is not a bucket of the three**, deliberately. A fellow none of whose cells
- * has enough behind it to be coloured has not given the rule anything to read. Reading that
- * silence as passing would put them in meeting the bar, and reading it as failing would put them
- * in not meeting it; both are wrong about somebody. A fellow with some cells coloured is placed by
- * those: a fortnight with no deadlines in it says nothing about anybody's attendance.
- *
  * **Read against the courses and the measures being looked at.** The Performance tab can narrow
- * to some of a program's courses and to some families of coloured columns, and the groups follow.
+ * to some of a program's courses and to some families of coloured columns, and the red cells
+ * counted follow.
  * `standingAcross` is that computation, and it is the only one.
  *
  * **Browser-safe and pure.** The server sends one reading per course, over the dates and over the
@@ -103,21 +99,6 @@ export function comparison(dates: number | null, term: number | null): "above" |
   return null;
 }
 
-export type PerformanceBucket = "not-meeting" | "meeting" | "not-enough";
-
-/** In the order the screen reads them. */
-export const PERFORMANCE_BUCKETS: readonly PerformanceBucket[] = [
-  "not-meeting",
-  "meeting",
-  "not-enough",
-];
-
-export const PERFORMANCE_BUCKET_LABEL: Record<PerformanceBucket, string> = {
-  "not-meeting": "Not meeting the bar",
-  meeting: "Meeting the bar",
-  "not-enough": "Not enough to read",
-};
-
 /**
  * What a coloured column measures. The measure filter chooses among these and the rule reads only
  * the chosen ones. Attendance is Attendance and On-time Arrivals; deadlines is every Deadlines
@@ -166,7 +147,6 @@ export type CourseStanding = { dates: WorkFigures; term: WorkFigures };
 
 /** A fellow's standing across the courses being looked at. */
 export type Standing = {
-  bucket: PerformanceBucket;
   /** Summed over the shown courses, over the chosen dates. */
   dates: WorkFigures;
   /** Summed over the shown courses, over the whole term, for the comparison marks only. */
@@ -232,19 +212,6 @@ export function gcfBand(reading: GcfReading | null | undefined): Band | null {
 }
 
 /**
- * Which bucket a fellow belongs in, from the bands of every coloured cell of the chosen measures:
- * any red is not meeting the bar, and all green is meeting it. A work share with nothing due behind
- * it, or an attendance share under its minimum of sessions, has no band, and a row with no band at
- * all is not enough to read rather than meeting the bar, since silence is not a pass.
- */
-export function performanceBucket(bands: readonly (Band | null)[]): PerformanceBucket {
-  const read = bands.filter((band): band is Band => band !== null);
-  if (read.length === 0) return "not-enough";
-  if (read.includes("red")) return "not-meeting";
-  return "meeting";
-}
-
-/**
  * Where a fellow stands over the chosen dates, reading attendance and only the courses given.
  *
  * **Every coloured cell is read**: the two attendance shares, the shares summed across the shown
@@ -257,8 +224,8 @@ export function performanceBucket(bands: readonly (Band | null)[]): PerformanceB
  * and each assignment belongs to one course. Attendance belongs to the program rather than to any
  * course, so it counts whichever courses are shown.
  *
- * **Only the chosen measures are read**, for the group and for the worst-first order alike, so a
- * band from a measure left out cannot push a fellow up a group they are not in for that reason.
+ * **Only the chosen measures are read**, for the red cells counted and for the worst-first order
+ * alike, so a band from a measure left out cannot move a fellow up the roster for that reason.
  */
 export function standingAcross(
   attendance: { dates: RecentAttendance },
@@ -291,7 +258,7 @@ export function standingAcross(
   bands.push(...workBands(dates, measures, bars));
 
   const read = bands.filter((band): band is Band => band !== null);
-  return { bucket: performanceBucket(read), dates, term, bands: read };
+  return { dates, term, bands: read };
 }
 
 /** How many fellows are at or above the bar in one column, of how many have a figure there. */
@@ -574,7 +541,7 @@ export function chosenMeasures(param: string | null): Set<Measure> {
  *
  * **The courses still running.** An archived course is over, and its last few deadlines stop being
  * recent the day it ends — a fellow who missed Prework's final week would otherwise carry that
- * flag, and that group, for the rest of the year. Archiving a course is how an instructor says it
+ * flag for the rest of the year. Archiving a course is how an instructor says it
  * has finished, so it leaves the default without anybody touching the filter. It stays one tick
  * away in the filter's menu.
  *

@@ -132,7 +132,7 @@ function ExpandableFrame({
           reader who entered with Enter can leave with Enter.
 
           The words are for screen readers only on a compact screen, where the bar cannot hold the
-          title, Performance's grouping control and the words together — and the bar does not wrap,
+          title, Performance's other buttons and the words together — and the bar does not wrap,
           so the button would be pushed past the edge of a window that no longer scrolls. A phone
           held sideways is wide enough for the words but has too little height to spare for a bar
           that holds them.

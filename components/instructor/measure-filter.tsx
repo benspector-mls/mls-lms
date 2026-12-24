@@ -33,20 +33,20 @@ const COVERS: Record<Measure, string> = {
 };
 
 /**
- * Which measures place a fellow in a group on the Performance grid.
+ * Which measures are colored and counted on the Performance grid.
  *
  * **It decides what is read, not what is drawn.** Every column stays on the grid. A column of a
- * measure left out is never coloured, and the groups, the worst-first order and the Performance
- * Summary read only the measures chosen, so an instructor can ask who is under the bar for
- * attendance and deadlines and get a Not meeting the bar group that holds nobody who is there for
+ * measure left out is never coloured, and the Red Cells count, the worst-first order and the
+ * Performance Summary read only the measures chosen, so an instructor can ask who is under the bar
+ * for attendance and deadlines and find nobody at the top of the roster who is there for
  * completion alone.
  *
  * **The choice lives in the query string**, as the course filter's does, so a narrowed grid can be
  * linked and survives a reload. It is also remembered in the browser for this program, as the
  * course choice is; see `PERFORMANCE_MEMORY`.
  *
- * **The last ticked measure cannot be unticked.** A grid reading no measure would file every
- * fellow under too early to say, which answers no question.
+ * **The last ticked measure cannot be unticked.** A grid reading no measure would color nothing
+ * and count no red cells, which answers no question.
  */
 export function MeasureFilter({
   offered = MEASURES,
@@ -99,8 +99,8 @@ export function MeasureFilter({
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            Which measures place a fellow in a group. Columns of a measure left out stay on the grid
-            and are never coloured.
+            Which measures are colored and counted under Red Cells. Columns of a measure left out
+            stay on the grid and are never coloured.
           </DropdownMenuLabel>
           {offered.map((measure) => (
             <DropdownMenuCheckboxItem

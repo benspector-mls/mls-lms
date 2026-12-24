@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, CircleHelp, Gauge } from "lucide-react";
 import * as React from "react";
 
@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/list-states";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { SummaryRows, type SummaryColumn } from "@/components/instructor/summary-rows";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -23,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DRIFT_RULE, type RecentAttendance } from "@/lib/attendance/summary";
 import { CATEGORY_LABEL, type CheckCategory } from "@/lib/checks/levels";
 import { UNIT_CATEGORIES } from "@/lib/course-units";
@@ -41,8 +41,6 @@ import {
   MEASURES,
   MEASURES_PARAM,
   meetingShares,
-  PERFORMANCE_BUCKET_LABEL,
-  PERFORMANCE_BUCKETS,
   PERFORMANCE_RULE,
   shareBand,
   sessionShareOf,
@@ -53,7 +51,6 @@ import {
   type Measure,
   type MeetingCount,
   type MeetingShare,
-  type PerformanceBucket,
   type Standing,
   type WorkFigures,
 } from "@/lib/programs/performance";
@@ -72,8 +69,8 @@ type Fellow = Reading & { standing: Standing };
 type Course = Payload["courses"][number];
 
 /**
- * The Performance tab of the Fellows screen: every real fellow either meeting the bar or not, and
- * the few there is not enough to say about, with the figures behind the group laid out across the row.
+ * The Performance tab of the Fellows screen: every real fellow in one list, with the figures that
+ * meet the program's bars and the figures that fall under them laid out across the row.
  *
  * **Every figure is counted over the dates chosen in the filters**, the last two weeks unless
  * somebody chose others. One span for every column means a row answers one question, how the
@@ -85,42 +82,35 @@ type Course = Payload["courses"][number];
  * only ones marked. Every column counts what went right, so up is always better. The tooltip names
  * the whole-term figure whether or not the cell is marked.
  *
- * **Read against the courses and the measures chosen in the filters.** The groups, the All courses
- * figures and the bands follow the course filter, and the measure filter leaves out families of
- * coloured columns: a column of a measure left out stays on the grid with its figure and is never
- * coloured, and the groups, the worst-first order and the summary read only the chosen measures.
+ * **Read against the courses and the measures chosen in the filters.** The All courses figures and
+ * the bands follow the course filter, and the measure filter leaves out families of coloured
+ * columns: a column of a measure left out stays on the grid with its figure and is never coloured,
+ * and the Red Cells count, the worst-first order and the summary read only the chosen measures.
  * `standingAcross` in lib/programs/performance.ts is the computation.
  *
  * **A grid for the whole roster.** A count of the row's red cells comes first, under Flags, so
  * how much is wrong with a row is read before which figures. Attendance follows, then the figures summed across the
  * shown courses — deadlines hit, assignments submitted, and the share of each kind of work
  * completed — then the same columns per course with the average understanding level beside them.
- * A cell is filled green or red against the program's bar for its figure, and any red cell decides
- * the group, so the reason a fellow is where they are is on the row rather than a click away.
- * Understanding is a figure to look at and never coloured, and an attendance share with fewer
- * than `DRIFT_RULE.windowNeedsAtLeast` sessions behind it is printed in grey, since one miss of
- * one is not a pattern.
+ * A cell is filled green or red against the program's bar for its figure, so the reason a fellow
+ * needs support is on the row rather than a click away. A fellow with 0 red cells is meeting every
+ * bar the filters read, and one with no colored cell at all shows a dash, since nothing has been
+ * measured. Understanding is a figure to look at and never coloured, and an attendance
+ * share with fewer than `DRIFT_RULE.windowNeedsAtLeast` sessions behind it is printed in grey,
+ * since one miss of one is not a pattern.
  *
  * **A table above the grid says how much of the roster is at or above the bar** in each coloured
  * column, so the question "how is the cohort doing" has an answer before the question "who".
  * `meetingShares` is the count.
  *
- * **One table, with each group's heading as a row across it**, so a single header stays in view
- * from the first group to the last and the columns line up by construction. Each group is its own
- * `<tbody>` with the heading as its first row, which is what lets a screen reader say which group a
- * row is in.
+ * **A Median row and a Distribution row sit above the fellows**, and stay there whatever the sort,
+ * so the shape of the roster in each column is read beside the fellows in it; see `summaryColumn`.
  *
- * **Every column sorts, and the sort stays inside each group**: a reader sorting by a course's
- * deadlines wants that order in every group, and the groups are the order the screen is acted on
- * in. Pressing a column's name sorts by it, and the Sort panel combines up to three columns. Each
- * group opens sorted by Red Cells, most first, because the screen is read from the top and acted
- * on until somebody runs out of afternoon. The opening sort is a column like any other, so its
- * header shows the arrow and the table says why its rows are in this order. Rows that tie on every
- * chosen column are put worst first (see `worstFirst`).
- *
- * **The grouping can be switched off**, which sorts the whole roster as one list — for the
- * question the groups cannot answer, such as who across the program has the lowest attendance.
- * The choice is in the query string as the filters are, so it survives a reload.
+ * **Every column sorts.** Pressing a column's name sorts by it, and the Sort panel combines up to
+ * three columns. The table opens sorted by Red Cells, most first, because the screen is read from
+ * the top and acted on until somebody runs out of afternoon. The opening sort is a column like any
+ * other, so its header shows the arrow and the table says why its rows are in this order. Rows
+ * that tie on every chosen column are put worst first (see `worstFirst`).
  */
 export function ProgramPerformance({
   programId,
@@ -140,7 +130,7 @@ export function ProgramPerformance({
 
   /*
     The course filter decides which courses everything is read against: the bands drawn, the All
-    courses figures, and each fellow's group. The payload holds every course's reading, so a change
+    courses figures, and each fellow's red cells. The payload holds every course's reading, so a change
     of selection is arithmetic here rather than a request.
   */
   const searchParams = useSearchParams();
@@ -165,7 +155,6 @@ export function ProgramPerformance({
     return new Set(kept.length > 0 ? kept : offered);
   }, [measuresParam, gcfRequired]);
 
-  const grouped = searchParams.get(GROUPS_PARAM) !== UNGROUPED;
   const cohortParam = searchParams.get("cohort");
 
   const fellows = React.useMemo(
@@ -194,13 +183,16 @@ export function ProgramPerformance({
   );
   /*
     A column with no figure for anybody hides, so a grid over two quiet weeks is not a run of
-    dashes under headings like Graded Projects Completed. It is judged against the whole roster
-    rather than each group, so every group's table keeps the same columns and they still line up.
+    dashes under headings like Graded Projects Completed. It is judged against the whole roster.
+    Red Cells always stays: the table opens sorted by it, and in a program's first days its column
+    of dashes is the answer, that nothing has been measured yet.
   */
   const columns = React.useMemo(
     () =>
       columnsFor(courses, categories, measures, data.bars, wholeTerm, cohortParam).filter(
-        (column) => fellows.some((fellow) => column.render(fellow).value !== NO_FIGURE),
+        (column) =>
+          column.key === "flags" ||
+          fellows.some((fellow) => column.render(fellow).value !== NO_FIGURE),
       ),
     [courses, categories, measures, data.bars, wholeTerm, cohortParam, fellows],
   );
@@ -247,15 +239,7 @@ export function ProgramPerformance({
     ["name", fellowName] as const,
     ...columns.map((column) => [column.key, column.sortValue] as const),
   ]);
-  const order = (rows: Fellow[]) => sortRows(rows, appliedSort, valueOf, worstFirst);
-
-  const sections: Section[] = grouped
-    ? PERFORMANCE_BUCKETS.map((bucket) => ({
-        key: bucket,
-        bucket,
-        fellows: order(fellows.filter((fellow) => fellow.standing.bucket === bucket)),
-      })).filter((section) => section.fellows.length > 0)
-    : [{ key: "all", bucket: null, fellows: order(fellows) }];
+  const ordered = sortRows(fellows, appliedSort, valueOf, worstFirst);
 
   return (
     <div className="flex flex-col gap-6">
@@ -266,19 +250,18 @@ export function ProgramPerformance({
         title="Performance"
         actions={
           <>
-            <GroupingHelp
+            <PerformanceHelp
               window={formatRecentWindow(data.window)}
               measures={measures}
               bars={data.bars}
               programId={programId}
             />
-            <GroupingToggle grouped={grouped} />
             <SortMenu
               options={sortOptions}
               levels={appliedSort}
               defaults={DEFAULT_SORT}
               onChange={setSort}
-              emptyText="No columns chosen, so each group is in order of the most red cells, then the lowest share of deadlines hit, then the lowest attendance."
+              emptyText="No columns chosen, so the table is in order of the most red cells, then the lowest share of deadlines hit, then the lowest attendance."
             />
             <CsvDownload csv={() => tableCsv(tableRef.current!)} filename="performance" />
           </>
@@ -288,7 +271,7 @@ export function ProgramPerformance({
           tableRef={tableRef}
           programId={programId}
           columns={columns}
-          sections={sections}
+          fellows={ordered}
           cohortName={cohortName}
           sort={appliedSort}
           onSort={sortBy}
@@ -298,70 +281,20 @@ export function ProgramPerformance({
   );
 }
 
-/** The query string key that switches the grouping off, and the one value it takes. */
 /**
  * The grid opens with the most red cells first. The key is the Flags band's Red Cells column, which
  * counts the same red cells `worstFirst` ranks by first.
  */
 const DEFAULT_SORT: SortLevel[] = [{ key: "flags", direction: "desc" }];
 
-const GROUPS_PARAM = "groups";
-const UNGROUPED = "off";
-
 /**
- * Whether the grid is split into groups or read as one list.
+ * Every rule behind the screen, in one place: what the colors mean, and what each column divides.
  *
- * Grouped is written as no parameter at all, so the plain address stays the screen as it was.
+ * **Ordered by the question an instructor opens it with**: what the colors mean and what to do
+ * with a row come first, and the calculation behind each column comes last. Each calculation is
+ * one division with its exceptions listed beneath it.
  */
-function GroupingToggle({ grouped }: { grouped: boolean }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  function choose(next: boolean) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next) params.delete(GROUPS_PARAM);
-    else params.set(GROUPS_PARAM, UNGROUPED);
-    const query = params.toString();
-    router.replace(query ? `?${query}` : "?", { scroll: false });
-  }
-
-  return (
-    <ToggleGroup
-      variant="outline"
-      size="sm"
-      spacing={0}
-      value={[grouped ? "grouped" : "list"]}
-      onValueChange={(value) => {
-        // Pressing the option already chosen empties the group; that changes nothing here.
-        if (value.length > 0) choose(value[0] === "grouped");
-      }}
-      aria-label="Rows"
-    >
-      <ToggleGroupItem value="grouped">By group</ToggleGroupItem>
-      <ToggleGroupItem value="list">One list</ToggleGroupItem>
-    </ToggleGroup>
-  );
-}
-
-/** A run of rows under one heading, or the whole roster under none when grouping is off. */
-type Section = { key: string; bucket: PerformanceBucket | null; fellows: Fellow[] };
-
-const BUCKET_DESCRIPTION: Record<PerformanceBucket, string> = {
-  "not-meeting":
-    "At least one red cell: a figure under its bar over these dates. Worth a conversation.",
-  meeting: "Every colored cell green: every figure read is at or over its bar.",
-  "not-enough": `No cell of the measures read has enough behind it to color: under ${DRIFT_RULE.windowNeedsAtLeast} sessions, and nothing due or graded, in these dates.`,
-};
-
-/**
- * Every rule behind the screen, in one place: how a fellow lands in each group, and what each
- * column divides.
- *
- * **Ordered by the question an instructor opens it with**: why a fellow is in a group, what the
- * colors mean, and what to do with a row come first, and the calculation behind each column comes
- * last. Each calculation is one division with its exceptions listed beneath it.
- */
-function GroupingHelp({
+function PerformanceHelp({
   window,
   measures,
   bars,
@@ -385,7 +318,7 @@ function GroupingHelp({
               Words for screen readers only on a phone, for the reason the Full screen button
               beside it gives: the full-screen bar does not wrap, and cannot hold them all.
             */}
-            <span className="max-sm:sr-only">How does grouping work?</span>
+            <span className="max-sm:sr-only">How does this table work?</span>
           </Button>
         }
       />
@@ -393,22 +326,13 @@ function GroupingHelp({
         align="start"
         className="flex max-h-[70vh] w-[min(30rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto text-xs"
       >
-        <HelpSection title="Why a fellow is in a group">
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-meeting"]}>At least one red cell.</HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL.meeting}>Every colored cell is green.</HelpRule>
-          <HelpRule name={PERFORMANCE_BUCKET_LABEL["not-enough"]}>
-            No cell is colored: fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions were held and no
-            assignments were due in these dates.
-          </HelpRule>
-          <p className="text-muted-foreground">
-            The red cell may be in one course’s columns, so scroll right if the All courses columns
-            are all green.
-          </p>
-        </HelpSection>
-
         <HelpSection title="What the colors mean">
           <HelpRule name="Red">Under the figure’s bar.</HelpRule>
           <HelpRule name="Green">At or over the figure’s bar.</HelpRule>
+          <HelpRule name="— under Red Cells">
+            No cell on the row is colored: fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions were
+            held and no assignments were due in these dates. Nothing has been measured yet.
+          </HelpRule>
           <HelpRule name="No color">
             An attendance figure with fewer than {DRIFT_RULE.windowNeedsAtLeast} sessions behind it,
             which is too few to judge. A column left out by the Measures filter also has no color.
@@ -420,8 +344,8 @@ function GroupingHelp({
               {MEASURES.filter((measure) => measures.has(measure))
                 .map((measure) => MEASURE_LABEL[measure])
                 .join(", ")}{" "}
-              only. Columns of the other measures show their figures without color and do not affect
-              a fellow’s group.
+              only. Columns of the other measures show their figures without color and are not
+              counted under Red Cells.
             </p>
           )}
         </HelpSection>
@@ -449,7 +373,8 @@ function GroupingHelp({
           <ul className="flex list-disc flex-col gap-1 pl-4 text-muted-foreground">
             <li>
               Find the red cells; the Flags column counts them. Each red cell names the topic of the
-              conversation: attendance, deadlines, handing work in, or completing it.
+              conversation: attendance, deadlines, handing work in, or completing it. A red cell may
+              be in one course’s columns, so scroll right if the All courses columns are all green.
             </li>
             <li>Hover over a cell to see the fellow’s figure for the whole term.</li>
             <li>
@@ -459,9 +384,9 @@ function GroupingHelp({
               has been the pattern all term.
             </li>
             <li>
-              Each group opens with the most red cells first. Press a column name to sort each group
-              by it, and press it again to reverse it. Choose Sort to combine up to three columns,
-              or to return to the opening order. Choose One list to sort everybody together.
+              The table opens with the most red cells first. Press a column name to sort by it, and
+              press it again to reverse it. Choose Sort to combine up to three columns, or to return
+              to the opening order.
             </li>
           </ul>
         </HelpSection>
@@ -577,7 +502,22 @@ type Column = {
   title: string;
   sortValue: (fellow: Fellow) => SortValue;
   render: (fellow: Fellow) => CellContent;
+  /**
+   * How the Median and Distribution rows read the column. They read `sortValue`, which in every
+   * column that has a summary is the figure the cell prints. A column without one, such as the
+   * GCF's "2 of 3", leaves both rows empty beneath it.
+   */
+  summary?: ColumnSummary;
 };
+
+type ColumnSummary = {
+  /** The lowest and highest figure the column can hold, given every fellow's figure in it. */
+  range: (values: readonly number[]) => readonly [number, number];
+  format: (value: number) => string;
+};
+
+/** Every percentage column: placed between 0% and 100%. */
+const SHARE_SUMMARY: ColumnSummary = { range: () => [0, 1], format: formatPercent };
 
 /**
  * A heading over a run of columns. `archived` marks a finished course's band, drawn with a dotted
@@ -615,7 +555,7 @@ type Counted = { done: number; of: number };
  *
  * `term` is null when the dates are the whole term, which leaves nothing to compare against.
  * `share` is the function the rule reads the same figure with, so a cell is never coloured by a
- * different minimum than the group was decided by: `shareOf` for work, `sessionShareOf` for
+ * different minimum than the Red Cells count reads: `shareOf` for work, `sessionShareOf` for
  * attendance.
  */
 function shareCell({
@@ -710,6 +650,7 @@ function workColumns(
       band,
       measure,
       title,
+      summary: SHARE_SUMMARY,
       sortValue: (f) => {
         const counted = counts(f);
         return counted ? fraction(counted.dates.done, counted.dates.of) : null;
@@ -773,23 +714,38 @@ function columnsFor(
 
   const columns: Column[] = [
     /*
-      The red cells on the row, counted from the same bands that decided the group, so the count
+      The red cells on the row, counted from the same bands the cells are colored by, so the count
       follows the course and measure filters as the colors do. It has no measure, so it is never
-      colored itself.
+      colored itself. A row with no colored cell at all is a dash rather than 0, sorted last and
+      left out of the Median and Distribution rows: nothing has been measured, and a 0 would read as
+      meeting every bar.
     */
     {
       key: "flags",
       band: flags,
       title: "Red Cells",
       narrow: true,
-      sortValue: (f) => counted(f, "red"),
-      render: (f) => ({ value: String(counted(f, "red")), detail: "" }),
+      // From none to the most red cells anybody has, so the dots fill the column.
+      summary: {
+        range: (values) => [0, Math.max(1, ...values)],
+        format: (value) => String(Math.round(value * 10) / 10),
+      },
+      sortValue: (f) => (f.standing.bands.length === 0 ? null : counted(f, "red")),
+      render: (f) =>
+        f.standing.bands.length === 0
+          ? {
+              value: NO_FIGURE,
+              detail: "",
+              title: "No cell on this row has enough behind it to color",
+            }
+          : { value: String(counted(f, "red")), detail: "" },
     },
     {
       key: "attendance",
       band: attendance,
       measure: "attendance",
       title: "Attendance",
+      summary: SHARE_SUMMARY,
       sortValue: (f) => fraction(attended(f.attendance.dates).done, f.attendance.dates.missedOf),
       /*
         The excused count sits beside the figure because excused sessions are left out of it, and a
@@ -815,6 +771,7 @@ function columnsFor(
       band: attendance,
       measure: "attendance",
       title: "On-time Arrivals",
+      summary: SHARE_SUMMARY,
       sortValue: (f) => fraction(arrivedOnTime(f.attendance.dates).done, f.attendance.dates.lateOf),
       render: (f) =>
         shareCell({
@@ -909,6 +866,8 @@ function columnsFor(
         key: `course:${course.id}:understanding`,
         band,
         title: "Understanding",
+        // The levels of a check run from 1 to 3.
+        summary: { range: () => [1, 3], format: (value) => value.toFixed(1) },
         sortValue: (f) => reading(f)?.checks?.averageLevel ?? null,
         render: (f) => {
           const checks = reading(f)?.checks;
@@ -1065,8 +1024,9 @@ function MeetingCell({ count }: { count: MeetingCount | undefined }) {
 // ===========================================================================
 
 /**
- * More red cells first, then the lower share of deadlines hit, then the lower attendance. Every coloured cell the group read is counted, so a fellow placed by one cell sorts
- * by it as well.
+ * More red cells first, then the lower share of deadlines hit, then the lower attendance. Every
+ * coloured cell of a chosen measure is counted, so a fellow under the bar in one cell sorts by it
+ * as well.
  */
 function worstFirst(a: Fellow, b: Fellow): number {
   return (
@@ -1127,6 +1087,71 @@ function halves(name: string): string[] {
 }
 
 // ===========================================================================
+// The Median and Distribution rows
+// ===========================================================================
+
+/** A dot in the Distribution row is filled the way the fellow's cell is. */
+const DOT_FILL: Record<CellBand | "none", string> = {
+  red: "bg-destructive",
+  green: "bg-emerald-500",
+  none: "bg-muted-foreground/40",
+};
+
+/**
+ * One column as the Median and Distribution rows read it: every fellow with a figure in it.
+ *
+ * **The dots are red and green as the cells are, and nothing marks the bar or the median.** The
+ * colors already say who is under the bar, so the picture adds how far under the red cells sit and
+ * how the rest of the roster is spread, which the Performance Summary's "4 of 20" cannot say. A
+ * figure with too little behind it to color is a gray dot and is counted in the median, as it is
+ * printed in its cell.
+ */
+function summaryColumn(
+  column: Column,
+  fellows: readonly Fellow[],
+  edge: string | null,
+): SummaryColumn {
+  const className = cn(edge, column.narrow && "text-center");
+  const { summary } = column;
+  if (!summary) {
+    return {
+      key: column.key,
+      className,
+      dots: null,
+      range: [0, 1],
+      format: String,
+      csv: String,
+      describe: () => "",
+    };
+  }
+
+  const read = fellows.flatMap((fellow) => {
+    const value = column.sortValue(fellow);
+    if (value === null) return [];
+    const band: CellBand | "none" = column.render(fellow).band ?? "none";
+    return [{ value, band }];
+  });
+  const count = (band: CellBand | "none") => read.filter((entry) => entry.band === band).length;
+  const parts = [
+    count("red") > 0 && `${count("red")} under the bar`,
+    count("green") > 0 && `${count("green")} at or over it`,
+    count("red") + count("green") > 0 && count("none") > 0 && `${count("none")} not colored`,
+  ].filter(Boolean);
+  const fellowsText = read.length === 1 ? "1 fellow" : `${read.length} fellows`;
+  const text = parts.length === 0 ? `${fellowsText}.` : `${fellowsText}: ${parts.join(", ")}.`;
+
+  return {
+    key: column.key,
+    className,
+    dots: read.map((entry) => ({ value: entry.value, fill: DOT_FILL[entry.band] })),
+    range: summary.range(read.map((entry) => entry.value)),
+    format: summary.format,
+    csv: summary.format,
+    describe: () => text,
+  };
+}
+
+// ===========================================================================
 // The table
 // ===========================================================================
 
@@ -1147,7 +1172,7 @@ function widthOf(column: Column): string {
  *
  * The table collapses its borders, and in that model a border belongs to the table's grid rather
  * than to the cell, so when the header sticks to the top Safari leaves a `border-l` behind and the
- * rows scrolling beneath show through the gap, group headings included. A pseudo-element is part
+ * rows scrolling beneath show through the gap. A pseudo-element is part
  * of the cell and travels with it. `relative` gives the pseudo-element the cell to sit in, and
  * `pointer-events-none` keeps it from swallowing a press on the sort button underneath.
  * `-left-px` centres the two-pixel line on the line between the columns, where the body's
@@ -1160,12 +1185,12 @@ const HEADER_EDGE_SOLID = `${HEADER_EDGE} before:border-border`;
 const HEADER_EDGE_DOTTED = `${HEADER_EDGE} before:border-dotted before:border-muted-foreground/60`;
 const HEADER_BRACKET = `${HEADER_EDGE_DOTTED} before:-right-px before:border-r-2 before:border-t-2`;
 
-/** The grid: one table, its groups as runs of rows under a heading row each. */
+/** The grid: one table, with the Median and Distribution rows above the fellows. */
 function PerformanceGrid({
   tableRef,
   programId,
   columns,
-  sections,
+  fellows,
   cohortName,
   sort,
   onSort,
@@ -1174,7 +1199,8 @@ function PerformanceGrid({
   tableRef: React.Ref<HTMLTableElement>;
   programId: string;
   columns: Column[];
-  sections: Section[];
+  /** Every fellow, already in the order chosen. */
+  fellows: Fellow[];
   cohortName: Map<string, string>;
   sort: SortLevel[];
   /** A press on a column's header, by the column's key. */
@@ -1261,73 +1287,51 @@ function PerformanceGrid({
             ))}
           </TableRow>
         </TableHeader>
-        {sections.map((section, index) => (
-          <TableBody key={section.key}>
-            {section.bucket !== null && (
-              /*
-                The group's heading, across the whole row. The text is sticky at the left edge so it
-                stays readable while the course bands scroll sideways, as the fellow column does.
-                An `h2`, as each group's heading was before the groups became one table, so a
-                screen reader's list of headings still reaches every group.
-              */
-              <TableRow className={cn("hover:bg-transparent", index > 0 && "border-t")}>
-                <TableHead
-                  scope="rowgroup"
-                  colSpan={columns.length + 1}
-                  className="h-auto bg-muted/40 py-2 font-normal whitespace-normal"
-                  data-csv={`${PERFORMANCE_BUCKET_LABEL[section.bucket]} · ${section.fellows.length}`}
-                >
-                  <div className="sticky left-2 flex w-fit max-w-[min(42rem,80vw)] flex-col gap-0.5">
-                    <h2 className="text-sm font-medium">
-                      {PERFORMANCE_BUCKET_LABEL[section.bucket]} · {section.fellows.length}
-                    </h2>
-                    <span className="text-xs text-muted-foreground max-sm:hidden">
-                      {BUCKET_DESCRIPTION[section.bucket]}
-                    </span>
-                  </div>
-                </TableHead>
-              </TableRow>
-            )}
-            {section.fellows.map((fellow) => (
-              <TableRow key={fellow.enrollmentId}>
-                {/*
+        <TableBody>
+          <SummaryRows
+            rows={["median", "distribution"]}
+            emptyText="Nobody has a figure in this column yet."
+            columns={columns.map((column) => summaryColumn(column, fellows, edgeOf(column)))}
+          />
+          {fellows.map((fellow) => (
+            <TableRow key={fellow.enrollmentId}>
+              {/*
                   The fellow column stays put while the course bands scroll beneath it, because a
                   row of figures without a name beside it is a row nobody can act on.
                 */}
-                <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
-                  <div className="flex items-center gap-3">
-                    <Avatar className="size-8 max-sm:hidden">
-                      <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                        {initials(fellow.student.displayName)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className={stickyColumnLines}>
-                      <Link
-                        href={programStudentHref(programId, fellow.student.id)}
-                        className="font-medium hover:underline"
-                      >
-                        {fellowName(fellow)}
-                      </Link>
-                      <span className="text-xs text-muted-foreground max-sm:hidden">
-                        {fellow.cohortId === null
-                          ? "No cohort"
-                          : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
-                      </span>
-                    </div>
+              <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
+                <div className="flex items-center gap-3">
+                  <Avatar className="size-8 max-sm:hidden">
+                    <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                      {initials(fellow.student.displayName)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className={stickyColumnLines}>
+                    <Link
+                      href={programStudentHref(programId, fellow.student.id)}
+                      className="font-medium hover:underline"
+                    >
+                      {fellowName(fellow)}
+                    </Link>
+                    <span className="text-xs text-muted-foreground max-sm:hidden">
+                      {fellow.cohortId === null
+                        ? "No cohort"
+                        : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
+                    </span>
                   </div>
-                </TableCell>
-                {columns.map((column) => (
-                  <Cell
-                    key={column.key}
-                    edge={edgeOf(column)}
-                    centered={column.narrow}
-                    content={column.render(fellow)}
-                  />
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        ))}
+                </div>
+              </TableCell>
+              {columns.map((column) => (
+                <Cell
+                  key={column.key}
+                  edge={edgeOf(column)}
+                  centered={column.narrow}
+                  content={column.render(fellow)}
+                />
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
       </Table>
     </div>
   );

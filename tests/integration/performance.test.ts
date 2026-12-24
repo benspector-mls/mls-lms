@@ -1,5 +1,6 @@
 /**
- * The roster's Performance tab: who lands in which group, read through the procedure.
+ * The roster's Performance tab: which of each fellow's figures fall under a bar, read through the
+ * procedure.
  *
  * Run with `npm run test:integration`.
  *
@@ -35,7 +36,7 @@ const DAYS = ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-0
  */
 const WINDOW = { from: "2026-09-01", to: "2026-09-11" };
 
-describe("sorting a roster into the Performance groups", () => {
+describe("reading a roster for the Performance tab", () => {
   const tx = withRollback();
 
   let world: World;
@@ -173,7 +174,7 @@ describe("sorting a roster into the Performance groups", () => {
 
   it("a fellow on time and here every morning meets the bar", async () => {
     const row = await fellow(ids.clean);
-    expect(row?.standing.bucket).toBe("meeting");
+    expect(row?.standing.bands).not.toContain("red");
     expect(row?.standing.dates.onTime).toEqual({ onTime: 4, submitted: 4, due: 4 });
     expect(row?.attendance.dates).toMatchObject({ missed: 0, missedOf: 5, late: 0 });
   });
@@ -259,7 +260,7 @@ describe("sorting a roster into the Performance groups", () => {
       row!.bars,
       new Set(["completion"] as const),
     );
-    expect(completionOnly.bucket).toBe("not-meeting");
+    expect(completionOnly.bands).toContain("red");
   });
 
   it("each fellow carries that course's completion, by kind of unit", async () => {
@@ -276,26 +277,26 @@ describe("sorting a roster into the Performance groups", () => {
 
   it("a fellow who never handed in the work is not meeting the bar", async () => {
     const row = await fellow(ids.missing);
-    expect(row?.standing.bucket).toBe("not-meeting");
+    expect(row?.standing.bands).toContain("red");
     expect(row?.standing.dates.onTime).toEqual({ onTime: 0, submitted: 0, due: 4 });
   });
 
   it("a fellow late three mornings running is not meeting the bar, at full attendance", async () => {
     const row = await fellow(ids.lateLately);
     expect(row?.attendance.dates).toMatchObject({ missed: 0, late: 3, lateOf: 5 });
-    expect(row?.standing.bucket).toBe("not-meeting");
+    expect(row?.standing.bands).toContain("red");
   });
 
   /*
     Missing work counts against the whole roster, however recently somebody joined, so a fellow
-    whose every morning was excused, and so has none counted, is placed by the four assignments
+    whose every morning was excused, and so has none counted, is read by the four assignments
     they have not handed in.
   */
-  it("a fellow with no mornings counted in the dates is placed by their work", async () => {
+  it("a fellow with no mornings counted in the dates is read by their work", async () => {
     const row = await fellow(ids.newcomer);
     expect(row?.attendance.dates.missedOf).toBe(0);
     expect(row?.attendance.dates.excused).toBe(5);
-    expect(row?.standing.bucket).toBe("not-meeting");
+    expect(row?.standing.bands).toContain("red");
   });
 
   it("a test student is not measured", async () => {

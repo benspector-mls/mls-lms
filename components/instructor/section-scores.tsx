@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef } from "react";
 
 import { CsvDownload, tableCsv } from "@/components/csv-download";
+import { SummaryRows, type SummaryColumn } from "@/components/instructor/summary-rows";
 import { slugifyCourse } from "@/lib/courses/course-slug";
 import {
   stickyColumn,
@@ -51,6 +52,12 @@ type Data = RouterOutputs["submissions"]["sectionScores"];
  * dash for the total, because a partial sum over the whole assignment's points would read as a
  * low grade.
  *
+ * **A Distribution row beneath the averages** draws every fellow with a score in a column as a
+ * dot. An average of 1.8 out of 3 can be a class that half-understood the question or a third of
+ * the class scoring 0, and those call for different teaching; the dots say which. The dots are one
+ * color: a single section is too few points to call any fellow behind the class, since a 2 out of
+ * 3 among a class of 3s would sit several spreads below it. Both rows are `SummaryRows`.
+ *
  * A client component only because the table's shared class names come from one.
  */
 export function SectionScoresTable({ data }: { data: Data }) {
@@ -81,10 +88,6 @@ export function SectionScoresTable({ data }: { data: Data }) {
   const possible = sections.reduce((sum, section) => sum + section.pointValue, 0);
   const totals = fellows.map((fellow) => scoredTotal(sections, fellow.scores));
   const scoredTotals = totals.filter((total): total is number => total !== null);
-  const averageTotal =
-    scoredTotals.length === 0
-      ? null
-      : scoredTotals.reduce((sum, total) => sum + total, 0) / scoredTotals.length;
   const scored = fellows.filter((fellow) => hasAnyScore(sections, fellow.scores));
   const drafts = scored.filter((fellow) => fellow.state === "draft");
 
@@ -178,37 +181,23 @@ export function SectionScoresTable({ data }: { data: Data }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow className="bg-muted/40 font-medium">
-              <TableCell className={stickyColumn}>Average</TableCell>
-              <TableCell
-                className="text-right tabular-nums"
-                data-csv={averageTotal === null ? "—" : points(averageTotal)}
-              >
-                <Figure
-                  value={averageTotal}
-                  share={averageTotal !== null && possible > 0 ? averageTotal / possible : null}
-                />
-              </TableCell>
-              {sections.map((section) => {
-                const average = averages.get(section.key)?.average ?? null;
-                return (
-                  <TableCell
-                    key={section.key}
-                    className="text-right tabular-nums"
-                    data-csv={average === null ? "—" : points(average)}
-                  >
-                    <Figure
-                      value={average}
-                      share={
-                        average !== null && section.pointValue > 0
-                          ? average / section.pointValue
-                          : null
-                      }
-                    />
-                  </TableCell>
-                );
-              })}
-            </TableRow>
+            <SummaryRows
+              rows={["average", "distribution"]}
+              emptyText="Nobody has a score here yet."
+              columns={[
+                scoreColumn("total", scoredTotals, possible),
+                ...sections.map((section) =>
+                  scoreColumn(
+                    section.key,
+                    fellows.flatMap((fellow) => {
+                      const score = fellow.scores[section.key];
+                      return typeof score === "number" ? [score] : [];
+                    }),
+                    section.pointValue,
+                  ),
+                ),
+              ]}
+            />
             {fellows.map((fellow, index) => {
               const name = displayNameOf(fellow.student, "Unnamed");
               return (
@@ -279,6 +268,31 @@ function Figure({ value, share }: { value: number | null; share: number | null }
       <span className="text-xs font-normal text-muted-foreground">{formatPercent(share)}</span>
     </span>
   );
+}
+
+/**
+ * One column of scores as the Average and Distribution rows read it: every fellow with a score
+ * there, as a dot of one color, placed between 0 and the points the column is out of.
+ */
+function scoreColumn(key: string, scores: readonly number[], outOf: number): SummaryColumn {
+  const countByScore = new Map<number, number>();
+  for (const score of scores) countByScore.set(score, (countByScore.get(score) ?? 0) + 1);
+  const summary = [...countByScore.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(
+      ([score, count]) =>
+        `${points(score)} ${score === 1 ? "point" : "points"}: ${count} ${count === 1 ? "fellow" : "fellows"}`,
+    )
+    .join(" · ");
+  return {
+    key,
+    className: "text-right",
+    dots: scores.map((value) => ({ value, fill: "bg-muted-foreground/60" })),
+    range: [0, outOf],
+    format: (value) => <Figure value={value} share={outOf > 0 ? value / outOf : null} />,
+    csv: points,
+    describe: () => summary,
+  };
 }
 
 /** A score or an average to one decimal place, with no trailing zero: 2.5, 3, 0.3. */

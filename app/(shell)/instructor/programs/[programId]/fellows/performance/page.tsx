@@ -20,12 +20,12 @@ import { getQueryClient, trpc } from "@/trpc/server";
  * How every fellow on the program's roster is doing, and who needs support this week.
  *
  * **The Performance tab of the Fellows screen**, read weekly in the cohort meeting to decide who
- * to talk to. It sorts every fellow into a group by the attendance and work rules, and draws each
- * one's attendance and per-course work so the reader sees why.
+ * to talk to. It colors every fellow's attendance and per-course work against the program's bars
+ * and opens with the most red cells first, so the reader sees who and why.
  *
  * **It carries three filters of its own, under one Filters heading.** The measure filter chooses
- * which families of coloured columns the groups read, leaving the others drawn and uncoloured; see
- * `MeasureFilter`. The course filter narrows the course bands drawn and the courses the groups
+ * which families of coloured columns are colored and counted, leaving the others drawn and
+ * uncoloured; see `MeasureFilter`. The course filter narrows the course bands drawn and the courses
  * read; see `CourseFilter`. The date filter picks the days every figure counts over: the last two
  * weeks, or the whole term once the program is over, unless chosen; see `WindowFilter`. The cohort picker is the frame's, shared with
  * every tab.
@@ -33,7 +33,7 @@ import { getQueryClient, trpc } from "@/trpc/server";
  * **The three filters are remembered in the browser for each program**, and the memory fills in
  * whichever of them the address leaves out; see `PERFORMANCE_MEMORY`.
  *
- * The rule is `performanceBucket` in lib/programs/performance.ts, and the figures come from
+ * The rule is `standingAcross` in lib/programs/performance.ts, and the figures come from
  * `programs.performance`.
  *
  * `cacheComponents` is enabled, so `params` is passed down rather than awaited here.

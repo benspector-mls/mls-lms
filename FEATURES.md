@@ -256,7 +256,7 @@ The roster has no Sort button, and each of its tables is sorted by its own headi
 - the GCF screen
 - an assignment's section scores
 
-The file has one column for each column on the screen. Where a heading spans several columns, each column's name joins every heading above it, such as "Group – Skill – Total" on the Skills tab. A cell holds the figure you see, without the smaller figure beside or beneath it, so a column can be sorted and summed. Colors and arrows do not carry into a spreadsheet, but Performance's group rows ("Not meeting", "Meeting the bar") do. A name carries "(test student)" after it for a test student, the roster gives each fellow as `Name <email>`, and a check's Submitted column gives the full date and time rather than "3 days ago". The file name ends in the day you downloaded it.
+The file has one column for each column on the screen. Where a heading spans several columns, each column's name joins every heading above it, such as "Group – Skill – Total" on the Skills tab. A cell holds the figure you see, without the smaller figure beside or beneath it, so a column can be sorted and summed. Colors and arrows do not carry into a spreadsheet. An **Average** or **Median** row above the fellows is kept, and a **Distribution** row is left out, because a picture has no figure to put in a spreadsheet. A name carries "(test student)" after it for a test student, the roster gives each fellow as `Name <email>`, and a check's Submitted column gives the full date and time rather than "3 days ago". The file name ends in the day you downloaded it.
 
 The gradebook, The whole term on the Attendance screen and a fellow's coaching history have their own **Download CSV**, described with each screen. Each of those files is built from the records rather than from the table, so it carries facts the table does not show, such as each fellow's email address.
 
@@ -648,7 +648,7 @@ That list is where development shows — a run of low scores on reading a traceb
 
 ### Performance: who needs support
 
-The **Performance** tab of the Fellows screen sorts the roster into three groups, so the fellows to talk to today are at the top instead of somewhere in an alphabetical list. Fellows never see this tab, their group, or any of its colors.
+The **Performance** tab of the Fellows screen lists every fellow on the roster with their attendance and work colored against the program's bars. It opens with the fellows who have the most red cells at the top, so the fellows to talk to today come first instead of somewhere in an alphabetical list. Fellows never see this tab or any of its colors.
 
 #### Choosing the dates
 
@@ -664,43 +664,48 @@ The **Performance** tab of the Fellows screen sorts the roster into three groups
 
 **A program that asks for the GCF adds a GCF column**, described under [GCF](#gcf).
 
-#### How a fellow's group is decided
+#### Red and green cells
 
 **Every colored cell is a percentage read against the program's bar for that figure.** A cell is **red** under its bar and **green** at or over it. A work cell is colored as soon as one assignment sits behind it, so a fellow's first project or assessment is read the day it is graded. An attendance cell has **no color** when fewer than 4 sessions sit behind it. Hover a cell to read its rule.
 
-**Any red cell on a fellow's row decides their group:**
+**The Red Cells column counts each fellow's red cells.** A fellow with **0** is meeting every bar the filters read. A **—** means no cell on the row is colored: fewer than 4 sessions were held and nothing was due or graded in these dates, so nothing has been measured yet.
 
-| Group                         | Rule                                                              |
-| ----------------------------- | ----------------------------------------------------------------- |
-| **Not meeting the bar**       | Any red cell                                                      |
-| **Meeting the bar**           | Every colored cell is green                                       |
-| **Not enough to read**        | Fewer than 4 sessions, and nothing due or graded                  |
-
-**Within each group, the fellows with the most red cells come first**, then those with the lowest share of deadlines hit, then those with the lowest attendance. The **Red Cells** column counts each fellow's red cells, and its heading carries the sort arrow when the page opens. Any other order is chosen as described in [Sorting a table](#sorting-a-table).
+**The table opens with the most red cells first**, then the lowest share of deadlines hit, then the lowest attendance, and a fellow with **—** comes last. The **Red Cells** heading carries the sort arrow when the page opens. Any other order is chosen as described in [Sorting a table](#sorting-a-table).
 
 #### Setting the program's bars
 
 **Each program sets its own bars**, in the **Bar for each figure** section of the program's Settings screen. There is one bar for each figure: Attendance, On-time Arrivals, Deadlines Hit, Assignments Submitted, and a Graded … Completed bar for each of assignments, projects and assessments. Every bar starts at 75 percent, except projects and assessments, which start at 100 percent, so a single incomplete project deliverable or assessment part is red. Any instructor of the program can change them.
 
-**A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does grouping work?** lists the program's bars.
+**A change recolors every date range, earlier ones included**, because the bars are read each time the page loads, and it changes the flags on each fellow's **Last few weeks** card the same way. **How does this table work?** lists the program's bars.
 
 #### The Performance Summary
 
 **The Performance Summary above the table** says, for each colored column, what share of the fellows with a figure in it are meeting the bar. It has one column for **All courses** and, when more than one course with released work is shown, one column for each course, so you can see whether fellows are doing better in one course than another. Attendance belongs to the whole program, so its rows have no course columns.
 
+#### The Median and Distribution rows
+
+**Two rows above the fellows summarize each column**, and stay at the top whatever the sort.
+
+- **Median** gives the middle figure in the column, across every fellow with a figure there.
+- **Distribution** draws each of those fellows as a dot, placed in steps of 5% of the column and colored as their cell is: red, green, or gray where the cell has no color. Holding the pointer over a cell counts the red, green and gray dots.
+
+**The Distribution row shows how far under the bar the red cells sit**, which the Performance Summary's count cannot. Four fellows just under a 90% bar and four fellows near 50% are both "4 of 20", and they call for different conversations. Nothing marks the bar or the median in this row, because the colors already say who is under the bar.
+
+**Red Cells and Understanding have both rows too.** The GCF column has neither, because "1 of 2 sittings" is not one number to place on a line. A downloaded CSV keeps the Median row and leaves the Distribution row out.
+
 #### Arrows for a fellow who has moved
 
-When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a fellow's group.
+When the dates are anything other than the whole term, a figure at least 10 points above the fellow's own whole-term figure carries **↑**, and one at least 10 points below carries **↓**. A figure about the same as usual carries nothing, so the arrows point at the fellows whose last few weeks differ from their term. Hovering any cell shows the fellow's whole-term figure. The arrows never change a cell's color.
 
 #### Narrowing the table
 
-**Three filters narrow what the groups are read from:**
+**Three filters narrow what is colored and counted:**
 
 - The dates set the days counted.
 - The measure filter leaves measures out, so you can ask who is under the bar for attendance and deadlines alone.
 - The course filter reads only the courses you choose.
 
-The cohort picker narrows the roster as it does everywhere else. **How does grouping work?** beside the table restates these rules on the screen.
+The cohort picker narrows the roster as it does everywhere else. **How does this table work?** beside the table restates these rules on the screen.
 
 ### Cohorts, and splitting the marking
 
@@ -848,7 +853,7 @@ Three rules make that figure safe to quote:
 
 **GCF** in the program's menu, between Attendance and Settings, lists every fellow's sittings, the best and latest of each kind. **Import** reads CodeSignal's export in your browser: tick which assessments are the GCF, match any address that did not match a fellow on its own, and commit. Importing the same file twice changes nothing. **Record** adds or corrects one sitting by hand, with a note to explain an integrity flag, which the fellow can see.
 
-**On the Performance tab** a GCF column shows passing sittings out of the smaller of the sittings taken and the number needed, so a fellow who has sat once and passed reads **1 of 1** and is green, and one who has sat twice and passed once reads **1 of 2** and is red. It counts the fellow's whole record whatever the dates, and a red GCF cell puts a fellow in Not meeting the bar like any other. **On the Trends tabs** it counts passing sittings against the number needed by the end, and counts as one of the figures on track once that number is reached.
+**On the Performance tab** a GCF column shows passing sittings out of the smaller of the sittings taken and the number needed, so a fellow who has sat once and passed reads **1 of 1** and is green, and one who has sat twice and passed once reads **1 of 2** and is red. It counts the fellow's whole record whatever the dates, and a red GCF cell counts under Red Cells like any other. **On the Trends tabs** it counts passing sittings against the number needed by the end, and counts as one of the figures on track once that number is reached.
 
 ### Coaching a fellow
 
@@ -1158,7 +1163,9 @@ The comment on the pull request and any Slack message about the feedback stay wh
 
 The gradebook gives each fellow one total for an assignment, and a total cannot say which question the class found hardest. **Section scores** is a table for one assignment with a row per fellow and a column per section, whether or not the sections are tagged with skills. Open it from the table icon on the assignment's row in Coursework, or from the table icon beside the assignment picker in the grading queue.
 
-The first row is the **Average** of each section and of the total. Above the table, a summary names the section with the **highest average** and the section with the **lowest average**. Sections are worth different amounts, so the two are chosen by the share of its points each section's average earns: an average of 2 out of 3 is higher than an average of 5 out of 10.
+The first row is the **Average** of each section and of the total. Beneath it, a **Distribution** row draws each fellow with a score as a dot, so you can see whether a low average is the whole class or a few fellows who scored 0. Holding the pointer over a cell counts the fellows at each score, and a downloaded CSV leaves this row out.
+
+Above the table, a summary names the section with the **highest average** and the section with the **lowest average**. Sections are worth different amounts, so the two are chosen by the share of its points each section's average earns: an average of 2 out of 3 is higher than an average of 5 out of 10.
 
 **Which scores are read.** A fellow's row shows the review that is waiting for you to release where there is one, marked "draft, not released", and otherwise their latest released review, so you can read how the class did before you release anything. Where you changed a score, your score is shown. A fellow with no review yet is a row of dashes and is left out of every average. A review with a section still unscored shows the scores it has and a dash for the total, and a review opened with no scores yet does not replace the released one. The cohort picker narrows the rows, and a fellow's name opens their submission in the grading queue.
 
@@ -1170,7 +1177,7 @@ Both edges are totalled: a **Completed** row under each assignment title says ho
 
 The **Overview** tab reads the whole course in one row per fellow: completed units per category, then three course-wide figures — completed assignments, handed in late, and missing — then what is waiting on you, and the course verdict. Every column header sorts, most-of-it first, and the late and missing totals are the same ones the CSV has always carried. The same three figures appear on each course row of a fellow's program record.
 
-The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which opens on the last two weeks and places in **Not meeting the bar** anybody whose share of deadlines hit, assignments submitted, or work completed in those weeks is under the program's bar for it, with an arrow beside each figure that has fallen well below their term. See [Performance: who needs support](#performance-who-needs-support).
+The Overview's late and missing totals are term-long, and they hide the fellow who finished every module in September and has handed nothing in for a fortnight. That fellow is found on the **Performance** tab of the program's **Fellows** screen, which opens on the last two weeks and colors red any share of deadlines hit, assignments submitted, or work completed in those weeks that is under the program's bar for it. The fellows with the most red cells come first, and an arrow sits beside each figure that has fallen well below their term. See [Performance: who needs support](#performance-who-needs-support).
 
 **Download CSV** gives you the grid as a spreadsheet.
 

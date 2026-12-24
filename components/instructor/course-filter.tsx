@@ -20,8 +20,8 @@ import { rememberPerformanceFilter } from "@/lib/programs/performance-memory";
 /**
  * Which courses the Performance grid draws a band for.
  *
- * **It decides what is counted, not only what is drawn.** A fellow's group and the All courses
- * figures read only the courses chosen, so an instructor can ask who needs support in one course,
+ * **It decides what is counted, not only what is drawn.** A fellow's Red Cells count and the All
+ * courses figures read only the courses chosen, so an instructor can ask who needs support in one course,
  * or in this month's courses, and have the roster sorted by that answer. Attendance counts
  * whichever courses are chosen, since it belongs to the program.
  *
@@ -123,7 +123,7 @@ export function CourseFilter({
       <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            Which courses to read. The groups and the All courses figures count only these.
+            Which courses to read. Red Cells and the All courses figures count only these.
           </DropdownMenuLabel>
           {running.map(item)}
         </DropdownMenuGroup>

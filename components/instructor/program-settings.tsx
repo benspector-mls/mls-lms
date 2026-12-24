@@ -490,8 +490,8 @@ function BarsCard({ programId, bars }: { programId: string; bars: Bars }) {
       </form>
 
       <p className="text-xs text-muted-foreground">
-        A fellow with any figure under its bar is in Not meeting the bar on the Performance tab, and
-        the figure is flagged on their Trends card. A change recolors every date range, earlier ones
+        A figure under its bar is a red cell on the Performance tab, counted under Red Cells, and is
+        flagged on the fellow’s Trends card. A change recolors every date range, earlier ones
         included. Each bar is a whole number from 1 to 100.
       </p>
     </section>
