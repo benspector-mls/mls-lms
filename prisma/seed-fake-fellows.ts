@@ -21,16 +21,30 @@
  * **It creates; it does not modify**, like the rest of the seed, with one exception: the program's
  * schedule, which is moved to the six weeks around the day the seed runs. That is the point of it:
  * a schedule fixed in September is a program whose recent fortnight is empty by November.
+ *
+ * **Skills need reviews, not only scores.** The Skills tabs read the sections of a submission's
+ * approved review, each carrying the skills it was graded as evidence of, and a hand-in with a
+ * final score and no review counts toward no skill. So the seed adds ten hand-graded assignments
+ * whose sections are tagged across every group of the program's taxonomy, and writes an approved
+ * review for every graded hand-in of a fake fellow that has none. See `Skill-tagged work` and
+ * `Reviews` below.
  */
 import { randomUUID } from "node:crypto";
 
-import { TASK_POINT_VALUE } from "../lib/assignments/spec";
+import {
+  AssignmentKind,
+  declaredUnits,
+  parseAssignmentSpec,
+  TASK_POINT_VALUE,
+  withDerivedFields,
+} from "../lib/assignments/spec";
 import { newSessionSecret } from "../lib/attendance/code";
 import { meetingDaysBetween, meetsOn, scheduleOf, type Schedule } from "../lib/attendance/schedule";
 import { defaultEndsAt } from "../lib/attendance/window";
 import {
   addSchoolDays,
   dateColumnFor,
+  END_OF_DAY,
   instantAtSchoolClock,
   schoolDayFromColumn,
   schoolDayOf,
@@ -159,6 +173,44 @@ function chance(...parts: (string | number)[]): number {
   return (h >>> 0) / 2 ** 32;
 }
 
+/**
+ * A final score split between an assignment's sections, in half points, adding up to the score.
+ *
+ * Each section starts at the fellow's overall share of the points, moved up or down by its
+ * `leaning` and kept between nothing and the section's points. What that leaves over or under the
+ * total is then shared out in proportion to the room each section has left in that direction,
+ * which reaches the total in one step without pushing any section past its bounds. Rounding to
+ * half points last gives the leftover halves to the sections that lost the most to rounding.
+ */
+function splitScore(total: number, possible: number[], leaning: number[]): number[] {
+  const outOf = possible.reduce((sum, points) => sum + points, 0);
+  if (outOf <= 0) return possible.map(() => 0);
+  const target = Math.min(Math.max(total, 0), outOf);
+
+  const start = possible.map((points, index) =>
+    Math.min(points, Math.max(0, (target / outOf + leaning[index]) * points)),
+  );
+  const gap = target - start.reduce((sum, score) => sum + score, 0);
+  const room = start.map((score, index) => (gap > 0 ? possible[index] - score : score));
+  const roomTotal = room.reduce((sum, value) => sum + value, 0);
+  const exact =
+    roomTotal > 0 ? start.map((score, index) => score + (gap * room[index]) / roomTotal) : start;
+
+  const halves = exact.map((score) => Math.floor(score * 2) / 2);
+  let left = Math.round((target - halves.reduce((sum, score) => sum + score, 0)) * 2);
+  const byLoss = exact
+    .map((score, index) => ({ index, loss: score - halves[index] }))
+    .sort((a, b) => b.loss - a.loss);
+  for (const { index } of byLoss) {
+    if (left <= 0) break;
+    if (halves[index] + 0.5 <= possible[index]) {
+      halves[index] += 0.5;
+      left -= 1;
+    }
+  }
+  return halves;
+}
+
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
@@ -173,6 +225,20 @@ const CHECK_ANSWER =
   "I think it works because each step builds on the one before it, so if I change the input the " +
   "output changes the same way. I am less sure what happens when the list is empty.";
 
+/**
+ * The skill-tagged assignments: how many school days before the run each is due. Ten, at four
+ * sections each, gives each of a taxonomy's nine groups four or five sections, above the three
+ * the Skills grid needs before it compares a fellow with the class. The last two fall inside the
+ * week before the run, so some of their hand-ins are left waiting for grading.
+ */
+const SKILL_WORK_DUE_DAYS_AGO = [27, 24, 22, 19, 17, 13, 10, 8, 5, 2];
+const SKILL_WORK_SECTION_POINTS = [3, 4, 5, 4];
+const SKILL_WORK_UNIT = "Skills Practice";
+
+/** The text of every seeded review, which says plainly that nobody wrote it. */
+const REVIEW_SUMMARY = "Seeded for the development database. Nobody wrote this review.";
+const REVIEW_SECTION = "Seeded score.";
+
 type SeedProgram = {
   id: string;
   attendanceStartsOn: Date | null;
@@ -184,7 +250,11 @@ type SeedProgram = {
 
 export async function seedFakeFellows(
   prisma: PrismaClient,
-  { program, instructorId }: { program: SeedProgram; instructorId: string },
+  {
+    program,
+    courseId,
+    instructorId,
+  }: { program: SeedProgram; courseId: string; instructorId: string },
 ) {
   const now = new Date();
   const today = schoolDayOf(now);
@@ -440,6 +510,128 @@ export async function seedFakeFellows(
   );
 
   /*
+    ---- Skill-tagged work --------------------------------------------------
+
+    Ten hand-graded assignments in a unit of their own, each handed in as a link, released a week
+    before it is due, and due over the four weeks before the run. Graded by hand so that no
+    grading run, rubric or repository is involved.
+
+    Section k of all forty goes to group k mod 9 (for a nine-group taxonomy), and to the skills of
+    that group in turn, so every group and most of its skills are assessed. A section tagged with a
+    skill that has sub-skills is also tagged with one of them, so the sub-skill columns that open
+    beneath Python Programming and Object-Oriented Programming have figures in them as well.
+
+    Found by title within the course, so a second run adds none, and the due dates written on the
+    first run stay as they were.
+  */
+  const { discipline } = await prisma.program.findUniqueOrThrow({
+    where: { id: program.id },
+    select: { discipline: true },
+  });
+  const groups = await prisma.skillGroup.findMany({
+    where: { taxonomy: { discipline } },
+    orderBy: { position: "asc" },
+    select: {
+      id: true,
+      skills: {
+        where: { parentSkillId: null },
+        orderBy: { position: "asc" },
+        select: {
+          id: true,
+          name: true,
+          subSkills: { orderBy: { position: "asc" }, select: { id: true, name: true } },
+        },
+      },
+    },
+  });
+  const taggable = groups.filter((group) => group.skills.length > 0);
+  /** Each skill's and sub-skill's group, for leaning a fellow's scores by group in `Reviews`. */
+  const groupOfSkill = new Map(
+    taggable.flatMap((group) =>
+      group.skills.flatMap((skill) => [
+        [skill.id, group.id] as const,
+        ...skill.subSkills.map((sub) => [sub.id, group.id] as const),
+      ]),
+    ),
+  );
+
+  if (taggable.length === 0) {
+    console.log("Skill-tagged work: none, because this program's discipline has no taxonomy");
+  } else {
+    const unitCount = await prisma.courseUnit.count({ where: { courseId } });
+    const last = await prisma.courseUnit.aggregate({ where: { courseId }, _max: { position: true } });
+    const unit = await prisma.courseUnit.upsert({
+      where: { courseId_name: { courseId, name: SKILL_WORK_UNIT } },
+      create: {
+        courseId,
+        category: "MODULE",
+        name: SKILL_WORK_UNIT,
+        overview: "Seeded hand-graded work with every section tagged with a skill.",
+        position: (last._max.position ?? unitCount) + 1,
+      },
+      update: {},
+      select: { id: true },
+    });
+
+    let createdWork = 0;
+    for (const [index, daysAgo] of SKILL_WORK_DUE_DAYS_AGO.entries()) {
+      const title = `${SKILL_WORK_UNIT} ${index + 1}`;
+      const existing = await prisma.assignment.findFirst({
+        where: { courseId, title },
+        select: { id: true },
+      });
+      if (existing) continue;
+
+      const sections = SKILL_WORK_SECTION_POINTS.map((pointValue, part) => {
+        const k = index * SKILL_WORK_SECTION_POINTS.length + part;
+        const group = taggable[k % taggable.length];
+        const round = Math.floor(k / taggable.length);
+        const skill = group.skills[round % group.skills.length];
+        const sub = skill.subSkills.length > 0 ? skill.subSkills[round % skill.subSkills.length] : null;
+        return {
+          grading: "manual",
+          label: sub ? `${skill.name}: ${sub.name}` : skill.name,
+          pointValue,
+          skillIds: sub ? [skill.id, sub.id] : [skill.id],
+        };
+      });
+
+      const dueAt = instantAtSchoolClock(addSchoolDays(today, -daysAgo), END_OF_DAY);
+      const spec = parseAssignmentSpec(
+        withDerivedFields({
+          kind: AssignmentKind.SELF_DIRECTED,
+          title,
+          courseUnitId: unit.id,
+          completionThreshold: 0.75,
+          dueAt,
+          handInMethods: ["LINK"],
+          submissionInstructions: "Hand in a link to your work.",
+          sections,
+        }),
+      );
+      await prisma.assignment.create({
+        data: {
+          courseId,
+          courseUnitId: spec.courseUnitId,
+          kind: spec.kind,
+          handInMethods: ["LINK"],
+          title: spec.title,
+          pointValue: spec.pointValue,
+          completionThreshold: spec.completionThreshold,
+          dueAt: spec.dueAt,
+          submissionInstructions: spec.submissionInstructions,
+          distributedAt: new Date(dueAt.getTime() - 7 * 24 * HOUR),
+          scoredSections: spec.sections as unknown as Prisma.InputJsonValue,
+        },
+      });
+      createdWork += 1;
+    }
+    console.log(
+      `Skill-tagged work: ${createdWork} new of ${SKILL_WORK_DUE_DAYS_AGO.length}, in ${SKILL_WORK_UNIT}`,
+    );
+  }
+
+  /*
     ---- Submissions --------------------------------------------------------
 
     Every released assignment whose deadline has passed, in the program's published courses. A
@@ -589,6 +781,94 @@ export async function seedFakeFellows(
     })),
   });
   console.log(`Hand-in links: ${links.count} new`);
+
+  /*
+    ---- Reviews ------------------------------------------------------------
+
+    An approved review for every graded hand-in of a fake fellow that has none, on any kind of
+    assignment that declares sections. A task has no sections, so it has nothing to review. A
+    hand-in with any review at all is left alone, so a second run adds none and a review an
+    instructor wrote is never written beside.
+
+    **The sections add up to the hand-in's final score**, which is the one the gradebook already
+    shows, so the gradebook and the Skills tabs agree about the same work. How that score is split
+    between the sections leans by group: each fellow is stronger in some groups than others, so
+    the Skills grid has fellows who stand out in one column and not the next. See `splitScore`.
+
+    The review copies the shape hand grading writes: approved, with no model behind it, each
+    section carrying its declared key, label, heading and skills. Written as two batches in one
+    transaction, so a review is never left without its sections.
+  */
+  const unreviewed = await prisma.submission.findMany({
+    where: {
+      studentId: { in: fellows.map((fellow) => fellow.studentId) },
+      status: "GRADED",
+      finalScore: { not: null },
+      gradingDrafts: { none: {} },
+      assignment: { kind: { not: "TASK" }, course: { programId: program.id } },
+    },
+    select: {
+      id: true,
+      studentId: true,
+      headSha: true,
+      finalScore: true,
+      gradedAt: true,
+      gradedById: true,
+      assignment: { select: { id: true, scoredSections: true } },
+    },
+  });
+
+  const reviews: Prisma.GradingDraftCreateManyInput[] = [];
+  const reviewSections: Prisma.GradingDraftSectionCreateManyInput[] = [];
+  for (const submission of unreviewed) {
+    const units = declaredUnits(submission.assignment.scoredSections);
+    if (units.length === 0) continue;
+    const n = numberOf.get(submission.studentId)!;
+
+    const leaning = units.map((unit) => {
+      const groupId = unit.skillIds.map((id) => groupOfSkill.get(id)).find(Boolean) ?? "";
+      const strength = (chance(n, groupId, "strength") - 0.5) * 0.3;
+      const noise = (chance(n, submission.assignment.id, unit.key, "noise") - 0.5) * 0.16;
+      return strength + noise;
+    });
+    const scores = splitScore(
+      submission.finalScore!,
+      units.map((unit) => unit.pointValue),
+      leaning,
+    );
+
+    const approvedAt = submission.gradedAt ?? now;
+    const reviewId = randomUUID();
+    reviews.push({
+      id: reviewId,
+      submissionId: submission.id,
+      headSha: submission.headSha,
+      status: "APPROVED",
+      approvedAt,
+      approvedById: submission.gradedById ?? instructorId,
+      summaryMarkdown: REVIEW_SUMMARY,
+      createdAt: approvedAt,
+    });
+    units.forEach((unit, index) => {
+      reviewSections.push({
+        gradingDraftId: reviewId,
+        sectionKey: unit.key,
+        label: unit.label,
+        heading: unit.heading,
+        skillIds: unit.skillIds,
+        sectionType: unit.grading,
+        reportMarkdown: REVIEW_SECTION,
+        scoreEarned: scores[index],
+        scorePossible: unit.pointValue,
+        createdAt: approvedAt,
+      });
+    });
+  }
+  await prisma.$transaction([
+    prisma.gradingDraft.createMany({ data: reviews }),
+    prisma.gradingDraftSection.createMany({ data: reviewSections }),
+  ]);
+  console.log(`Reviews: ${reviews.length} new, with ${reviewSections.length} scored sections`);
 
   // ---- Checks for understanding --------------------------------------------
   const checks = await prisma.checkForUnderstanding.findMany({

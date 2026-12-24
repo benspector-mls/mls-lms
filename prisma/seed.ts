@@ -4,7 +4,8 @@
  * Creates: the four rubrics that exist in grading-toolkit/rubric.md, one course, its modules, one
  * instructor, one enrolled student, one assignment whose `sections` mapping points at real
  * files in the answer-keys repository, and thirty fake fellows with six weeks of attendance and
- * work behind them (see `seed-fake-fellows.ts`).
+ * work behind them, including ten skill-tagged assignments and an approved review of every graded
+ * hand-in, so the Skills tabs have figures to show (see `seed-fake-fellows.ts`).
  *
  * ## The rule, and why it is stricter than it used to be
  *
@@ -1175,7 +1176,7 @@ async function main() {
   );
 
   // A cohort-sized roster with a term behind it. See `prisma/seed-fake-fellows.ts`.
-  await seedFakeFellows(prisma, { program, instructorId: instructor.id });
+  await seedFakeFellows(prisma, { program, courseId: course.id, instructorId: instructor.id });
 
   console.log("\nSeed complete.");
 }
