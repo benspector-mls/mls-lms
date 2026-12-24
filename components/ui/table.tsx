@@ -90,48 +90,36 @@ const stickyColumn = "sticky left-0 z-10 bg-table-sticky";
  * `max-width` is advisory in an auto-layout table and unwrappable text overrides it, while a
  * block inside the cell contributes only its own capped width to the column.
  *
- * **7rem on a phone and 8rem from `sm` up, and a name too wide for the cap is dealt with
- * differently at each.**
+ * **8rem, and 7rem on a compact screen, with a longer name scrolled sideways within its cell.**
+ * Fellows here commonly have three or four parts to their name. A wrapped name would set the
+ * height of its whole row, and a roster where most rows stand two or three lines tall is harder to
+ * read down than one where a few long names need a swipe. Cutting the name off with an ellipsis
+ * would leave the rest of it unreadable on a phone, where there is no pointer to hover for it.
  *
- * On a laptop it stays on one line and scrolls sideways within its cell. Fellows here commonly
- * have three or four parts to their name, and a wrapped name sets the height of its whole row —
- * a roster where most rows stand two or three lines tall is harder to read down than one where a
- * few long names need a swipe.
- *
- * On a phone it wraps instead, because scrolling is the wrong trade at 7rem: nearly every name
- * would need a swipe of its own, and a column of names that each have to be dragged into view is
- * barely a name column. A phone has vertical space to spare and none to spare sideways, so a
- * second line is what the narrower cap is best spent on. The narrower cap is itself the point
- * there — at 12rem the frozen column took well over half of a 390px viewport and left too little
- * beside it for even one full column of marks.
- *
- * `whitespace-normal` because `white-space` is inherited and the cell sets `nowrap`; `sm:` puts it
- * back. `wrap-anywhere` rather than `break-words` because a flex item will not shrink below the
- * width of its longest unbreakable word unless the break is one the browser counts when it
- * measures, and `overflow-wrap: anywhere` counts where `break-word` does not. Without it a student
- * with no display name — whose label falls back to an email address or a GitHub username, neither
- * of which holds a space — would push the name straight back past its cap on a phone.
- *
- * `no-scrollbar` because the laptop arrangement is one scroller per row, and a scrollbar that
- * takes real space would add height to every row of the table and draw a line down the column.
- *
- * **A column on a phone and a row from `sm` up, which follows from those two arrangements.** The
- * test-student badge is what sits with the name, and it does not shrink. Where the name wraps, a
- * badge on the same line takes its width first and leaves the name a few characters of a cap that
- * is already narrow — which together with `wrap-anywhere` is a name broken one letter per line —
- * so on a phone it takes a line of its own. Where the name scrolls there is nothing to squeeze:
- * the row is as wide as its contents and the cell scrolls across the whole of it, so the two sit
- * on one line.
+ * `no-scrollbar` because this is one scroller per row, and a scrollbar that takes real space
+ * would add height to every row of the table and draw a line down the column.
  *
  * **The badge comes before the name**, at every call site. It marks a row that is not a person,
  * which is the one thing about that row a reader must not miss — and after a name it is the part
  * of the cell that a cap this narrow cuts off, reachable only by scrolling the cell that holds it.
- * First, it is the first thing read on a phone and the first thing visible on a laptop.
+ * First, it is the first thing visible.
  */
 const stickyColumnContent =
-  "no-scrollbar flex max-w-28 flex-col items-start gap-1 whitespace-normal wrap-anywhere " +
-  "sm:max-w-32 sm:flex-row sm:items-center sm:gap-2 sm:overflow-x-auto sm:whitespace-nowrap " +
-  "sm:wrap-normal";
+  "no-scrollbar flex max-w-32 items-center gap-2 overflow-x-auto compact:max-w-28";
+
+/**
+ * The lines inside a frozen name cell that holds a name with a second line beneath it, such as the
+ * fellow's cohort: the two lines scroll sideways together, as one block, when either is too wide.
+ *
+ * Most of these sit beside an avatar in a `table-fixed` grid, where the `<col>` sets the column's
+ * width, so `min-w-0` is what lets the block shrink to what the avatar leaves rather than
+ * stretching the cell to the name. In a table whose columns size to their content, the call site
+ * adds the same cap as `stickyColumnContent`, or the name would set the column's width.
+ *
+ * `items-start` so each line is as wide as its own text, which keeps a link's underline and its
+ * pressable area to the name rather than the whole cell.
+ */
+const stickyColumnLines = "no-scrollbar flex min-w-0 flex-col items-start overflow-x-auto";
 
 /**
  * The container of a table whose header stays put, applied by `Table` unless `stickyHeader` is
@@ -150,7 +138,10 @@ const stickyColumnContent =
  * padding and a sliver of what follows the table stay visible — a gradebook has a second, removed-
  * students table below the first, and a grid flush with the bottom edge reads as the end of the
  * page. `svh` rather than `vh`, as in `grading-queue.tsx`: the small-viewport unit keeps the
- * table's bottom row above mobile browser chrome.
+ * table's bottom row above mobile browser chrome. `dvh` would track the address bar as it hides
+ * and reappears, but the bar does that while the reader scrolls the page, so the grid would grow
+ * and shrink mid-scroll and move everything below it. The full-screen frame uses `dvh` because
+ * the page cannot scroll beneath it.
  *
  * `overflow-y-auto` spelled per-axis because the container already carries `overflow-x-auto`, and
  * a table shorter than the cap is unaffected — no scrollbar, no change from today.
@@ -307,4 +298,5 @@ export {
   TableCaption,
   stickyColumn,
   stickyColumnContent,
+  stickyColumnLines,
 };

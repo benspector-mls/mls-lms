@@ -15,6 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   stickyColumn,
+  stickyColumnLines,
   Table,
   TableBody,
   TableCell,
@@ -41,7 +42,7 @@ type Fellow = Data["fellows"][number];
 type Group = Data["groups"][number];
 
 /** The width of the fellow column, of a group's column, and of a skill's column, in rem. */
-const FELLOW_REM = 13;
+const FELLOW_REM = 10;
 const GROUP_REM = 10;
 const SKILL_REM = 9;
 
@@ -68,8 +69,8 @@ const POINTS_FLOOR = 0.05;
 const VIEW_PARAM = "view";
 
 /**
- * **Share** reads how well a fellow did on the work that was graded; **Points** reads how much of
- * the skill they have shown, so missing work counts as nothing earned.
+ * `share` reads how well a fellow did on the work that was graded, and is labelled **Percent**;
+ * `points` reads how much of the skill they have shown, so missing work counts as nothing earned.
  */
 type View = "share" | "points";
 
@@ -85,7 +86,7 @@ type View = "share" | "points";
  * `lib/class-spread.ts`. The cohort picker narrows the roster, so the class a fellow is compared
  * with is the one on screen.
  *
- * **Two views of the same work.** **Share**, the default, is points earned over points possible on
+ * **Two views of the same work.** **Percent**, the default, is points earned over points possible on
  * the graded sections: how well the fellow did on what they handed in. It says nothing about work
  * they skipped, so a fellow who skipped half and aced the rest reads high; the hover text gives
  * their missing work, and the cell is gray once a quarter of the points due are missing, or with
@@ -112,13 +113,14 @@ type View = "share" | "points";
  * beneath it, as every grid here does, so a row of figures is never read without the name beside
  * it.
  *
- * **A Median row and an Average row sit above the fellows**, and stay there whatever the sort.
+ * **A Median row and a Distribution row sit above the fellows**, and stay there whatever the sort.
  * Each is read from the fellows compared in that column, leaving out gray cells and dashes. The
- * median is the mark on every bar beneath it, because one very low figure moves it least; the
- * average is beside it for readers used to averages, and the gap between the two shows how far a
- * few low figures pull the class down.
- * It does not say how many fellows that is: beside a percentage the count read as the number of
- * fellows who scored it, so the roster's size is in the Fellow heading instead.
+ * median is the mark on every bar beneath it, because one very low figure moves it least. The
+ * Distribution row draws every compared fellow as a dot, so a reader sees the shape of the class
+ * that a single figure hides: whether a low median is the whole class or a few fellows far below
+ * the rest. See `DistributionCell`.
+ * The Median row does not say how many fellows it is read from: beside a percentage the count read
+ * as the number of fellows who scored it, so the roster's size is in the Fellow heading instead.
  *
  * **A cell is two lines: the figure and its bar.** The section count, missing and waiting work,
  * the other view's figure and, beside Technical Writing, the proofreading count are in the hover
@@ -317,7 +319,7 @@ export function ProgramSkills({
               }}
               aria-label="Figure shown"
             >
-              <ToggleGroupItem value="share">Share</ToggleGroupItem>
+              <ToggleGroupItem value="share">Percent</ToggleGroupItem>
               <ToggleGroupItem value="points">Points</ToggleGroupItem>
             </ToggleGroup>
             <CsvDownload csv={() => tableCsv(tableRef.current!)} filename={`skills-${view}`} />
@@ -472,23 +474,18 @@ export function ProgramSkills({
                   />
                 ))}
               </TableRow>
-              <TableRow className="bg-muted/40">
-                <TableCell className={cn(stickyColumn, "font-medium")}>Average</TableCell>
-                {columns.map((column) => {
-                  const values = comparedByKey.get(column.key)!;
-                  return (
-                    <SummaryCell
-                      key={column.key}
-                      className={columnTone(column)}
-                      view={view}
-                      value={
-                        values.length === 0
-                          ? null
-                          : values.reduce((sum, value) => sum + value, 0) / values.length
-                      }
-                    />
-                  );
-                })}
+              {/* A picture has no figure a spreadsheet could hold, so the file leaves this row out. */}
+              <TableRow className="bg-muted/40" data-csv-skip>
+                <TableCell className={cn(stickyColumn, "font-medium")}>Distribution</TableCell>
+                {columns.map((column) => (
+                  <DistributionCell
+                    key={column.key}
+                    className={columnTone(column)}
+                    values={comparedByKey.get(column.key)!}
+                    scale={scaleByKey.get(column.key)!}
+                    spread={spreadByKey.get(column.key) ?? null}
+                  />
+                ))}
               </TableRow>
               {sorted.map((row) => (
                 <TableRow key={row.fellow.enrollmentId}>
@@ -653,7 +650,7 @@ function readingOf(
       return {
         value: share,
         excluded:
-          "A quarter or more of the points due here are missing, so the share rests on too little of the work to compare with the class.",
+          "A quarter or more of the points due here are missing, so the percentage rests on too little of the work to compare with the class.",
       };
     }
     return { value: share, excluded: null };
@@ -772,7 +769,7 @@ function StandingCell({
     other = `Counting missing work as zero: ${figure.earned} of ${counted} points, ${formatPercent(figure.earned / counted)}.`;
   } else if (view === "points" && figure !== undefined && figure.sections > 0) {
     const share = skillShare(figure);
-    if (share !== null) other = `Share of the graded points: ${formatPercent(share)}.`;
+    if (share !== null) other = `Percent of the graded points: ${formatPercent(share)}.`;
   }
 
   const standing =
@@ -831,10 +828,7 @@ function StandingCell({
   );
 }
 
-/**
- * A column's median or average over the fellows compared in it. The median is the mark on every
- * bar beneath it; the average is shown beside it, unmarked, for a reader used to averages.
- */
+/** A column's median over the fellows compared in it: the mark on every bar beneath it. */
 function SummaryCell({
   className,
   view,
@@ -854,6 +848,131 @@ function SummaryCell({
   return (
     <TableCell className={cn("align-top", className)} data-csv={csvFigure(view, value)}>
       <span className="text-sm font-medium tabular-nums">{figureText(view, value)}</span>
+    </TableCell>
+  );
+}
+
+/** How many equal steps a distribution divides its column's scale into: 5% each. */
+const DISTRIBUTION_BINS = 20;
+
+/**
+ * The tallest a distribution's stack of dots is drawn, in pixels, and the step between dots below
+ * that. A column where many fellows share one step packs its dots closer rather than making the
+ * row taller than the rows of fellows it sits above.
+ */
+const DISTRIBUTION_MAX_PX = 40;
+const DOT_STEP_PX = 6;
+
+/**
+ * Every compared fellow in a column, as a dot histogram drawn on the same scale as the bars
+ * beneath it.
+ *
+ * Each dot is one fellow, placed in the 5% step of the column's scale that holds their figure and
+ * stacked on the fellows already in that step, and filled in their standing's color. The range
+ * one spread either side of the median is shaded behind the dots and the median is a line through
+ * them, at the same positions as on every bar below, so a reader can run their eye from a step in
+ * the picture down to the fellows in it.
+ *
+ * The figures behind it are the ones the median is read from, so gray cells and dashes are left
+ * out of both. A screen reader hears how many fellows sit in each standing, which is what the
+ * colors say to a sighted reader.
+ */
+function DistributionCell({
+  className,
+  values,
+  scale,
+  spread,
+}: {
+  className: string;
+  values: readonly number[];
+  scale: number;
+  spread: ClassSpread | null;
+}) {
+  if (values.length === 0 || scale <= 0) {
+    return (
+      <TableCell className={cn("align-top", className)} title="Nobody here can be compared yet.">
+        <span className="text-sm tabular-nums">—</span>
+      </TableCell>
+    );
+  }
+
+  const at = (x: number) => Math.min(1, Math.max(0, x / scale)) * 100;
+  const dots = [...values]
+    .sort((a, b) => a - b)
+    .map((value) => ({
+      value,
+      bin: Math.min(DISTRIBUTION_BINS - 1, Math.floor((value / scale) * DISTRIBUTION_BINS)),
+      standing: (spread ? (standingOf(value, spread)?.standing ?? "none") : "none") as
+        | Standing
+        | "none",
+    }));
+
+  const perBin = new Array<number>(DISTRIBUTION_BINS).fill(0);
+  const placed = dots.map((dot) => {
+    const level = perBin[dot.bin];
+    perBin[dot.bin] += 1;
+    return { ...dot, level };
+  });
+  const tallest = Math.max(...perBin);
+  const step = Math.min(DOT_STEP_PX, DISTRIBUTION_MAX_PX / tallest);
+  const dotPx = Math.max(2, step - 1);
+
+  const counts = (Object.keys(STANDING_LABEL) as Standing[])
+    .map((standing) => ({
+      standing,
+      count: placed.filter((dot) => dot.standing === standing).length,
+    }))
+    .filter((entry) => entry.count > 0);
+  const fellowsText = values.length === 1 ? "1 fellow" : `${values.length} fellows`;
+  const summary =
+    counts.length === 0
+      ? `${fellowsText} compared, too few to color by standing.`
+      : `${fellowsText} compared: ${counts
+          .map((entry) => `${entry.count} ${STANDING_LABEL[entry.standing]}`)
+          .join(", ")}.`;
+
+  return (
+    <TableCell
+      className={cn("align-bottom", className)}
+      title={`${summary}\nEach dot is one fellow, placed in steps of 5% of the column's scale.`}
+    >
+      <div
+        role="img"
+        aria-label={summary}
+        className="relative"
+        style={{ height: `${tallest * step + 1}px` }}
+      >
+        {spread && (
+          <>
+            <span
+              className="absolute inset-y-0 bg-foreground/10"
+              style={{
+                left: `${at(spread.center - spread.spread)}%`,
+                width: `${at(spread.center + spread.spread) - at(spread.center - spread.spread)}%`,
+              }}
+            />
+            <span
+              className="absolute inset-y-0 w-0.5 rounded-full bg-foreground"
+              style={{ left: `calc(${at(spread.center)}% - 1px)` }}
+            />
+          </>
+        )}
+        {placed.map((dot, index) => (
+          <span
+            key={index}
+            className={cn(
+              "absolute -translate-x-1/2 rounded-full ring-1 ring-background",
+              STANDING_FILL[dot.standing],
+            )}
+            style={{
+              left: `${((dot.bin + 0.5) / DISTRIBUTION_BINS) * 100}%`,
+              bottom: `${dot.level * step}px`,
+              width: `${dotPx}px`,
+              height: `${dotPx}px`,
+            }}
+          />
+        ))}
+      </div>
     </TableCell>
   );
 }
@@ -1115,14 +1234,14 @@ function FellowCell({
           {initials(fellow.student.displayName)}
         </AvatarFallback>
       </Avatar>
-      <div className="flex min-w-0 flex-col">
+      <div className={stickyColumnLines}>
         <Link
           href={programStudentHref(programId, fellow.student.id, "skills")}
-          className="truncate font-medium hover:underline"
+          className="font-medium hover:underline"
         >
           {nameOf(fellow)}
         </Link>
-        <span className="truncate text-xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {fellow.cohortId === null
             ? "No cohort"
             : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}

@@ -572,21 +572,23 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 
 ### Skills
 
-**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell reads the fellow's work on every section tagged with a skill in the group, so far this term, as a figure and a bar colored by where the fellow sits among the class. **Share**, the view the grid opens in, shows how well the fellow did on the work that was graded. **Points** shows how much of the skill they have shown, so work they skipped counts as nothing earned.
+**Fellows → Skills** is a grid with a row per fellow and a column per group of your program's skills taxonomy — Technical Reasoning, Implementation, Verification and Quality Control, and the rest. Each cell reads the fellow's work on every section tagged with a skill in the group, so far this term, as a figure and a bar colored by where the fellow sits among the class. **Percent**, the view the grid opens in, shows how well the fellow did on the work that was graded. **Points** shows how much of the skill they have shown, so work they skipped counts as nothing earned.
 
 #### Reading the grid
 
 - **Opening a group.** The chevron on a group's heading opens the group: its name moves to a row of its own across the top, and beneath it sit a Total column and a column per skill. A second press closes it. A skill that holds sub-skills opens the same way, into a third row holding its Total and a column per sub-skill, so the group and the skill a column belongs to are always above it.
 - **Definitions.** Holding the pointer over a skill's or sub-skill's heading shows its definition.
-- **The Median and Average rows.** A **Median** row and an **Average** row above the fellows give each column's median and average, read from the fellows compared in that column, so gray cells and dashes are left out. The median is the mark on every bar. When the average sits well below the median, a few low figures are pulling the class down. Both rows stay at the top whatever the sort, and the cohort picker narrows them with the roster. The number of fellows on the roster is in the **Fellow** heading.
+- **The Median row.** A **Median** row above the fellows gives each column's median, read from the fellows compared in that column, so gray cells and dashes are left out. The median is the mark on every bar. The number of fellows on the roster is in the **Fellow** heading.
+- **The Distribution row.** Beneath the Median row, each column draws every compared fellow as a dot, placed in steps of 5% of the column's scale and colored the way that fellow's bar is. The black line and the gray stretch sit at the same places as on the bars below, so a stack of dots lines up with the fellows whose bars end there. The row shows what a single median cannot: whether a low median is the whole class, or a few fellows far below everyone else. Holding the pointer over a Distribution cell counts the fellows in each color. A downloaded CSV leaves this row out, because a picture has no figure to put in a spreadsheet.
+- **Both rows stay at the top** whatever the sort, and the cohort picker narrows them with the roster.
 - **Hover text.** Hold the pointer over a cell for what it leaves off: the graded points and how many sections are behind them, any missing work, work waiting for grading and work under an extension, the class median and its typical range, how far from the median the fellow sits, the other view's figure, and the proofreading count beside Technical Writing.
-- **Share and Points.** The **Share | Points** switch beside **Full screen** chooses the view. The choice is kept in the page's address, so a link can open either view.
+- **Percent and Points.** The **Percent | Points** switch beside **Full screen** chooses the view. The choice is kept in the page's address, so a link can open either view.
 - **Full screen.** **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open.
 - **Sorting.** Press any column heading to sort the roster by its figure in the view shown, lowest first, then highest, then back to name order. A fellow with a dash in that column sorts last.
 
-#### Share and Points
+#### Percent and Points
 
-- **Share** is points earned over points possible on the graded sections, such as **89%** with **31/35** beside it. It reads the quality of the work that was handed in, and says nothing about work that was not, so a fellow who skipped half the work and did the rest well reads high. Their missing work is in the hover text, and the cell turns gray once enough of it is missing.
+- **Percent** is points earned over points possible on the graded sections, such as **89%** with **31/35** beside it. It reads the quality of the work that was handed in, and says nothing about work that was not, so a fellow who skipped half the work and did the rest well reads high. Their missing work is in the hover text, and the cell turns gray once enough of it is missing.
 - **Points** is the points earned, such as **31 pts**, where missing work earns nothing. It reads quality and completeness together, so the fellow who skipped half the work reads low. The bar runs to the most points due to any fellow in the column.
 
 Both views count the same sections toward the same skills, and the hover text gives the other view's figure, so either can be checked against the other.
@@ -595,7 +597,7 @@ Both views count the same sections toward the same skills, and the hover text gi
 
 A section tagged with a skill is **missing** for a fellow when its assignment is past their own deadline with nothing handed in. That is the gradebook's rule for a missing assignment, so an extension moves the deadline, and the gradebook, the Performance tab and this grid always agree. A section is **waiting** when the class deadline has passed, the fellow handed the work in, and no review has been released yet. A section is **extended** when the class deadline has passed but the fellow's extension has not, and nothing is handed in yet. Waiting and extended work are kept apart from missing work, because neither means the fellow has fallen behind.
 
-Missing, waiting and extended sections count toward a skill by the same rule as graded ones, using the skills the assignment's sections are tagged with now. They never change a fellow's share, and in the points view missing work earns nothing.
+Missing, waiting and extended sections count toward a skill by the same rule as graded ones, using the skills the assignment's sections are tagged with now. They never change a fellow's percentage, and in the points view missing work earns nothing.
 
 #### Colors: where a fellow sits in the class
 
@@ -605,8 +607,8 @@ No program sets a bar for a skill, so each cell is judged against the class inst
 - **Yellow**: 1 to 2 spreads below, behind the class.
 - **Light green**: within 1 spread, as expected.
 - **Dark green**: 1 or more spreads above, ahead of the class.
-- **Gray**: not compared with the class. In the share view, the fellow has fewer than 3 sections graded in the column, or a quarter or more of the points due there are missing. In the points view, fewer than 3 sections are due in the column, or a quarter or more of the points due are waiting for grading or under an extension. In either view, fewer than 5 fellows in the column can be compared.
-- **A dash (—)**: nothing graded yet in the share view, and nothing due yet in the points view. In the Median row, a dash means nobody in the column can be compared yet.
+- **Gray**: not compared with the class. In the percent view, the fellow has fewer than 3 sections graded in the column, or a quarter or more of the points due there are missing. In the points view, fewer than 3 sections are due in the column, or a quarter or more of the points due are waiting for grading or under an extension. In either view, fewer than 5 fellows in the column can be compared.
+- **A dash (—)**: nothing graded yet in the percent view, and nothing due yet in the points view. In the Median row, a dash means nobody in the column can be compared yet.
 
 The spread works like a standard deviation, so about two thirds of an ordinary class sits within one spread of the median, and about one fellow in forty sits 2 or more below by chance alone. A single red cell is a reason to look closer. A fellow who is red or yellow in two or more columns is the stronger signal, because chance rarely does that.
 
@@ -614,8 +616,8 @@ Five rules keep the colors honest:
 
 - **The median, rather than the average.** One very low score pulls an average down and widens the range, which colors the fellows just above it as expected. The median and its spread barely move when one fellow is far away. The spread is the median distance from the median, scaled to match a standard deviation.
 - **A spread of at least 5 points.** When nearly the whole class scores between 96% and 99%, the measured spread is a point or two, and a fellow at 88% would turn red for passing work. With the floor, a fellow has to be at least 10 points under the median to turn red. In the points view the floor is 5% of the most points due in the column.
-- **At least 3 sections.** One 3-point question scored 2 reads as 67%, so a figure resting on one or two sections swings with a single answer. The share view counts graded sections and the points view counts sections due.
-- **Three quarters of the work readable.** In the share view, a share built on less than three quarters of the points due describes too little of the work to compare. In the points view, points waiting for grading or under an extension would read as points not earned, so a fellow is not compared until three quarters of their due points have a released score or are missing.
+- **At least 3 sections.** One 3-point question scored 2 reads as 67%, so a figure resting on one or two sections swings with a single answer. The percent view counts graded sections and the points view counts sections due.
+- **Three quarters of the work readable.** In the percent view, a percentage built on less than three quarters of the points due describes too little of the work to compare. In the points view, points waiting for grading or under an extension would read as points not earned, so a fellow is not compared until three quarters of their due points have a released score or are missing.
 - **At least 5 fellows.** A median of four figures moves with any one of them, so a column with fewer than 5 fellows compared colors nobody.
 
 A gray cell is left out of the median and the spread. The cohort picker narrows the roster, and the class a fellow is compared with narrows with it: choosing a cohort compares each fellow with their own cohort. Colors are a reading of the class, not a grade, and the Performance tab still answers who needs support this week. A fellow's own Skills tab is not colored and does not show missing work, because one person's record has no class beside it, and the gradebook names the missing assignments.

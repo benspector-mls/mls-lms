@@ -43,7 +43,14 @@ import { cn } from "@/lib/utils";
  * The frame sets `--table-max-h` for the tables inside it: the window less the bar (3.5rem), the
  * padding around the grid (2rem), and the 1px top and bottom border every grid's wrapper draws —
  * without those 2px the grid overflows the frame and a second scrollbar appears beside its own.
+ * On a compact screen the bar is 2.5rem and the padding 1rem, so the grid gets that space back.
  * See `stickyHeaderContainer` in `table.tsx`.
+ *
+ * **The window is measured in `dvh`, the viewport's height as it is now.** A phone's browser
+ * shows its address bar at some moments and hides it at others. `svh` is the height with the bar
+ * showing, so whenever the bar was hidden the frame, which is `inset-0`, was taller than the grid
+ * it holds and an empty band sat beneath the grid. `dvh` changes with the bar, as the frame does.
+ * The page cannot scroll while the frame is open, so the bar does not come and go underneath it.
  */
 function ExpandableFrame({
   title,
@@ -105,18 +112,17 @@ function ExpandableFrame({
         "flex flex-col gap-2",
         // Left off in full screen, where a width that fits the grid would undo `inset-0`.
         fit && !expanded && "w-fit max-w-full",
-        expanded && "fixed inset-0 z-40 gap-0 bg-background outline-none",
+        expanded && [
+          "fixed inset-0 z-40 gap-0 bg-background outline-none",
+          "[--table-max-h:calc(100dvh-5.5rem-2px)] compact:[--table-max-h:calc(100dvh-3.5rem-2px)]",
+        ],
       )}
-      style={
-        expanded
-          ? ({ "--table-max-h": "calc(100svh - 5.5rem - 2px)" } as React.CSSProperties)
-          : undefined
-      }
     >
       <div
         className={cn(
           "flex flex-wrap items-center justify-end gap-2",
-          expanded && "h-14 shrink-0 flex-nowrap border-b border-border px-4",
+          expanded &&
+            "h-14 shrink-0 flex-nowrap border-b border-border px-4 compact:h-10 compact:px-2",
         )}
       >
         {expanded && <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>}
@@ -125,14 +131,17 @@ function ExpandableFrame({
           One button for both directions, so keyboard focus stays on it across the change and a
           reader who entered with Enter can leave with Enter.
 
-          The words are for screen readers only on a phone, where the bar cannot hold the title,
-          Performance's grouping control and the words together — and the bar does not wrap, so
-          the button would be pushed past the edge of a window that no longer scrolls.
+          The words are for screen readers only on a compact screen, where the bar cannot hold the
+          title, Performance's grouping control and the words together — and the bar does not wrap,
+          so the button would be pushed past the edge of a window that no longer scrolls. A phone
+          held sideways is wide enough for the words but has too little height to spare for a bar
+          that holds them.
         */}
         <Button
           type="button"
           variant="outline"
           size="sm"
+          className="compact:pr-1.5"
           onClick={() => setExpanded((current) => !current)}
         >
           {expanded ? (
@@ -140,10 +149,10 @@ function ExpandableFrame({
           ) : (
             <Maximize2 data-icon="inline-start" />
           )}
-          <span className="max-sm:sr-only">{expanded ? "Exit full screen" : "Full screen"}</span>
+          <span className="compact:sr-only">{expanded ? "Exit full screen" : "Full screen"}</span>
         </Button>
       </div>
-      <div className={cn(expanded && "min-h-0 flex-1 overflow-auto p-4")}>{children}</div>
+      <div className={cn(expanded && "min-h-0 flex-1 overflow-auto p-4 compact:p-2")}>{children}</div>
     </div>
   );
 }

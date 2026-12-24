@@ -7,6 +7,7 @@ import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { slugifyCourse } from "@/lib/courses/course-slug";
 import {
   stickyColumn,
+  stickyColumnLines,
   Table,
   TableBody,
   TableCell,
@@ -24,6 +25,7 @@ import {
 import { gradingQueueHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
 import { formatPercent } from "@/lib/status";
+import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
 type Data = RouterOutputs["submissions"]["sectionScores"];
@@ -215,7 +217,8 @@ export function SectionScoresTable({ data }: { data: Data }) {
                     className={stickyColumn}
                     data-csv={fellow.state === "draft" ? `${name} (draft, not released)` : name}
                   >
-                    <div className="flex flex-col">
+                    {/* Capped as every frozen name is; see `stickyColumnLines`. */}
+                    <div className={cn(stickyColumnLines, "max-w-32 compact:max-w-28")}>
                       {fellow.submissionId ? (
                         <Link
                           href={gradingQueueHref(

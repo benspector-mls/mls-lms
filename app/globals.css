@@ -4,6 +4,19 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+  A screen with little room in either direction: narrower than `sm`, or shorter than 30rem.
+
+  `max-sm:` alone misses a phone held sideways, which is about 870px wide and so counts as wide,
+  while having less height than any laptop. Controls that should shrink to give a grid more room
+  use `compact:` so that both ways of holding a phone get the smaller arrangement.
+*/
+@custom-variant compact {
+  @media (width < 40rem), (height < 30rem) {
+    @slot;
+  }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   stickyColumn,
+  stickyColumnLines,
   Table,
   TableBody,
   TableCell,
@@ -1037,14 +1038,14 @@ export function RosterTrajectory({
                           {initials(fellow.student.displayName)}
                         </AvatarFallback>
                       </Avatar>
-                      <div className="flex min-w-0 flex-col">
+                      <div className={stickyColumnLines}>
                         <Link
                           href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}
-                          className="truncate font-medium hover:underline"
+                          className="font-medium hover:underline"
                         >
                           {nameOf(fellow)}
                         </Link>
-                        <span className="truncate text-xs text-muted-foreground max-sm:hidden">
+                        <span className="text-xs text-muted-foreground max-sm:hidden">
                           {fellow.cohortId === null
                             ? "No cohort"
                             : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
@@ -1081,7 +1082,7 @@ export function RosterTrajectory({
 }
 
 const COLUMN_WIDTHS =
-  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:13rem] sm:[--figure-w:8.5rem]";
+  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:10rem] sm:[--figure-w:8.5rem]";
 
 /**
  * The line before each group of figure columns, drawn in the header as the Performance grid draws its

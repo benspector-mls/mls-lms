@@ -15,6 +15,7 @@ import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   stickyColumn,
+  stickyColumnLines,
   Table,
   TableBody,
   TableCell,
@@ -1107,7 +1108,7 @@ function TwoLines({ label }: { label: string }) {
 }
 
 /**
- * A label (a fellow's name, a title in the summary, or a course's name) cut in two at the space
+ * A label (a title in the summary, or a course's name) cut in two at the space
  * that leaves the longer part shortest, or the whole label when it has no space. Its longer line is
  * the shortest, in characters, that any split into two lines allows, so a label that can fit its
  * column in two lines almost always does.
@@ -1134,7 +1135,7 @@ function halves(name: string): string[] {
  * `<col>`s and the table's own width read.
  */
 const COLUMN_WIDTHS =
-  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:13rem] sm:[--figure-w:8.5rem]";
+  "[--fellow-w:7rem] [--figure-w:6.5rem] [--narrow-w:4.5rem] sm:[--fellow-w:10rem] sm:[--figure-w:8.5rem]";
 
 /** The width variable of one column. */
 function widthOf(column: Column): string {
@@ -1293,12 +1294,6 @@ function PerformanceGrid({
                   The fellow column stays put while the course bands scroll beneath it, because a
                   row of figures without a name beside it is a row nobody can act on.
                 */}
-                {/*
-                  On a phone the name may wrap at one space only, the one `halves` chooses, so it
-                  takes at most two lines; a half too wide for the column scrolls sideways inside
-                  the link. A name with no spaces, such as an email address standing in for a
-                  missing display name, is one half and scrolls.
-                */}
                 <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
                   <div className="flex items-center gap-3">
                     <Avatar className="size-8 max-sm:hidden">
@@ -1306,14 +1301,14 @@ function PerformanceGrid({
                         {initials(fellow.student.displayName)}
                       </AvatarFallback>
                     </Avatar>
-                    <div className="flex min-w-0 flex-col">
+                    <div className={stickyColumnLines}>
                       <Link
                         href={programStudentHref(programId, fellow.student.id)}
-                        className="no-scrollbar font-medium whitespace-normal hover:underline max-sm:overflow-x-auto sm:truncate"
+                        className="font-medium hover:underline"
                       >
-                        <TwoLines label={fellowName(fellow)} />
+                        {fellowName(fellow)}
                       </Link>
-                      <span className="truncate text-xs text-muted-foreground max-sm:hidden">
+                      <span className="text-xs text-muted-foreground max-sm:hidden">
                         {fellow.cohortId === null
                           ? "No cohort"
                           : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}

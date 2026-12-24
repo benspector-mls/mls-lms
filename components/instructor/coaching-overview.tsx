@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import {
   stickyColumn,
+  stickyColumnLines,
   Table,
   TableBody,
   TableCell,
@@ -295,14 +296,14 @@ export function CoachingOverview({
                             {initials(fellow.student.displayName)}
                           </AvatarFallback>
                         </Avatar>
-                        <div className="flex min-w-0 flex-col">
+                        <div className={stickyColumnLines}>
                           <Link
                             href={programStudentHref(programId, fellow.student.id, "coaching")}
-                            className="truncate font-medium hover:underline"
+                            className="font-medium hover:underline"
                           >
                             {fellowName(fellow)}
                           </Link>
-                          <span className="truncate text-xs text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             {fellow.cohortId === null
                               ? "No cohort"
                               : (cohortName.get(fellow.cohortId) ?? "Unknown cohort")}
@@ -421,7 +422,7 @@ function FormFilter({
 }
 
 /** The width of the fellow column, the two session figures, a goal, and an answer. */
-const FELLOW_REM = 13;
+const FELLOW_REM = 10;
 const FIGURE_REM = 6.5;
 const GOAL_REM = 14;
 const ANSWER_REM = 12;

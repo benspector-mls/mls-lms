@@ -56,10 +56,11 @@ export function CsvDownload({
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  // The words are for screen readers only on a compact screen, where they take room from the grid.
   return (
-    <Button variant="outline" size="sm" onClick={download}>
+    <Button variant="outline" size="sm" className="compact:pr-1.5" onClick={download}>
       <Download data-icon="inline-start" />
-      Download CSV
+      <span className="compact:sr-only">Download CSV</span>
     </Button>
   );
 }
