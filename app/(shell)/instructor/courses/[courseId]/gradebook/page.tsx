@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 
 import { Gradebook, parseGradebookTab } from "@/components/instructor/gradebook";
-import { GradebookDownload } from "@/components/instructor/gradebook-download";
+import { CsvDownload } from "@/components/csv-download";
 import { PageFallback } from "@/components/list-states";
 import { PageHeader } from "@/components/page-header";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
 import { cohortSelectionLabel, parseCohortSelection } from "@/lib/programs/cohorts";
-import { gradebookCsv, gradebookIsEmpty } from "@/lib/gradebook/csv";
+import { gradebookCsv, gradebookCsvFilename, gradebookIsEmpty } from "@/lib/gradebook/csv";
 import { resolveCohortForCourse } from "@/lib/programs/resolve-cohort";
 import { getQueryClient, trpc } from "@/trpc/server";
 
@@ -91,10 +91,9 @@ async function FullGradebook({
               cells out of the page for the readers who never press it.
             */}
             {!gradebookIsEmpty(data) && (
-              <GradebookDownload
+              <CsvDownload
                 csv={gradebookCsv(data, now)}
-                term={data.course.program.term}
-                cohortLabel={cohortLabel}
+                filename={gradebookCsvFilename({ term: data.course.program.term, cohortLabel })}
               />
             )}
           </>

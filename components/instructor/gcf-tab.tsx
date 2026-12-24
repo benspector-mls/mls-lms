@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ListTree, Plus, Search, Upload, X } from "lucide-react";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { SortableHead, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,7 @@ export function GcfTab({ programId, data }: { programId: string; data: Gcf }) {
   );
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+  const tableRef = React.useRef<HTMLTableElement>(null);
   const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
     options: SORT_OPTIONS,
     levels: sort,
@@ -215,16 +217,20 @@ export function GcfTab({ programId, data }: { programId: string; data: Gcf }) {
         <ExpandableFrame
           title="Gradebook · GCF"
           actions={
-            <SortMenu
-              options={SORT_OPTIONS}
-              levels={sort}
-              defaults={DEFAULT_SORT}
-              onChange={setSort}
-              emptyText="No columns chosen, so the rows are in name order."
-            />
+            <>
+              <SortMenu
+                options={SORT_OPTIONS}
+                levels={sort}
+                defaults={DEFAULT_SORT}
+                onChange={setSort}
+                emptyText="No columns chosen, so the rows are in name order."
+              />
+              <CsvDownload csv={() => tableCsv(tableRef.current!)} filename="gcf" />
+            </>
           }
         >
           <StandingsTable
+            tableRef={tableRef}
             targets={targets}
             rows={rows}
             byStudent={byStudent}
@@ -277,6 +283,7 @@ export function GcfTab({ programId, data }: { programId: string; data: Gcf }) {
 }
 
 function StandingsTable({
+  tableRef,
   rows,
   targets,
   byStudent,
@@ -285,6 +292,8 @@ function StandingsTable({
   onSort,
   onOpen,
 }: {
+  /** The `<table>` a Download CSV button reads: given for the active students' table only. */
+  tableRef?: React.Ref<HTMLTableElement>;
   rows: Student[];
   targets: GcfTargets;
   byStudent: Map<string, Attempt[]>;
@@ -318,7 +327,7 @@ function StandingsTable({
   */
   return (
     <div className="overflow-hidden rounded-lg border border-border">
-      <Table>
+      <Table ref={tableRef}>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead className={stickyColumn} />
@@ -387,7 +396,14 @@ function StandingsTable({
 
             return (
               <TableRow key={student.id}>
-                <TableCell className={cn(stickyColumn, "font-medium")}>
+                <TableCell
+                  className={cn(stickyColumn, "font-medium")}
+                  data-csv={
+                    student.testStudentNumber === null
+                      ? studentLabel(student)
+                      : `${studentLabel(student)} (test student)`
+                  }
+                >
                   {/*
                     **The name opens this fellow's attempts, and has to say so.**
 
@@ -456,7 +472,15 @@ function StandingsTable({
                         place as a low score, and those are the two states an instructor most
                         needs to tell apart.
                       */}
-                      <TableCell className="text-center text-sm">
+                      <TableCell
+                        className="text-center text-sm"
+                        // The scores alone, with commas: on screen they are parted by a hidden dot.
+                        data-csv={
+                          standing.recent.length === 0
+                            ? "Not attempted"
+                            : standing.recent.map((attempt) => score(attempt, kind)).join(", ")
+                        }
+                      >
                         {standing.recent.length === 0 ? (
                           <span className="text-xs text-muted-foreground">Not attempted</span>
                         ) : (

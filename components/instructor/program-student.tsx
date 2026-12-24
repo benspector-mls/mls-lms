@@ -4,7 +4,7 @@ import { Archive, ArrowRight, CircleCheck, EyeOff, GitBranch, UserMinus } from "
 import { CoachingTopics } from "@/components/coaching-topics";
 import { HelpTip } from "@/components/help-tip";
 import type { OutlineSection } from "@/components/outlined-page";
-import { CoachingDownload } from "@/components/instructor/coaching-download";
+import { CsvDownload } from "@/components/csv-download";
 import { ExcuseDays } from "@/components/instructor/excuse-days";
 import { AttendanceFigures, calendarDaysOf } from "@/components/instructor/fellow-attendance";
 import { FellowGoals } from "@/components/instructor/fellow-goals";
@@ -17,7 +17,7 @@ import { StartCoachingSession } from "@/components/instructor/start-coaching-ses
 import { AttendanceTrend, CourseTrend, WorkRuleHelp } from "@/components/instructor/trends";
 import { ViewAsButton } from "@/components/instructor/view-as-button";
 import { TEMPERATURE_MAX, temperatureTone } from "@/lib/coaching";
-import { coachingCsv } from "@/lib/coaching/csv";
+import { coachingCsv, coachingCsvFilename } from "@/lib/coaching/csv";
 import { coachingSessionHref, studentHref, type RecordTab } from "@/lib/links";
 import { TestStudentBadge } from "@/components/test-student-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -423,14 +423,13 @@ export function StudentCoaching({ data, coaching }: { data: Data; coaching: Coac
             hands over a file of column headings, the rule the gradebook and attendance follow.
           */}
           {coaching.sessions.length > 0 && (
-            <CoachingDownload
+            <CsvDownload
               csv={coachingCsv({
                 person: data.student,
                 program: data.program,
                 sessions: coaching.sessions,
               })}
-              fellow={name}
-              term={data.program.term}
+              filename={coachingCsvFilename({ fellow: name, term: data.program.term })}
             />
           )}
         </div>

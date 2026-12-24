@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 
-import { AttendanceDownload } from "@/components/instructor/attendance-download";
+import { CsvDownload } from "@/components/csv-download";
 import { AttendancePage } from "@/components/instructor/attendance-page";
 import { AttendanceTerm } from "@/components/instructor/attendance-term";
 import { CohortPicker } from "@/components/instructor/cohort-picker";
 import { PageFallback } from "@/components/list-states";
-import { attendanceCsv, attendanceCsvIsEmpty } from "@/lib/attendance/csv";
+import { attendanceCsv, attendanceCsvFilename, attendanceCsvIsEmpty } from "@/lib/attendance/csv";
 import type { FellowSummary } from "@/lib/attendance/summary";
 import { stateIsUnsettled } from "@/lib/attendance/window";
 import {
@@ -129,11 +129,14 @@ async function Term({
           <div className="flex flex-wrap items-center gap-2">
             <CohortPicker choice={cohorts} />
             {attendanceCsvIsEmpty(csvData) ? null : (
-              <AttendanceDownload
+              <CsvDownload
                 csv={attendanceCsv(csvData)}
-                term={history.program.term}
-                from={days[0] ?? null}
-                to={days[days.length - 1] ?? null}
+                filename={attendanceCsvFilename({
+                  term: history.program.term,
+                  from: days[0] ?? null,
+                  to: days[days.length - 1] ?? null,
+                })}
+                dated={false}
               />
             )}
           </div>

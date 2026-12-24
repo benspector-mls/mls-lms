@@ -9,6 +9,7 @@ import { SkillRuleNote } from "@/components/instructor/skill-figure";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -137,6 +138,7 @@ export function ProgramSkills({
 }) {
   const [sort, setSort] = React.useState<Sort | null>(null);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
+  const tableRef = React.useRef<HTMLTableElement>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const view: View = searchParams.get(VIEW_PARAM) === "points" ? "points" : "share";
@@ -303,24 +305,27 @@ export function ProgramSkills({
         title="Skills"
         fit
         actions={
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            spacing={0}
-            value={[view]}
-            onValueChange={(value) => {
-              // Pressing the option already chosen empties the group; that changes nothing here.
-              if (value.length > 0) chooseView(value[0] as View);
-            }}
-            aria-label="Figure shown"
-          >
-            <ToggleGroupItem value="share">Share</ToggleGroupItem>
-            <ToggleGroupItem value="points">Points</ToggleGroupItem>
-          </ToggleGroup>
+          <>
+            <ToggleGroup
+              variant="outline"
+              size="sm"
+              spacing={0}
+              value={[view]}
+              onValueChange={(value) => {
+                // Pressing the option already chosen empties the group; that changes nothing here.
+                if (value.length > 0) chooseView(value[0] as View);
+              }}
+              aria-label="Figure shown"
+            >
+              <ToggleGroupItem value="share">Share</ToggleGroupItem>
+              <ToggleGroupItem value="points">Points</ToggleGroupItem>
+            </ToggleGroup>
+            <CsvDownload csv={() => tableCsv(tableRef.current!)} filename={`skills-${view}`} />
+          </>
         }
       >
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
-          <Table className="table-fixed" style={{ width: `${width}rem` }}>
+          <Table ref={tableRef} className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
               <col style={{ width: `${FELLOW_REM}rem` }} />
               {columns.map((column) => (
@@ -343,6 +348,7 @@ export function ProgramSkills({
                   rowSpan={depth}
                   className={cn(stickyColumn, "align-middle")}
                   aria-sort={ariaSort(sort, "name")}
+                  data-csv="Fellow"
                 >
                   {/* The roster's size once, here, rather than in every Median cell. */}
                   <SortButton
@@ -486,7 +492,7 @@ export function ProgramSkills({
               </TableRow>
               {sorted.map((row) => (
                 <TableRow key={row.fellow.enrollmentId}>
-                  <TableCell className={stickyColumn}>
+                  <TableCell className={stickyColumn} data-csv={nameOf(row.fellow)}>
                     <FellowCell programId={programId} fellow={row.fellow} cohortName={cohortName} />
                   </TableCell>
                   {columns.map((column) => (
@@ -697,6 +703,14 @@ function roundTenth(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+/**
+ * A figure as a downloaded file holds it: a percentage, or the points as a bare number. "31 pts"
+ * is text to a spreadsheet, which cannot sum it, so the unit goes in the file's name instead.
+ */
+function csvFigure(view: View, value: number): string {
+  return view === "share" ? formatPercent(value) : String(roundTenth(value));
+}
+
 function sectionsText(count: number): string {
   return count === 1 ? "1 section" : `${count} sections`;
 }
@@ -790,7 +804,12 @@ function StandingCell({
   }
 
   return (
-    <TableCell className={cn("align-top", className)} title={title}>
+    <TableCell
+      className={cn("align-top", className)}
+      title={title}
+      // The figure alone, so the column sorts and sums; the earned/possible beside it is left out.
+      data-csv={csvFigure(view, reading.value)}
+    >
       <span className="flex items-baseline gap-1.5 text-sm tabular-nums">
         <span className="font-medium">{figureText(view, reading.value)}</span>
         {view === "share" && figure !== undefined && (
@@ -833,7 +852,7 @@ function SummaryCell({
     );
   }
   return (
-    <TableCell className={cn("align-top", className)}>
+    <TableCell className={cn("align-top", className)} data-csv={csvFigure(view, value)}>
       <span className="text-sm font-medium tabular-nums">{figureText(view, value)}</span>
     </TableCell>
   );

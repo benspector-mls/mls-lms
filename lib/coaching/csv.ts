@@ -227,27 +227,19 @@ export function coachingCsv(data: CoachingCsvData): string {
 }
 
 /**
- * What the downloaded file is called: the fellow, the program's term, and the day it was taken.
+ * What the downloaded file is called: the fellow and the program's term. `CsvDownload` adds the
+ * day it was taken, and the extension, at the moment of the press.
  *
  * The fellow is in it because an instructor preparing reviews downloads one of these per person
- * into the same folder. The date is there because the same fellow's history exported twice in a
+ * into the same folder. The date matters because the same fellow's history exported twice in a
  * term is two different files, and the name is the only thing that records which is newer.
  */
-export function coachingCsvFilename(params: { fellow: string; term: string; date: Date }): string {
-  const stamp = [
-    params.date.getFullYear(),
-    String(params.date.getMonth() + 1).padStart(2, "0"),
-    String(params.date.getDate()).padStart(2, "0"),
-  ].join("-");
-
+export function coachingCsvFilename(params: { fellow: string; term: string }): string {
   // Filtered so that a name `slugifyCourse` cannot transliterate leaves a shorter name rather than
   // a doubled hyphen.
-  const parts = [
-    "coaching",
-    slugifyCourse(params.fellow),
-    slugifyCourse(params.term),
-    stamp,
-  ].filter((part) => part !== "");
+  const parts = ["coaching", slugifyCourse(params.fellow), slugifyCourse(params.term)].filter(
+    (part) => part !== "",
+  );
 
-  return `${parts.join("-")}.csv`;
+  return parts.join("-");
 }

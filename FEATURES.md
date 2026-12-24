@@ -227,6 +227,20 @@ Each row of the Sort panel is one column with its own direction, and you drag th
 
 The roster has no Sort button, and each of its tables is sorted by its own headings. No sort is remembered: reloading a page returns its table to the order it opened in.
 
+### Downloading a table
+
+**Download CSV saves a table as a spreadsheet file, exactly as the table shows it now**: the same search, cohort, sort, dates and, on the Skills tab, the same open groups and skills. The button sits beside **Full screen** or above the table on these screens:
+
+- the Skills, Performance, Trends and Coaching tabs of the Fellows screen
+- the roster of active fellows
+- a check's attempts page
+- the GCF screen
+- an assignment's section scores
+
+The file has one column for each column on the screen. Where a heading spans several columns, each column's name joins every heading above it, such as "Group – Skill – Total" on the Skills tab. A cell holds the figure you see, without the smaller figure beside or beneath it, so a column can be sorted and summed. Colors and arrows do not carry into a spreadsheet, but Performance's group rows ("Not meeting", "Meeting the bar") do. A name carries "(test student)" after it for a test student, the roster gives each fellow as `Name <email>`, and a check's Submitted column gives the full date and time rather than "3 days ago". The file name ends in the day you downloaded it.
+
+The gradebook, The whole term on the Attendance screen and a fellow's coaching history have their own **Download CSV**, described with each screen. Each of those files is built from the records rather than from the table, so it carries facts the table does not show, such as each fellow's email address.
+
 ### Starting a program, and adding its courses
 
 #### Creating the program

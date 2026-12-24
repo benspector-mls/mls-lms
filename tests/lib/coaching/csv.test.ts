@@ -337,13 +337,9 @@ describe("coachingCsv", () => {
 });
 
 describe("coachingCsvFilename", () => {
-  it("names the fellow, the term, and the day it was taken", () => {
-    expect(
-      coachingCsvFilename({
-        fellow: "Ada Lovelace",
-        term: "Fall 2026",
-        date: new Date(2026, 9, 15),
-      }),
-    ).toBe("coaching-ada-lovelace-fall-2026-2026-10-15.csv");
+  it("names the fellow and the term", () => {
+    expect(coachingCsvFilename({ fellow: "Ada Lovelace", term: "Fall 2026" })).toBe(
+      "coaching-ada-lovelace-fall-2026",
+    );
   });
 });

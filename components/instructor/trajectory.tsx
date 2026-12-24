@@ -3,8 +3,9 @@
 import { CircleAlert, CircleCheck, CircleX } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { CourseFilter } from "@/components/instructor/course-filter";
 import { HelpTip } from "@/components/help-tip";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
@@ -843,6 +844,7 @@ export function RosterTrajectory({
   cohortName: Map<string, string>;
 }) {
   const [sort, setSort] = useState<SortLevel[]>(ROSTER_DEFAULT_SORT);
+  const tableRef = useRef<HTMLTableElement>(null);
 
   /*
     The courses and totals chosen here go with the link to each record, so the record's Trends tab
@@ -932,13 +934,16 @@ export function RosterTrajectory({
         title="Trends"
         fit
         actions={
-          <SortMenu
-            options={sortOptions}
-            levels={appliedSort}
-            defaults={ROSTER_DEFAULT_SORT}
-            onChange={setSort}
-            emptyText="No columns chosen, so the rows are in name order."
-          />
+          <>
+            <SortMenu
+              options={sortOptions}
+              levels={appliedSort}
+              defaults={ROSTER_DEFAULT_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+            <CsvDownload csv={() => tableCsv(tableRef.current!)} filename="trends" />
+          </>
         }
       >
         {/*
@@ -946,7 +951,7 @@ export function RosterTrajectory({
           square over the corners.
         */}
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
-          <Table className={cn("table-fixed", COLUMN_WIDTHS)} style={{ width }}>
+          <Table ref={tableRef} className={cn("table-fixed", COLUMN_WIDTHS)} style={{ width }}>
             <colgroup>
               <col style={{ width: "var(--fellow-w)" }} />
               <col style={{ width: "var(--narrow-w)" }} />
@@ -1025,7 +1030,7 @@ export function RosterTrajectory({
             <TableBody>
               {rows.map((fellow) => (
                 <TableRow key={fellow.enrollmentId}>
-                  <TableCell className={stickyColumn}>
+                  <TableCell className={stickyColumn} data-csv={nameOf(fellow)}>
                     <div className="flex items-center gap-3">
                       <Avatar className="size-8 max-sm:hidden">
                         <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">

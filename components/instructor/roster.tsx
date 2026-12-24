@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { EmptyState } from "@/components/list-states";
 import { RemoveTestStudentDialog } from "@/components/instructor/remove-test-student-dialog";
 import { SortableHead } from "@/components/sort-menu";
@@ -137,6 +138,7 @@ export function ProgramRoster({
 
   const [adding, setAdding] = React.useState(false);
   const [deleting, setDeleting] = React.useState<string | null>(null);
+  const activeTable = React.useRef<HTMLTableElement>(null);
 
   const busy = remove.isPending || restore.isPending;
   /*
@@ -191,7 +193,14 @@ export function ProgramRoster({
         />
       ) : (
         <>
-          {active.length > 0 && <RosterTable {...tableProps} enrollments={active} />}
+          {active.length > 0 && (
+            <>
+              <div>
+                <CsvDownload csv={() => tableCsv(activeTable.current!)} filename="roster" />
+              </div>
+              <RosterTable {...tableProps} enrollments={active} tableRef={activeTable} />
+            </>
+          )}
 
           {/*
             Below the roster and labelled, not mixed into it. What an instructor needs from this
@@ -296,8 +305,8 @@ export function JoinLinkCard({
       <div className="flex flex-col gap-1">
         <span className="text-sm font-medium">Join link</span>
         <span className="text-xs text-muted-foreground">
-          Anyone who opens this link and signs in with GitHub joins this program and every course
-          in it. Treat it like a class password.
+          Anyone who opens this link and signs in with GitHub joins this program and every course in
+          it. Treat it like a class password.
         </span>
       </div>
 
@@ -359,6 +368,7 @@ function RosterTable({
   programId,
   cohortName,
   enrollments,
+  tableRef,
   busy,
   isAdmin,
   onRemove,
@@ -369,6 +379,8 @@ function RosterTable({
   /** Cohort id to name, so a row prints a name rather than searching the list for one. */
   cohortName: Map<string, string>;
   enrollments: Data["enrollments"];
+  /** The `<table>` a Download CSV button reads: given for the active fellows' table only. */
+  tableRef?: React.Ref<HTMLTableElement>;
   busy: boolean;
   /** Whether to draw the test student controls. They refuse anybody else. */
   isAdmin: boolean;
@@ -401,7 +413,7 @@ function RosterTable({
 
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
-      <Table>
+      <Table ref={tableRef}>
         <TableHeader>
           <TableRow>
             <SortableHead label="Fellow" columnKey="name" sort={sort} onSort={sortBy} />
@@ -429,7 +441,9 @@ function RosterTable({
               status, so every row in it reads the same here.
             */}
             <TableHead>Enrollment</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className="text-right" data-csv-skip>
+              Actions
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -443,7 +457,15 @@ function RosterTable({
             // says so only makes the names harder to read.
             return (
               <TableRow key={enrollment.id}>
-                <TableCell>
+                <TableCell
+                  // "Ada Lovelace <ada@example.org>", the form a mail program takes in its To field.
+                  data-csv={[
+                    isTestStudent ? `${name} (test student)` : name,
+                    enrollment.student.email ? `<${enrollment.student.email}>` : "",
+                  ]
+                    .filter((part) => part !== "")
+                    .join(" ")}
+                >
                   <div className="flex items-center gap-3">
                     <Avatar className="size-8">
                       <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">

@@ -5,6 +5,7 @@ import { ClipboardList, MessagesSquare } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { EmptyState } from "@/components/list-states";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { GoalCompletedBadge, GoalMarkerBadge } from "@/components/status-badge";
@@ -89,6 +90,7 @@ export function CoachingOverview({
   cohortName: Map<string, string>;
 }) {
   const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+  const tableRef = React.useRef<HTMLTableElement>(null);
 
   const goalColumns = [
     ...data.groups.map((group) => ({ key: group.id, title: group.name })),
@@ -191,17 +193,20 @@ export function CoachingOverview({
         title="Coaching"
         fit
         actions={
-          <SortMenu
-            options={sortOptions}
-            levels={appliedSort}
-            defaults={DEFAULT_SORT}
-            onChange={setSort}
-            emptyText="No columns chosen, so the rows are in name order."
-          />
+          <>
+            <SortMenu
+              options={sortOptions}
+              levels={appliedSort}
+              defaults={DEFAULT_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+            <CsvDownload csv={() => tableCsv(tableRef.current!)} filename="coaching" />
+          </>
         }
       >
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
-          <Table className="table-fixed" style={{ width: `${width}rem` }}>
+          <Table ref={tableRef} className="table-fixed" style={{ width: `${width}rem` }}>
             <colgroup>
               <col style={{ width: `${FELLOW_REM}rem` }} />
               <col style={{ width: `${FIGURE_REM}rem` }} />
@@ -283,7 +288,7 @@ export function CoachingOverview({
                     The fellow column stays put while the rest scrolls beneath it, because a row
                     without a name beside it is a row nobody can act on.
                   */}
-                    <TableCell className={stickyColumn}>
+                    <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
                       <div className="flex items-center gap-3">
                         <Avatar className="size-8">
                           <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
@@ -332,6 +337,7 @@ export function CoachingOverview({
                       <TableCell
                         key={column.key}
                         className={cn("whitespace-normal", i === 0 && "border-l-2 border-border")}
+                        data-csv={goalCsv(goalsByColumn.get(column.key))}
                       >
                         <GoalCell column={goalsByColumn.get(column.key)} />
                       </TableCell>
@@ -483,6 +489,20 @@ function isShownAheadOf(goal: Goal, held: Goal): boolean {
  * check-in answer opens: the title, the indicator or pitfall it was built on, and the three parts
  * of the plan, under the labels the fellow wrote them beneath.
  */
+/**
+ * A goal cell in a downloaded file: the title, then whether the goal is done and how many more
+ * goals sit behind it, as in "Speak up in stand-up (completed; +2 more)". Without those two, a
+ * finished goal reads as the fellow's current one, and a fellow with three goals seems to have one.
+ */
+function goalCsv(column: { goal: Goal; more: number } | undefined): string {
+  if (column === undefined) return "";
+  const notes = [
+    column.goal.completedAt !== null ? "completed" : "",
+    column.more > 0 ? `+${column.more} more` : "",
+  ].filter((note) => note !== "");
+  return notes.length === 0 ? column.goal.title : `${column.goal.title} (${notes.join("; ")})`;
+}
+
 function GoalCell({ column }: { column: { goal: Goal; more: number } | undefined }) {
   if (column === undefined) return null;
   const { goal, more } = column;

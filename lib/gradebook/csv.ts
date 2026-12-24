@@ -294,11 +294,12 @@ export function gradebookCsv(data: GradebookCsvData, at: Date): string {
 }
 
 /**
- * What the downloaded file is called.
+ * What the downloaded file is called, without the date and the extension, which `CsvDownload` adds
+ * at the moment of the press.
  *
  * The term and the group are both in it because a filtered download is a different file from an
  * unfiltered one, and two of them in a downloads folder are otherwise told apart only by the `(1)`
- * a browser appends. The date is there because a gradebook is a snapshot: the same cohort exported
+ * a browser appends. The date matters because a gradebook is a snapshot: the same cohort exported
  * twice in a term is two different sets of numbers, and the file is the only thing that records
  * which sitting it came from.
  *
@@ -310,22 +311,14 @@ export function gradebookCsvFilename(params: {
   term: string;
   /** Null when the whole roster is exported, which needs no qualifier in the name. */
   cohortLabel: string | null;
-  date: Date;
 }): string {
-  const stamp = [
-    params.date.getFullYear(),
-    String(params.date.getMonth() + 1).padStart(2, "0"),
-    String(params.date.getDate()).padStart(2, "0"),
-  ].join("-");
-
   // Filtered so that a term or a cohort name written entirely in a script `slugifyCourse` cannot
   // transliterate leaves a shorter name rather than a doubled hyphen.
   const parts = [
     "gradebook",
     slugifyCourse(params.term),
     params.cohortLabel === null ? "" : slugifyCourse(params.cohortLabel),
-    stamp,
   ].filter((part) => part !== "");
 
-  return `${parts.join("-")}.csv`;
+  return parts.join("-");
 }

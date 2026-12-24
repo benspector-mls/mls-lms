@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
+import { slugifyCourse } from "@/lib/courses/course-slug";
 import {
   stickyColumn,
   Table,
@@ -50,6 +53,7 @@ type Data = RouterOutputs["submissions"]["sectionScores"];
  */
 export function SectionScoresTable({ data }: { data: Data }) {
   const { sections, fellows, assignment } = data;
+  const tableRef = useRef<HTMLTableElement>(null);
 
   if (sections.length === 0) {
     return (
@@ -130,8 +134,15 @@ export function SectionScoresTable({ data }: { data: Data }) {
         </p>
       </div>
 
+      <div>
+        <CsvDownload
+          csv={() => tableCsv(tableRef.current!)}
+          filename={`section-scores-${slugifyCourse(assignment.title)}`}
+        />
+      </div>
+
       <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
-        <Table>
+        <Table ref={tableRef}>
           <TableHeader>
             {hasHeadings && (
               <TableRow>
@@ -167,7 +178,10 @@ export function SectionScoresTable({ data }: { data: Data }) {
           <TableBody>
             <TableRow className="bg-muted/40 font-medium">
               <TableCell className={stickyColumn}>Average</TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell
+                className="text-right tabular-nums"
+                data-csv={averageTotal === null ? "—" : points(averageTotal)}
+              >
                 <Figure
                   value={averageTotal}
                   share={averageTotal !== null && possible > 0 ? averageTotal / possible : null}
@@ -176,7 +190,11 @@ export function SectionScoresTable({ data }: { data: Data }) {
               {sections.map((section) => {
                 const average = averages.get(section.key)?.average ?? null;
                 return (
-                  <TableCell key={section.key} className="text-right tabular-nums">
+                  <TableCell
+                    key={section.key}
+                    className="text-right tabular-nums"
+                    data-csv={average === null ? "—" : points(average)}
+                  >
                     <Figure
                       value={average}
                       share={
@@ -193,7 +211,10 @@ export function SectionScoresTable({ data }: { data: Data }) {
               const name = displayNameOf(fellow.student, "Unnamed");
               return (
                 <TableRow key={fellow.student.id}>
-                  <TableCell className={stickyColumn}>
+                  <TableCell
+                    className={stickyColumn}
+                    data-csv={fellow.state === "draft" ? `${name} (draft, not released)` : name}
+                  >
                     <div className="flex flex-col">
                       {fellow.submissionId ? (
                         <Link
@@ -214,7 +235,10 @@ export function SectionScoresTable({ data }: { data: Data }) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell
+                    className="text-right tabular-nums"
+                    data-csv={totals[index] === null ? "—" : points(totals[index]!)}
+                  >
                     {totals[index] === null ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (

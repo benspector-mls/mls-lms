@@ -1,4 +1,12 @@
-import { csvLine, csvText, parseCsv, parseCsvRecords } from "@/lib/csv";
+import {
+  csvDateStamp,
+  csvLine,
+  csvText,
+  gridCsv,
+  parseCsv,
+  parseCsvRecords,
+  type GridCell,
+} from "@/lib/csv";
 
 describe("parseCsv", () => {
   it("reads plain fields and rows", () => {
@@ -124,5 +132,96 @@ describe("parseCsvRecords", () => {
   it("has no records when there is only a header, or nothing at all", () => {
     expect(parseCsvRecords("Name,Score")).toEqual([]);
     expect(parseCsvRecords("")).toEqual([]);
+  });
+});
+
+describe("csvDateStamp", () => {
+  it("writes the local day as year, month and day", () => {
+    expect(csvDateStamp(new Date(2026, 7, 11))).toBe("2026-08-11");
+  });
+
+  it("pads a single-digit month and day", () => {
+    expect(csvDateStamp(new Date(2027, 0, 5))).toBe("2027-01-05");
+  });
+});
+
+function cell(text: string, spans: Partial<Omit<GridCell, "text">> = {}): GridCell {
+  return { text, colSpan: 1, rowSpan: 1, skipColumn: false, ...spans };
+}
+
+/** The file's rows as fields, so a case reads as the spreadsheet would show it. */
+function rowsOf(header: GridCell[][], body: GridCell[][]): string[][] {
+  return parseCsv(gridCsv(header, body));
+}
+
+describe("gridCsv", () => {
+  it("names every column of a three-row header by the cells above it", () => {
+    // The Skills grid with one closed group, and one open group holding a closed skill and an
+    // open skill with one sub-skill.
+    const header = [
+      [
+        cell("Fellow", { rowSpan: 3 }),
+        cell("Group A", { rowSpan: 3 }),
+        cell("Group B", { colSpan: 4 }),
+      ],
+      [
+        cell("Total", { rowSpan: 2 }),
+        cell("Skill X", { rowSpan: 2 }),
+        cell("Skill Y", { colSpan: 2 }),
+      ],
+      [cell("Total"), cell("Sub-skill 1")],
+    ];
+
+    expect(rowsOf(header, [])[0]).toEqual([
+      "Fellow",
+      "Group A",
+      "Group B – Total",
+      "Group B – Skill X",
+      "Group B – Skill Y – Total",
+      "Group B – Skill Y – Sub-skill 1",
+    ]);
+  });
+
+  it("leaves an empty corner cell out of a column's name", () => {
+    const header = [
+      [cell(""), cell("Unit 1", { colSpan: 2 })],
+      [cell("Student"), cell("Loops"), cell("Lists")],
+    ];
+
+    expect(rowsOf(header, [])[0]).toEqual(["Student", "Unit 1 – Loops", "Unit 1 – Lists"]);
+  });
+
+  it("puts a spanning body cell's text in its first column and leaves the rest empty", () => {
+    const header = [[cell("Fellow"), cell("Attendance"), cell("Deadlines")]];
+    const body = [
+      [cell("Not meeting · 2", { colSpan: 3 })],
+      [cell("Ada Lovelace"), cell("80%"), cell("90%")],
+    ];
+
+    expect(rowsOf(header, body).slice(1)).toEqual([
+      ["Not meeting · 2", "", ""],
+      ["Ada Lovelace", "80%", "90%"],
+    ]);
+  });
+
+  it("leaves out a column whose header cell is marked to be skipped", () => {
+    const header = [[cell("Fellow"), cell("Enrollment"), cell("Actions", { skipColumn: true })]];
+    const body = [[cell("Ada Lovelace"), cell("Active"), cell("Remove")]];
+
+    expect(rowsOf(header, body)).toEqual([
+      ["Fellow", "Enrollment"],
+      ["Ada Lovelace", "Active"],
+    ]);
+  });
+
+  it("writes a value that reads as a formula as text", () => {
+    const header = [[cell("Fellow")]];
+    const body = [[cell('=HYPERLINK("http://example.com")')]];
+
+    expect(rowsOf(header, body)[1]).toEqual(['\'=HYPERLINK("http://example.com")']);
+  });
+
+  it("writes no header line for a table with no header rows", () => {
+    expect(gridCsv([], [[cell("a"), cell("b")]])).toBe("a,b\r\n");
   });
 });

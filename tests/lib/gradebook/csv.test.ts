@@ -717,34 +717,20 @@ describe("nothing to export", () => {
 });
 
 describe("the filename", () => {
-  const DATE = new Date(2026, 7, 11);
-
-  it("names the cohort and the day", () => {
-    expect(gradebookCsvFilename({ term: "Fall 2026", cohortLabel: null, date: DATE })).toBe(
-      "gradebook-fall-2026-2026-08-11.csv",
+  it("names the term", () => {
+    expect(gradebookCsvFilename({ term: "Fall 2026", cohortLabel: null })).toBe(
+      "gradebook-fall-2026",
     );
   });
 
   it("names the group when the screen was filtered", () => {
-    expect(gradebookCsvFilename({ term: "Fall 2026", cohortLabel: "Section A", date: DATE })).toBe(
-      "gradebook-fall-2026-section-a-2026-08-11.csv",
+    expect(gradebookCsvFilename({ term: "Fall 2026", cohortLabel: "Section A" })).toBe(
+      "gradebook-fall-2026-section-a",
     );
   });
 
-  it("leaves no doubled hyphen when a term slugifies to nothing", () => {
-    expect(gradebookCsvFilename({ term: "!!!", cohortLabel: null, date: DATE })).toBe(
-      "gradebook-2026-08-11.csv",
-    );
-  });
-
-  it("pads a single-digit month and day", () => {
-    expect(
-      gradebookCsvFilename({
-        term: "Spring 2027",
-        cohortLabel: null,
-        date: new Date(2027, 0, 5),
-      }),
-    ).toBe("gradebook-spring-2027-2027-01-05.csv");
+  it("leaves no trailing hyphen when a term slugifies to nothing", () => {
+    expect(gradebookCsvFilename({ term: "!!!", cohortLabel: null })).toBe("gradebook");
   });
 });
 

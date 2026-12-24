@@ -177,3 +177,109 @@ export function csvPersonName(
   const name = displayNameOf(person, fallback);
   return person.testStudentNumber === null ? name : `${name} (test student)`;
 }
+
+/**
+ * The reader's day as `YYYY-MM-DD`, for the end of a downloaded file's name.
+ *
+ * Read from the local fields of the date, because `CsvDownload` calls this in the browser at the
+ * moment of the press: a download taken late in the evening is stamped with the instructor's day,
+ * where the server's day in UTC is already tomorrow.
+ */
+export function csvDateStamp(date: Date): string {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+/** One cell of a table as `tableCsv` reads it from the page. */
+export type GridCell = {
+  text: string;
+  colSpan: number;
+  rowSpan: number;
+  /** Set on a header cell to leave its whole column out of the file. */
+  skipColumn: boolean;
+};
+
+/**
+ * Where each cell of a set of rows sits once its spans are counted.
+ *
+ * `covers` holds, for every row and column, the cell that occupies that position, so a cell that
+ * spans two columns appears in both. `starts` holds a cell only at its top-left position. A span of
+ * 0, which HTML reads as "to the end of the group", is counted as 1; no table here uses it.
+ */
+function layOut(rows: readonly (readonly GridCell[])[]) {
+  const covers: (GridCell | undefined)[][] = rows.map(() => []);
+  const starts: (GridCell | undefined)[][] = rows.map(() => []);
+
+  rows.forEach((row, r) => {
+    let column = 0;
+    for (const cell of row) {
+      // A cell from a row above that spans down into this one has already taken these positions.
+      while (covers[r]![column] !== undefined) column += 1;
+      starts[r]![column] = cell;
+
+      const rowSpan = Math.max(1, cell.rowSpan);
+      const colSpan = Math.max(1, cell.colSpan);
+      for (let down = 0; down < rowSpan && r + down < rows.length; down += 1) {
+        for (let across = 0; across < colSpan; across += 1) {
+          covers[r + down]![column + across] = cell;
+        }
+      }
+      column += colSpan;
+    }
+  });
+
+  return { covers, starts, width: Math.max(0, ...covers.map((row) => row.length)) };
+}
+
+/**
+ * A table's rows as a CSV, with its header rows made into one row of column names.
+ *
+ * **A spreadsheet has one row of column names, and several tables here have two or three header
+ * rows.** On the Skills grid a group's name spans its skills, and an open skill's name spans its
+ * sub-skills. So each column is named by every header cell above it, from the top down, joined
+ * with " – ", as in `<Group> – <Skill> – Total`. A cell that spans several rows is named
+ * once, and an empty one, such as the blank corner above a name column, is left out.
+ *
+ * A body cell that spans several columns puts its text in the first and leaves the rest empty,
+ * which is how a group heading across a whole row reaches the file.
+ *
+ * Every field goes through `csvLine`, so a fellow's name or answer that begins with `=` arrives
+ * as text rather than as a formula the spreadsheet runs.
+ */
+export function gridCsv(
+  header: readonly (readonly GridCell[])[],
+  body: readonly (readonly GridCell[])[],
+): string {
+  const head = layOut(header);
+  const rows = layOut(body);
+  const width = Math.max(head.width, rows.width);
+
+  const columns: number[] = [];
+  for (let column = 0; column < width; column += 1) {
+    const skipped = head.covers.some((row) => row[column]?.skipColumn === true);
+    if (!skipped) columns.push(column);
+  }
+
+  const names = columns.map((column) => {
+    const texts: string[] = [];
+    let above: GridCell | undefined;
+    for (const row of head.covers) {
+      const cell = row[column];
+      if (cell === undefined || cell === above) continue;
+      above = cell;
+      if (cell.text !== "") texts.push(cell.text);
+    }
+    return texts.join(" – ");
+  });
+
+  const lines = [
+    ...(header.length > 0 ? [csvLine(names)] : []),
+    ...rows.starts.map((row) => csvLine(columns.map((column) => row[column]?.text ?? ""))),
+  ];
+
+  // CRLF, as the gradebook, attendance and coaching exports write it.
+  return `${lines.join("\r\n")}\r\n`;
+}

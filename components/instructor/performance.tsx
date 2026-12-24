@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, CircleHelp, Gauge } from "lucide-react";
 import * as React from "react";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
 import type { GradebookTab } from "@/components/instructor/gradebook";
 import { EmptyState } from "@/components/list-states";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
@@ -134,6 +135,7 @@ export function ProgramPerformance({
   wholeTerm: boolean;
 }) {
   const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_SORT);
+  const tableRef = React.useRef<HTMLTableElement>(null);
 
   /*
     The course filter decides which courses everything is read against: the bands drawn, the All
@@ -277,10 +279,12 @@ export function ProgramPerformance({
               onChange={setSort}
               emptyText="No columns chosen, so each group is in order of the most red cells, then the lowest share of deadlines hit, then the lowest attendance."
             />
+            <CsvDownload csv={() => tableCsv(tableRef.current!)} filename="performance" />
           </>
         }
       >
         <PerformanceGrid
+          tableRef={tableRef}
           programId={programId}
           columns={columns}
           sections={sections}
@@ -1157,6 +1161,7 @@ const HEADER_BRACKET = `${HEADER_EDGE_DOTTED} before:-right-px before:border-r-2
 
 /** The grid: one table, its groups as runs of rows under a heading row each. */
 function PerformanceGrid({
+  tableRef,
   programId,
   columns,
   sections,
@@ -1164,6 +1169,8 @@ function PerformanceGrid({
   sort,
   onSort,
 }: {
+  /** The `<table>` the Download CSV button above the grid reads. */
+  tableRef: React.Ref<HTMLTableElement>;
   programId: string;
   columns: Column[];
   sections: Section[];
@@ -1207,6 +1214,7 @@ function PerformanceGrid({
     // a page-wide border; the table scrolls sideways inside it once it outgrows the page.
     <div className="w-fit max-w-full overflow-hidden rounded-lg border border-border">
       <Table
+        ref={tableRef}
         className={cn("table-fixed", COLUMN_WIDTHS)}
         style={{
           width: `calc(${["var(--fellow-w)", ...columns.map(widthOf)].join(" + ")})`,
@@ -1266,6 +1274,7 @@ function PerformanceGrid({
                   scope="rowgroup"
                   colSpan={columns.length + 1}
                   className="h-auto bg-muted/40 py-2 font-normal whitespace-normal"
+                  data-csv={`${PERFORMANCE_BUCKET_LABEL[section.bucket]} · ${section.fellows.length}`}
                 >
                   <div className="sticky left-2 flex w-fit max-w-[min(42rem,80vw)] flex-col gap-0.5">
                     <h2 className="text-sm font-medium">
@@ -1290,7 +1299,7 @@ function PerformanceGrid({
                   the link. A name with no spaces, such as an email address standing in for a
                   missing display name, is one half and scrolls.
                 */}
-                <TableCell className={stickyColumn}>
+                <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
                   <div className="flex items-center gap-3">
                     <Avatar className="size-8 max-sm:hidden">
                       <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
@@ -1358,6 +1367,8 @@ function Cell({
         band === "green" && "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
       )}
       title={tooltip}
+      // The figure alone, so the column sorts and sums; the detail line beneath it is left out.
+      data-csv={value}
     >
       <div className={cn("flex min-w-0 flex-col", centered && "items-center")}>
         <span className="flex items-center gap-1 text-sm tabular-nums">

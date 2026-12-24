@@ -6,6 +6,8 @@ import Link from "next/link";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { CsvDownload, tableCsv } from "@/components/csv-download";
+import { slugifyCourse } from "@/lib/courses/course-slug";
 import { CheckSummary } from "@/components/instructor/check-summary";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
@@ -92,6 +94,7 @@ export function CheckAttempts({
 }) {
   const { check } = data;
   const [sort, setSort] = React.useState<SortLevel[]>(DEFAULT_ATTEMPTS_SORT);
+  const tableRef = React.useRef<HTMLTableElement>(null);
   const { press: sortBy, confirmation: sortConfirmation } = useHeaderSort({
     options: ATTEMPTS_SORT_OPTIONS,
     levels: sort,
@@ -215,16 +218,22 @@ export function CheckAttempts({
       <ExpandableFrame
         title={`${check.resourceTitle} · Attempts`}
         actions={
-          <SortMenu
-            options={ATTEMPTS_SORT_OPTIONS}
-            levels={sort}
-            defaults={DEFAULT_ATTEMPTS_SORT}
-            onChange={setSort}
-            emptyText="No columns chosen, so the rows are in name order."
-          />
+          <>
+            <SortMenu
+              options={ATTEMPTS_SORT_OPTIONS}
+              levels={sort}
+              defaults={DEFAULT_ATTEMPTS_SORT}
+              onChange={setSort}
+              emptyText="No columns chosen, so the rows are in name order."
+            />
+            <CsvDownload
+              csv={() => tableCsv(tableRef.current!)}
+              filename={`check-attempts-${slugifyCourse(check.resourceTitle)}`}
+            />
+          </>
         }
       >
-        <Table>
+        <Table ref={tableRef}>
           <TableHeader>
             <TableRow>
               <SortableHead label="Fellow" columnKey="name" sort={sort} onSort={sortBy} />
@@ -309,6 +318,23 @@ function AttemptMark({ attempt }: { attempt: Attempt | null }) {
 }
 
 /**
+ * An attempt cell's text in a downloaded file. The screen draws the level as dots, with its name
+ * only in text a screen reader announces, so the file is given the name.
+ */
+function attemptText(attempt: Attempt | null): string {
+  if (!attempt) return "—";
+  const level = effectiveLevel(attempt);
+  const shown = level
+    ? CATEGORY_LABEL[levelCategory(level)]
+    : attempt.reviewError
+      ? "Review did not run"
+      : "";
+  return [shown, attempt.wantsHelp ? "asked for help" : ""]
+    .filter((part) => part !== "")
+    .join("; ");
+}
+
+/**
  * One fellow: their first and latest attempts at a glance, and every response beneath when the row
  * is opened.
  *
@@ -330,7 +356,9 @@ function FellowRow({ row, now }: { row: Row; now: Date }) {
   return (
     <>
       <TableRow onClick={toggle} className={cn(answered && "cursor-pointer", open && "border-b-0")}>
-        <TableCell>
+        <TableCell
+          data-csv={row.student.testStudentNumber === null ? name : `${name} (test student)`}
+        >
           <span className="flex items-center gap-2 font-medium">
             {answered ? (
               <button
@@ -355,10 +383,10 @@ function FellowRow({ row, now }: { row: Row; now: Date }) {
             {row.student.testStudentNumber !== null && <TestStudentBadge />}
           </span>
         </TableCell>
-        <TableCell>
+        <TableCell data-csv={attemptText(first)}>
           <AttemptMark attempt={first} />
         </TableCell>
-        <TableCell>
+        <TableCell data-csv={attemptText(latest)}>
           <AttemptMark attempt={latest} />
         </TableCell>
         <TableCell className="tabular-nums">
@@ -368,7 +396,11 @@ function FellowRow({ row, now }: { row: Row; now: Date }) {
             <span className="text-muted-foreground">Not yet answered</span>
           )}
         </TableCell>
-        <TableCell className="text-right text-xs whitespace-nowrap text-muted-foreground">
+        <TableCell
+          className="text-right text-xs whitespace-nowrap text-muted-foreground"
+          // The full date and time: "3 days ago" in a saved file is wrong by the next day.
+          data-csv={latest ? formatDateTime(latest.submittedAt) : ""}
+        >
           {latest ? (
             <span title={formatDateTime(latest.submittedAt)}>
               {formatRelative(latest.submittedAt, now)}
@@ -378,7 +410,7 @@ function FellowRow({ row, now }: { row: Row; now: Date }) {
       </TableRow>
 
       {open && (
-        <TableRow className="hover:bg-transparent">
+        <TableRow className="hover:bg-transparent" data-csv-skip>
           <TableCell colSpan={5} className="bg-muted/20 whitespace-normal">
             <div className="flex flex-col gap-3 py-2">
               {row.attempts.map((attempt) => (

@@ -152,7 +152,8 @@ function weekdayOf(day: SchoolDay): string {
 }
 
 /**
- * What the downloaded file is called.
+ * What the downloaded file is called, without the extension, which `CsvDownload` adds. The range
+ * stands in for the date the other downloads are stamped with, so this one is not stamped.
  *
  * The range is in the name because this file is filtered and re-exported all term, and three
  * downloads called `attendance-swe-f26.csv` in one folder are three files nobody can tell apart.
@@ -168,7 +169,7 @@ export function attendanceCsvFilename(params: {
     params.from && params.to ? `${params.from}-to-${params.to}` : "",
   ].filter((part) => part !== "");
 
-  return `${parts.join("-")}.csv`;
+  return parts.join("-");
 }
 
 /** Nothing to download, said the same way `gradebookIsEmpty` says it. */
