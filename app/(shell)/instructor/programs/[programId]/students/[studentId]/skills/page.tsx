@@ -7,13 +7,12 @@ import { PageFallback } from "@/components/list-states";
 import { getQueryClient, trpc } from "@/trpc/server";
 
 /**
- * The Skills tab of a fellow's record: their term figure for each graded skill, and beneath it
- * every section those figures rest on, in date order under the skill it counted toward.
+ * The Skills tab of a fellow's record: their term figure for each skill and sub-skill, each name
+ * opening that skill's page with the assignments behind the figure (`skills/[skillId]`).
  *
  * **The same figures the Fellows Skills tab shows for the roster, for one person**, from the same
  * computation (`programs.studentSkills` and `programs.skills` both go through `skillFigures`), so
- * the two tabs cannot disagree about the same fellow. What this tab adds is the history, which is
- * the reading of development that a single figure hides.
+ * the two tabs cannot disagree about the same fellow.
  *
  * `cacheComponents` is enabled, so `params` is passed down rather than awaited here.
  */
@@ -50,7 +49,7 @@ async function StudentSkillsTab({
       active="skills"
       sections={SECTIONS.skills}
     >
-      <StudentSkills skills={skills} studentId={studentId} />
+      <StudentSkills skills={skills} programId={programId} studentId={studentId} />
     </RecordTabs>
   );
 }

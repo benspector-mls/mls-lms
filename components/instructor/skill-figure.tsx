@@ -38,7 +38,7 @@ export function SkillFigureCell({
     <div className={cn("flex min-w-0 flex-col", className)}>
       <span className="text-sm tabular-nums">
         {figure.earned}/{figure.possible}
-        <span className="ml-1.5 text-muted-foreground">{formatPercent(skillShare(figure))}</span>
+        <span className="ml-1.5">{formatPercent(skillShare(figure))}</span>
       </span>
       <span className="text-xs text-muted-foreground">
         {figure.sections === 1 ? "1 section" : `${figure.sections} sections`}

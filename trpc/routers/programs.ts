@@ -18,7 +18,7 @@ import {
 } from "@/lib/recent-window";
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
-import { outstandingFigures, skillFigures, skillHistory } from "@/lib/skills";
+import { outstandingFigures, skillFigures, skillHistory, skillOutstanding } from "@/lib/skills";
 import { loadSkillEvidence } from "@/lib/skills/evidence";
 import {
   completedTitle,
@@ -953,11 +953,14 @@ export const programsRouter = createTRPCRouter({
     }),
 
   /**
-   * One fellow's figure for each skill, and every section behind those figures in date order.
+   * One fellow's figure for each skill, every section behind those figures in date order, and the
+   * assignments still to be graded or handed in.
    *
-   * **The Skills tab of the fellow's record.** The figures are what `skills` above computes for a
-   * roster, for one person; the history is the reading of development a single figure hides —
-   * each contributing assignment under the skill it counted toward, oldest due date first.
+   * **The Skills tab of the fellow's record and its skill pages.** The figures are what `skills`
+   * above computes for a roster, for one person; the history is the reading of development a single
+   * figure hides — each contributing assignment under the skill it counted toward, oldest due date
+   * first. The outstanding lines name the missing and waiting assignments under the same skills,
+   * so a skill page can say which work would add to the figure and how many points it carries.
    *
    * Its own procedure rather than a field on `student`, because that payload feeds every tab of
    * the record and the coaching session form, and skills are read on one tab.
@@ -978,8 +981,7 @@ export const programsRouter = createTRPCRouter({
         });
       }
 
-      // The record's Skills tab reads graded work alone; missing and waiting work is the grid's.
-      const [groups, { evidence }] = await Promise.all([
+      const [groups, { evidence, outstanding }] = await Promise.all([
         loadTaxonomy(ctx.db, enrollment.program.discipline),
         loadSkillEvidence(ctx.db, {
           programId: input.programId,
@@ -994,6 +996,8 @@ export const programsRouter = createTRPCRouter({
         figures: Object.fromEntries(figures.skills),
         groupFigures: Object.fromEntries(figures.groups),
         history: skillHistory(evidence, groups),
+        /** Missing and waiting assignments under each skill, which the skill page lists by name. */
+        outstanding: skillOutstanding(outstanding, groups),
       };
     }),
 

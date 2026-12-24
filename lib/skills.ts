@@ -50,6 +50,8 @@ export type SkillEvidence = {
   flags: string[];
   /** The skills and sub-skills the section was graded as evidence of; empty when it names none. */
   skillIds: string[];
+  /** Whether the submission has been handed in again, or is being regraded, since this round. */
+  regradePending: boolean;
 };
 
 export type SkillFigure = {
@@ -81,16 +83,24 @@ export type SkillTree = readonly {
 
 /**
  * One tagged section with no released score for a fellow: **missing** (past their own deadline
- * with nothing handed in), **waiting** (handed in, with no approved round yet), or **extended**
- * (past the class deadline, but inside the fellow's extension, with nothing handed in yet). It
- * counts toward skills by the same rule a graded section does, but it is never added to a figure's
- * points.
+ * with nothing handed in), **waiting** (handed in, past the class deadline, with no approved round
+ * yet), **early** (the same, before the class deadline), or **extended** (past the class deadline,
+ * but inside the fellow's extension, with nothing handed in yet). It counts toward skills by the
+ * same rule a graded section does, but it is never added to a figure's points.
  */
 export type OutstandingSection = {
   studentId: string;
-  state: "missing" | "waiting" | "extended";
+  state: "missing" | "waiting" | "early" | "extended";
   pointValue: number;
   skillIds: string[];
+  /** The assignment the section belongs to, which the record's skill page lists by name. */
+  assignmentId: string;
+  assignmentTitle: string;
+  courseId: string;
+  /** The class deadline, which orders the record's list. */
+  dueAt: Date;
+  /** The fellow's own submission row, or null when they never took the work up. */
+  submissionId: string | null;
 };
 
 /** How much missing, waiting and extended work stands behind one skill or group for one fellow. */
@@ -277,6 +287,8 @@ export function outstandingFigures(
   };
 
   for (const section of sections) {
+    // Not yet due from anybody else, so it would stretch the grid's scale; the record lists it.
+    if (section.state === "early") continue;
     const toward = tagsToward(section.skillIds, places);
     for (const id of toward.skills) addTo(bySkill, id, section);
     for (const id of toward.groups) addTo(byGroup, id, section);
@@ -301,6 +313,8 @@ export type SkillHistoryLine = {
   sections: number;
   /** A section counted toward Technical Writing whose round raised a detail flag. */
   flagged: boolean;
+  /** The submission was handed in again, or is being regraded, since the score shown. */
+  regradePending: boolean;
 };
 
 /**
@@ -328,6 +342,7 @@ export function skillHistory(
         line.possible = roundPoints(line.possible + item.scorePossible!);
         line.sections += 1;
         line.flagged ||= flagged;
+        line.regradePending ||= item.regradePending;
         continue;
       }
       bySubmission.set(key, {
@@ -341,10 +356,73 @@ export function skillHistory(
         possible: roundPoints(item.scorePossible!),
         sections: 1,
         flagged,
+        regradePending: item.regradePending,
       });
     }
   }
   return [...bySubmission.values()].sort(
+    (a, b) =>
+      a.dueAt.getTime() - b.dueAt.getTime() || a.assignmentTitle.localeCompare(b.assignmentTitle),
+  );
+}
+
+/**
+ * One assignment under a skill or sub-skill it would count toward, with no released score yet:
+ * missing, or handed in and waiting for a grade, before or after the class deadline. The points are those of its tagged sections that
+ * count toward that skill, added together.
+ */
+export type SkillOutstandingLine = {
+  skillId: string;
+  state: "missing" | "waiting";
+  assignmentId: string;
+  assignmentTitle: string;
+  courseId: string;
+  submissionId: string | null;
+  dueAt: Date;
+  possible: number;
+  /** How many of the assignment's sections the line adds together. */
+  sections: number;
+};
+
+/**
+ * Every missing and waiting assignment under each skill it would count toward, oldest due date
+ * first, for the record's skill page to list beside the graded ones.
+ *
+ * **One line per assignment under each skill**, by the roll-up `outstandingFigures` follows, for
+ * the reason `skillHistory` gives. **Extended work is left out**: it is inside the fellow's own
+ * deadline, so it is neither late nor waiting on anybody.
+ */
+export function skillOutstanding(
+  sections: readonly OutstandingSection[],
+  groups: SkillTree,
+): SkillOutstandingLine[] {
+  const places = placesIn(groups);
+  const byAssignment = new Map<string, SkillOutstandingLine>();
+  for (const section of sections) {
+    if (section.state === "extended") continue;
+    const state = section.state === "missing" ? "missing" : "waiting";
+    for (const skillId of tagsToward(section.skillIds, places).skills) {
+      const key = `${skillId}|${section.assignmentId}`;
+      const line = byAssignment.get(key);
+      if (line) {
+        line.possible = roundPoints(line.possible + section.pointValue);
+        line.sections += 1;
+        continue;
+      }
+      byAssignment.set(key, {
+        skillId,
+        state,
+        assignmentId: section.assignmentId,
+        assignmentTitle: section.assignmentTitle,
+        courseId: section.courseId,
+        submissionId: section.submissionId,
+        dueAt: section.dueAt,
+        possible: roundPoints(section.pointValue),
+        sections: 1,
+      });
+    }
+  }
+  return [...byAssignment.values()].sort(
     (a, b) =>
       a.dueAt.getTime() - b.dueAt.getTime() || a.assignmentTitle.localeCompare(b.assignmentTitle),
   );

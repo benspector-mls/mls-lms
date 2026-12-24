@@ -3,6 +3,7 @@ import {
   outstandingFigures,
   skillFigures,
   skillHistory,
+  skillOutstanding,
   skillShare,
   WRITING_SKILL,
   type OutstandingSection,
@@ -56,6 +57,7 @@ const base = {
   dueAt: new Date("2026-09-10T00:00:00Z"),
   sectionType: "Reflection",
   flags: [] as string[],
+  regradePending: false,
 };
 
 /** One section tagged with one skill, with several, or with none. */
@@ -181,7 +183,17 @@ describe("outstandingFigures", () => {
     tags: string[],
     state: OutstandingSection["state"],
     pointValue = 3,
-  ): OutstandingSection => ({ studentId: "s", state, pointValue, skillIds: tags });
+  ): OutstandingSection => ({
+    studentId: "s",
+    state,
+    pointValue,
+    skillIds: tags,
+    assignmentId: "a1",
+    assignmentTitle: "Loops",
+    courseId: "course",
+    dueAt: new Date("2026-09-10T00:00:00Z"),
+    submissionId: null,
+  });
 
   it("counts missing, waiting and extended sections apart, with their points", () => {
     const figures = outstandingFigures(
@@ -209,6 +221,12 @@ describe("outstandingFigures", () => {
       expect(figures.skills.get(id)).toMatchObject({ missing: 1, missingPossible: 3 });
     }
     expect(figures.groups.get("g1")).toMatchObject({ missing: 1, missingPossible: 3 });
+  });
+
+  it("leaves out work handed in before the class deadline", () => {
+    const figures = outstandingFigures([outstanding(["rt"], "early")], groups);
+    expect(figures.skills.size).toBe(0);
+    expect(figures.groups.size).toBe(0);
   });
 
   it("gives an entry only where something is outstanding, and ignores tags outside the taxonomy", () => {
@@ -244,6 +262,14 @@ describe("skillHistory", () => {
     expect(lines[2]).toMatchObject({ submissionId: "sub-2" });
   });
 
+  it("says when a graded submission is waiting for a new grade", () => {
+    const lines = skillHistory(
+      [section("rt", 1), { ...section("rt", 2), regradePending: true }],
+      groups,
+    );
+    expect(lines).toEqual([expect.objectContaining({ earned: 3, regradePending: true })]);
+  });
+
   it("lists a sub-skill's section under the sub-skill and under its parent", () => {
     const lines = skillHistory([section(["guard", "acc"], 2)], groups);
     expect(lines.map((line) => line.skillId).sort()).toEqual(["acc", "guard", "py"]);
@@ -261,6 +287,61 @@ describe("skillHistory", () => {
     ]);
     expect(under("guard")).toEqual([expect.objectContaining({ earned: 1, sections: 1 })]);
     expect(under("rt")).toEqual([expect.objectContaining({ earned: 1, possible: 1, sections: 1 })]);
+  });
+});
+
+describe("skillOutstanding", () => {
+  const pending = (
+    assignmentId: string,
+    tags: string[],
+    state: OutstandingSection["state"],
+    pointValue = 3,
+  ): OutstandingSection => ({
+    studentId: "s",
+    state,
+    pointValue,
+    skillIds: tags,
+    assignmentId,
+    assignmentTitle: assignmentId === "a1" ? "Scope" : "Loops",
+    courseId: "course",
+    dueAt: new Date(assignmentId === "a1" ? "2026-09-17T00:00:00Z" : "2026-09-10T00:00:00Z"),
+    submissionId: state === "waiting" ? `sub-${assignmentId}` : null,
+  });
+
+  it("lists one line per assignment under each skill, oldest due date first", () => {
+    const lines = skillOutstanding(
+      [pending("a1", ["rt"], "missing", 3), pending("a2", ["rt"], "waiting", 4)],
+      groups,
+    );
+    expect(lines.map((line) => [line.assignmentTitle, line.state, line.possible])).toEqual([
+      ["Loops", "waiting", 4],
+      ["Scope", "missing", 3],
+    ]);
+    expect(lines[0]).toMatchObject({ submissionId: "sub-a2" });
+    expect(lines[1]).toMatchObject({ submissionId: null });
+  });
+
+  it("adds an assignment's sections under one skill, and reaches a sub-skill's parent", () => {
+    const lines = skillOutstanding(
+      [pending("a1", ["guard"], "missing", 2), pending("a1", ["acc"], "missing", 1)],
+      groups,
+    );
+    const under = (skillId: string) => lines.filter((line) => line.skillId === skillId);
+    expect(under("py")).toEqual([expect.objectContaining({ possible: 3, sections: 2 })]);
+    expect(under("guard")).toEqual([expect.objectContaining({ possible: 2, sections: 1 })]);
+  });
+
+  it("lists work handed in before the class deadline as waiting", () => {
+    const lines = skillOutstanding([pending("a1", ["rt"], "early")], groups);
+    expect(lines.map((line) => line.state)).toEqual(["waiting"]);
+  });
+
+  it("leaves out extended work and tags outside the taxonomy", () => {
+    const lines = skillOutstanding(
+      [pending("a1", ["rt"], "extended"), pending("a2", ["elsewhere"], "missing")],
+      groups,
+    );
+    expect(lines).toEqual([]);
   });
 });
 

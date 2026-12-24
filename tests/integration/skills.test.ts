@@ -886,6 +886,108 @@ describe("what the Skills tabs read", () => {
     });
     // Nothing outstanding enters a graded figure.
     expect(fellow.figures[debugging]).toMatchObject({ earned: 0, possible: 0, sections: 0 });
+
+    // The record's skill page names the same work by assignment: both missing for the fellow, and
+    // the handed-in project pending for the other fellow, whose extended lab is left out.
+    const linesFor = async (studentId: string) =>
+      (
+        await asInstructor().programs.studentSkills({ programId: world.programId, studentId })
+      ).outstanding.filter((line) => line.skillId === debugging);
+    expect(
+      (await linesFor(ids.fellow)).map((line) => [
+        line.assignmentTitle,
+        line.state,
+        line.possible,
+        line.submissionId,
+      ]),
+    ).toEqual([
+      ["Integration Missing Work", "missing", 4, null],
+      ["Integration Extended Lab", "missing", 2, null],
+    ]);
+    const theirs = await linesFor(ids.other);
+    expect(theirs.map((line) => [line.assignmentTitle, line.state, line.possible])).toEqual([
+      ["Integration Missing Work", "waiting", 4],
+    ]);
+    expect(theirs[0]!.submissionId).not.toBeNull();
+  });
+
+  /*
+    Handed-in work with no new grade reads as pending on the record's skill page, before the class
+    deadline as well as after, while the Fellows grid still leaves early work out. A graded
+    submission handed in again keeps its released score and says a new one is on its way.
+  */
+  it("marks early hand-ins and resubmissions as pending on the record", async () => {
+    // A skill no other test here tags, so the lines below are this test's alone.
+    const edges = (await seededSkills(tx(), ["edge-case-reasoning"])).get("edge-case-reasoning")!;
+    const sections = [
+      {
+        grading: "manual" as const,
+        key: "edges",
+        label: "Edges",
+        pointValue: 3,
+        skillIds: [edges],
+      },
+    ];
+
+    const upcoming = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Early Hand-in",
+      pointValue: 3,
+      dueAt: new Date("2099-01-01T00:00:00Z"),
+      sections,
+    });
+    await makeSubmission(tx(), {
+      assignmentId: upcoming.id,
+      studentId: ids.other,
+      status: "SUBMITTED",
+    });
+
+    const revised = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Resubmitted",
+      pointValue: 3,
+      dueAt: new Date("2026-10-15T23:00:00Z"),
+      sections,
+    });
+    const resubmission = await makeSubmission(tx(), {
+      assignmentId: revised.id,
+      studentId: ids.other,
+      status: "GRADED",
+    });
+    await approve(tx(), {
+      submissionId: resubmission.id,
+      approvedById: world.instructorId,
+      approvedAt: new Date("2026-10-16T12:00:00Z"),
+      sections: [{ sectionType: "edges", skillIds: [edges], scoreEarned: 1, scorePossible: 3 }],
+    });
+    await tx().submission.update({
+      where: { id: resubmission.id },
+      data: { status: "RESUBMITTED" },
+    });
+
+    const record = await asInstructor().programs.studentSkills({
+      programId: world.programId,
+      studentId: ids.other,
+    });
+    expect(
+      record.outstanding
+        .filter((line) => line.skillId === edges)
+        .map((line) => [line.assignmentTitle, line.state]),
+    ).toEqual([["Integration Early Hand-in", "waiting"]]);
+    expect(
+      record.history
+        .filter((line) => line.skillId === edges)
+        .map((line) => [line.assignmentTitle, line.earned, line.regradePending]),
+    ).toEqual([["Integration Resubmitted", 1, true]]);
+
+    const grid = await asInstructor().programs.skills({
+      programId: world.programId,
+      cohort: "all",
+    });
+    const row = grid.fellows.find((fellow) => fellow.student.id === ids.other)!;
+    expect(row.outstanding[edges]).toBeUndefined();
   });
 });
 

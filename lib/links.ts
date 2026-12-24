@@ -182,6 +182,18 @@ export function programStudentHref(
 }
 
 /**
+ * One skill or sub-skill on a fellow's record: its figures, the assignments behind them, and its
+ * sub-skills. Beneath the Skills tab's segment, so the tab strip still shows Skills as open.
+ */
+export function programStudentSkillHref(
+  programId: string,
+  studentId: string,
+  skillId: string,
+): string {
+  return `${programStudentHref(programId, studentId, "skills")}/${skillId}`;
+}
+
+/**
  * One coaching session with one fellow: the check-in form, the goals agreed in the room, and the
  * strip showing what completing it will record. Under the fellow's record, because the record is
  * what both people are looking at while it is filled in.

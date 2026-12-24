@@ -141,6 +141,9 @@ export async function loadSkillEvidence(
         // round's.
         flags: [...draft.flags, ...section.flags],
         skillIds: section.skillIds,
+        // Approved once, and handed in again or being regraded since: the score is the last
+        // released one, and a newer one is on its way.
+        regradePending: handedIn(submission.status) && submission.status !== "GRADED",
       });
     }
   }
@@ -157,6 +160,9 @@ export async function loadSkillEvidence(
   );
   const outstanding: OutstandingSection[] = [];
   for (const assignment of assignments) {
+    // Never null, since the read asks for a due date; the check narrows the type for the lines.
+    const dueAt = assignment.dueAt;
+    if (dueAt === null) continue;
     const tagged = declaredUnits(assignment.scoredSections).filter(
       (unit) => unit.skillIds.length > 0,
     );
@@ -171,13 +177,15 @@ export async function loadSkillEvidence(
         /*
           Handed in with no approved round. GRADED is left out: work marked graded without a round,
           such as a task's verdict, is not waiting for anybody, and would read as waiting forever.
-          Only past the class deadline: work handed in early is not yet due from anybody else, and
-          counting it would stretch the points view's scale for the whole column.
+          Only past the class deadline is it `waiting`: work handed in early is not yet due from
+          anybody else, and counting it would stretch the points view's scale for the whole
+          column, so `outstandingFigures` skips `early`.
         */
         const graded = latestByHolder.has(submission.teamSubmissionId ?? submission.id);
-        const pastDue =
-          assignment.dueAt !== null && assignment.dueAt.getTime() < params.at.getTime();
-        if (!graded && submission.status !== "GRADED" && pastDue) state = "waiting";
+        const pastDue = dueAt.getTime() < params.at.getTime();
+        // Before the class deadline it is `early`, which the record lists as pending and the
+        // grid leaves out.
+        if (!graded && submission.status !== "GRADED") state = pastDue ? "waiting" : "early";
       } else if (assignment.dueAt !== null && assignment.dueAt.getTime() < params.at.getTime()) {
         // Past the class deadline and not missing, so the fellow's extension has not run out.
         state = "extended";
@@ -190,6 +198,11 @@ export async function loadSkillEvidence(
           state,
           pointValue: unit.pointValue,
           skillIds: unit.skillIds,
+          assignmentId: assignment.id,
+          assignmentTitle: assignment.title,
+          courseId: assignment.courseId,
+          dueAt,
+          submissionId: submission?.id ?? null,
         });
       }
     }
