@@ -149,7 +149,7 @@
 <p><strong>Each competency says which fellowships it is offered to.</strong> The competencies about how somebody works and learns are usually offered to both the software engineering and the data analytics fellowships, and a technical group to one of them — so what the two share is written once rather than kept twice and left to drift apart. A fellow is shown their own programme&#39;s discipline and nothing else, and a competency group left empty by that is not shown at all.</p>
 <p><strong>Editing this cannot damage a goal.</strong> A goal copies its entry&#39;s wording the moment it is set and never reads it back, so rewording an entry, moving it, or deleting the whole competency leaves every goal already written exactly as its author wrote it. That is why deleting asks for no confirmation beyond the click: there is nothing of anybody else&#39;s to lose.</p>
 <p>The one refusal is a <strong>competency group that still holds competencies</strong>, which says how many and asks you to move or delete them first.</p>
-<h3 id="writing-the-skills-taxonomies">Writing the skills taxonomies</h3><nav class="in-section" aria-label="In this section"><p>In this section</p><ul><li><a href="#adding-renaming-and-moving-skills">Adding, renaming and moving skills</a></li><li><a href="#deleting-a-skill-or-a-group">Deleting a skill or a group</a></li></ul></nav>
+<h3 id="writing-the-skills-taxonomies">Writing the skills taxonomies</h3><nav class="in-section" aria-label="In this section"><p>In this section</p><ul><li><a href="#adding-renaming-and-moving-skills">Adding, renaming and moving skills</a></li><li><a href="#downloading-and-importing-skills-as-a-spreadsheet">Downloading and importing skills as a spreadsheet</a></li><li><a href="#deleting-a-skill-or-a-group">Deleting a skill or a group</a></li></ul></nav>
 <p><strong>Admin → Skills</strong> holds one taxonomy per fellowship: Software Engineering and Data Analytics. Each taxonomy is a list of groups — Technical Reasoning, Implementation, Verification and Quality Control, and so on — and under each group are the skills that an assignment&#39;s sections are tagged with. The lists were seeded from the taxonomy documents in the curriculum repository, and the Skills tabs read whatever is here.</p>
 <p>A skill can hold <strong>sub-skills</strong>, which name one thing a fellow does inside it: Python Programming holds &quot;Writing a guard clause&quot;, &quot;Writing an accumulator&quot; and about forty more. Each skill has:</p>
 <ul>
@@ -166,6 +166,23 @@
 </ul>
 <p>A move carries the skill&#39;s past scores with it, so they stop counting toward the parent and group it leaves and start counting toward the ones it joins. The form says which before you save. A skill that holds sub-skills cannot become a sub-skill, and moving it to another group takes its sub-skills along.</p>
 <p><strong>Editing this changes no grade.</strong> The tabs read scores from approved reports when they open, so renaming a skill renames it on every tab at once.</p>
+<h4 id="downloading-and-importing-skills-as-a-spreadsheet">Downloading and importing skills as a spreadsheet</h4>
+<p><strong>Download CSV</strong> on a taxonomy&#39;s tab saves its skills as a spreadsheet file, one row per skill, with each sub-skill on the row after its skill. The file has five columns:</p>
+<ul>
+<li><strong>Group</strong>, the group the skill sits in</li>
+<li><strong>Name</strong></li>
+<li><strong>Canonical id</strong></li>
+<li><strong>Parent canonical id</strong>, which is blank for a skill and holds its skill&#39;s canonical id for a sub-skill</li>
+<li><strong>Definition</strong>, which may be blank</li>
+</ul>
+<p><strong>Import CSV</strong> reads a file in the same shape into the tab it is opened on, so the quickest way to change many skills at once is to download the file, edit it in a spreadsheet, and import it back. The dialog repeats what each column holds and shows an example. What each row does depends on its canonical id:</p>
+<ul>
+<li>A row with a new canonical id adds a skill at the end of its group, or a sub-skill at the end of its parent&#39;s.</li>
+<li>A row with a canonical id already in the taxonomy changes that skill to match the row, including moving it to another group or parent.</li>
+<li>A group the taxonomy does not have yet is added.</li>
+<li>A skill the file leaves out stays as it is. Importing never deletes anything.</li>
+</ul>
+<p>Before anything is written, the dialog shows what the import adds and changes, and names every moved skill whose past scores will count toward a different group or parent. If any row breaks a rule, such as a repeated canonical id or a sub-skill in a different group from its parent, the dialog lists each problem by row number and nothing is imported until the file is fixed.</p>
 <h4 id="deleting-a-skill-or-a-group">Deleting a skill or a group</h4>
 <p>The trash icon asks before it deletes. A skill that holds sub-skills is deleted only after its sub-skills are.</p>
 <p>A skill that an assignment&#39;s section names cannot be deleted until that section is tagged with something else, because deleting it would silently drop every fellow&#39;s scores on that section from the tabs. The screen says which assignments, and how many. A group is deleted only once it is empty.</p>

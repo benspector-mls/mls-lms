@@ -1110,6 +1110,79 @@ describe("who may write the taxonomies", () => {
   });
 
   // Deleting it would drop every section tagged with it from the tabs without anybody deciding to.
+  it("imports a CSV's rows: adds groups and skills, changes existing ones, writes nothing on a problem", async () => {
+    const admin = createCaller(tx(), adminId);
+    const swe = () => admin.skills.all().then((all) => all.find((t) => t.id === taxonomyId)!);
+    const row = (
+      at: number,
+      fields: { group: string; name: string; canonicalId: string; parentCanonicalId?: string },
+    ) => ({ row: at, parentCanonicalId: "", definition: "", ...fields });
+
+    const first = await admin.skills.importCsv({
+      taxonomyId,
+      rows: [
+        row(2, { group: "Import Group", name: "Import Parent", canonicalId: "import-parent" }),
+        row(3, {
+          group: "Import Group",
+          name: "Import Child",
+          canonicalId: "import-child",
+          parentCanonicalId: "import-parent",
+        }),
+      ],
+    });
+    expect(first).toEqual({ groupsAdded: 1, added: 2, changed: 0 });
+    const imported = (await swe()).groups.find((g) => g.name === "Import Group")!;
+    expect(imported.skills).toEqual([
+      expect.objectContaining({
+        canonicalId: "import-parent",
+        subSkills: [expect.objectContaining({ canonicalId: "import-child" })],
+      }),
+    ]);
+
+    // Moving the parent to another group takes the child the file leaves out with it.
+    const target = (await swe()).groups[0]!;
+    const second = await admin.skills.importCsv({
+      taxonomyId,
+      rows: [
+        row(2, { group: target.name, name: "Import Parent Renamed", canonicalId: "import-parent" }),
+      ],
+    });
+    expect(second).toEqual({ groupsAdded: 0, added: 0, changed: 1 });
+    const moved = (await swe()).groups.find((g) => g.id === target.id)!.skills.at(-1)!;
+    expect(moved).toMatchObject({ name: "Import Parent Renamed", groupId: target.id });
+    expect(moved.subSkills).toEqual([expect.objectContaining({ groupId: target.id })]);
+
+    // A row that breaks a rule refuses the whole file, so the valid row beside it is not written.
+    const before = await swe();
+    expect(
+      await refusal(() =>
+        admin.skills.importCsv({
+          taxonomyId,
+          rows: [
+            row(2, { group: target.name, name: "Never Written", canonicalId: "never-written" }),
+            row(3, {
+              group: "Import Group",
+              name: "Wrong Group",
+              canonicalId: "wrong-group",
+              parentCanonicalId: "import-parent",
+            }),
+          ],
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(await swe()).toEqual(before);
+
+    const instructor = createCaller(tx(), world.instructorId);
+    expect(
+      await refusal(() =>
+        instructor.skills.importCsv({
+          taxonomyId,
+          rows: [row(2, { group: "No", name: "No", canonicalId: "no" })],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
   it("refuses to delete a skill an assignment's section names", async () => {
     const admin = createCaller(tx(), adminId);
     const seeded = await seededSkills(tx(), ["reading-a-traceback"]);

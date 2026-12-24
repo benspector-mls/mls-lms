@@ -131,6 +131,25 @@ A move carries the skill's past scores with it, so they stop counting toward the
 
 **Editing this changes no grade.** The tabs read scores from approved reports when they open, so renaming a skill renames it on every tab at once.
 
+#### Downloading and importing skills as a spreadsheet
+
+**Download CSV** on a taxonomy's tab saves its skills as a spreadsheet file, one row per skill, with each sub-skill on the row after its skill. The file has five columns:
+
+- **Group**, the group the skill sits in
+- **Name**
+- **Canonical id**
+- **Parent canonical id**, which is blank for a skill and holds its skill's canonical id for a sub-skill
+- **Definition**, which may be blank
+
+**Import CSV** reads a file in the same shape into the tab it is opened on, so the quickest way to change many skills at once is to download the file, edit it in a spreadsheet, and import it back. The dialog repeats what each column holds and shows an example. What each row does depends on its canonical id:
+
+- A row with a new canonical id adds a skill at the end of its group, or a sub-skill at the end of its parent's.
+- A row with a canonical id already in the taxonomy changes that skill to match the row, including moving it to another group or parent.
+- A group the taxonomy does not have yet is added.
+- A skill the file leaves out stays as it is. Importing never deletes anything.
+
+Before anything is written, the dialog shows what the import adds and changes, and names every moved skill whose past scores will count toward a different group or parent. If any row breaks a rule, such as a repeated canonical id or a sub-skill in a different group from its parent, the dialog lists each problem by row number and nothing is imported until the file is fixed.
+
 #### Deleting a skill or a group
 
 The trash icon asks before it deletes. A skill that holds sub-skills is deleted only after its sub-skills are.

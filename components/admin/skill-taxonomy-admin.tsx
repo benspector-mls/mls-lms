@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { SkillCsvImportDialog } from "@/components/admin/skill-csv-import-dialog";
 import { CodeSpans } from "@/components/code-spans";
+import { CsvDownload } from "@/components/csv-download";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +29,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerMutation } from "@/hooks/use-server-mutation";
+import { skillsCsv } from "@/lib/skills/csv";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -92,6 +95,7 @@ export function SkillTaxonomyAdmin({ taxonomies }: { taxonomies: Taxonomies }) {
 
 function TaxonomyPanel({ taxonomy }: { taxonomy: Taxonomy }) {
   const [adding, setAdding] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
   const held = taxonomy.groups.reduce((sum, group) => sum + group.skills.length, 0);
 
   return (
@@ -101,16 +105,32 @@ function TaxonomyPanel({ taxonomy }: { taxonomy: Taxonomy }) {
           {taxonomy.groups.length === 1 ? "1 group" : `${taxonomy.groups.length} groups`} ·{" "}
           {held === 1 ? "1 skill" : `${held} skills`}
         </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setAdding(true)}
-          data-icon="inline-start"
-        >
-          <Plus aria-hidden />
-          Add a group
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <CsvDownload
+            csv={() => skillsCsv(taxonomy)}
+            filename={`${slugOf(taxonomy.name)}-skills`}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setImporting(true)}
+            data-icon="inline-start"
+          >
+            <Upload aria-hidden />
+            Import CSV
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAdding(true)}
+            data-icon="inline-start"
+          >
+            <Plus aria-hidden />
+            Add a group
+          </Button>
+        </div>
       </div>
 
       {taxonomy.groups.length > 0 && (
@@ -122,6 +142,7 @@ function TaxonomyPanel({ taxonomy }: { taxonomy: Taxonomy }) {
       )}
 
       <AddGroupDialog taxonomyId={taxonomy.id} open={adding} onOpenChange={setAdding} />
+      <SkillCsvImportDialog taxonomy={taxonomy} open={importing} onOpenChange={setImporting} />
     </div>
   );
 }
@@ -836,9 +857,7 @@ function SkillForm({
       )}
 
       {notice !== null && (
-        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs">
-          {notice}
-        </p>
+        <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs">{notice}</p>
       )}
 
       <label className="flex flex-col gap-1 text-xs font-medium">

@@ -2,6 +2,14 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { inTransaction, type Tx } from "@/lib/prisma";
+import {
+  CANONICAL_ID_MAX,
+  CANONICAL_ID_PATTERN,
+  DEFINITION_MAX,
+  IMPORT_ROWS_MAX,
+  planSkillImport,
+  SKILL_NAME_MAX,
+} from "@/lib/skills/csv";
 
 import { adminProcedure, createTRPCRouter } from "../init";
 
@@ -28,9 +36,9 @@ const canonicalId = z
   .string()
   .trim()
   .min(1, "A canonical id is needed.")
-  .max(80)
+  .max(CANONICAL_ID_MAX)
   .regex(
-    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    CANONICAL_ID_PATTERN,
     "Lowercase letters, digits and hyphens only, like reading-a-traceback.",
   );
 
@@ -359,6 +367,209 @@ export const skillsRouter = createTRPCRouter({
       }
       await ctx.db.skill.delete({ where: { id: skill.id } });
       return { id: skill.id };
+    }),
+
+  /**
+   * Imports a CSV's rows into one taxonomy, all of them or none: the Import CSV dialog's write.
+   *
+   * The browser reads the file and sends its rows, and this procedure checks them again from the
+   * start. `planSkillImport` decides what happens to each row against the taxonomy as read inside
+   * the transaction: a new canonical id adds a skill at the end of its group or parent, in file
+   * order; a canonical id already in the taxonomy changes that skill to match its row; a group
+   * the taxonomy lacks is added at the end. Nothing is deleted. A skill moved to another group
+   * takes the sub-skills the file leaves out with it, as `saveSkill` does, and a moved skill goes
+   * to the end of its new list.
+   *
+   * Groups and new skills are each written with one statement, top-level skills before
+   * sub-skills so that a new sub-skill's new parent has an id. Changed skills are one statement
+   * each, and an unchanged row writes nothing, so importing back a file that was just downloaded
+   * does no work.
+   */
+  importCsv: adminProcedure
+    .input(
+      z.object({
+        taxonomyId: z.string().uuid(),
+        rows: z
+          .array(
+            z.object({
+              row: z.number().int().min(2),
+              group: z.string().max(SKILL_NAME_MAX * 2),
+              name: z.string().max(SKILL_NAME_MAX * 2),
+              canonicalId: z.string().max(CANONICAL_ID_MAX * 2),
+              parentCanonicalId: z.string().max(CANONICAL_ID_MAX * 2),
+              definition: z.string().max(DEFINITION_MAX * 2),
+            }),
+          )
+          .min(1)
+          .max(IMPORT_ROWS_MAX),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const rows = input.rows.map((row) => ({
+        row: row.row,
+        group: row.group.trim(),
+        name: row.name.trim(),
+        canonicalId: row.canonicalId.trim(),
+        parentCanonicalId: row.parentCanonicalId.trim(),
+        definition: row.definition.trim(),
+      }));
+
+      return inTransaction(ctx.db, async (tx) => {
+        const taxonomy = await tx.skillTaxonomy.findUnique({
+          where: { id: input.taxonomyId },
+          select: {
+            id: true,
+            groups: {
+              orderBy: { position: "asc" },
+              select: {
+                id: true,
+                name: true,
+                position: true,
+                skills: {
+                  where: { parentSkillId: null },
+                  orderBy: { position: "asc" },
+                  select: {
+                    ...skillSelect,
+                    position: true,
+                    subSkills: {
+                      orderBy: { position: "asc" },
+                      select: { ...skillSelect, position: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
+        if (!taxonomy) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "That taxonomy does not exist." });
+        }
+
+        const { problems, plan } = planSkillImport(taxonomy, rows);
+        if (plan === null) {
+          const shown = problems
+            .slice(0, 3)
+            .map((entry) => `Row ${entry.row}: ${entry.reason}`)
+            .join(" ");
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              problems.length > 3 ? `${shown} And ${problems.length - 3} more problems.` : shown,
+          });
+        }
+
+        // Ids by group name and by canonical id, filled in as rows are written.
+        const groupIds = new Map(taxonomy.groups.map((group) => [group.name, group.id]));
+        const skillIds = new Map<string, string>();
+        const before = new Map<string, { groupId: string; parentSkillId: string | null }>();
+        /*
+          The next free position in each list. A skill's list is its group, and a sub-skill's is
+          its parent, since a sub-skill moves with its parent when the parent changes group.
+        */
+        const nextFree = new Map<string, number>();
+        const listKey = (groupId: string, parentSkillId: string | null) =>
+          parentSkillId ?? `group:${groupId}`;
+        const take = (groupId: string, parentSkillId: string | null) => {
+          const key = listKey(groupId, parentSkillId);
+          const position = nextFree.get(key) ?? 0;
+          nextFree.set(key, position + 1);
+          return position;
+        };
+        const occupy = (groupId: string, parentSkillId: string | null, position: number) => {
+          const key = listKey(groupId, parentSkillId);
+          nextFree.set(key, Math.max(nextFree.get(key) ?? 0, position + 1));
+        };
+        for (const group of taxonomy.groups) {
+          for (const skill of group.skills) {
+            skillIds.set(skill.canonicalId, skill.id);
+            before.set(skill.id, { groupId: group.id, parentSkillId: null });
+            occupy(group.id, null, skill.position);
+            for (const sub of skill.subSkills) {
+              skillIds.set(sub.canonicalId, sub.id);
+              before.set(sub.id, { groupId: group.id, parentSkillId: skill.id });
+              occupy(group.id, skill.id, sub.position);
+            }
+          }
+        }
+
+        if (plan.newGroups.length > 0) {
+          const lastGroup = taxonomy.groups[taxonomy.groups.length - 1];
+          const firstPosition = lastGroup === undefined ? 0 : lastGroup.position + 1;
+          const created = await tx.skillGroup.createManyAndReturn({
+            data: plan.newGroups.map((groupName, index) => ({
+              taxonomyId: taxonomy.id,
+              name: groupName,
+              position: firstPosition + index,
+            })),
+            select: { id: true, name: true },
+          });
+          for (const group of created) groupIds.set(group.name, group.id);
+        }
+
+        const changedByRow = new Map(plan.changed.map((change) => [change.row.row, change]));
+        const addedRows = new Set(plan.added.map((row) => row.row));
+
+        // Top-level skills first, so that every parent has an id before its sub-skills are written.
+        for (const topLevel of [true, false]) {
+          const toCreate = plan.added.filter((row) => (row.parentCanonicalId === "") === topLevel);
+          if (toCreate.length > 0) {
+            const created = await tx.skill.createManyAndReturn({
+              data: toCreate.map((row) => {
+                const groupId = groupIds.get(row.group)!;
+                const parentSkillId = topLevel ? null : skillIds.get(row.parentCanonicalId)!;
+                return {
+                  taxonomyId: taxonomy.id,
+                  groupId,
+                  parentSkillId,
+                  canonicalId: row.canonicalId,
+                  name: row.name,
+                  definition: row.definition,
+                  position: take(groupId, parentSkillId),
+                };
+              }),
+              select: { id: true, canonicalId: true },
+            });
+            for (const skill of created) skillIds.set(skill.canonicalId, skill.id);
+          }
+
+          for (const row of rows) {
+            if ((row.parentCanonicalId === "") !== topLevel || addedRows.has(row.row)) continue;
+            const change = changedByRow.get(row.row);
+            if (!change) continue;
+
+            const groupId = groupIds.get(row.group)!;
+            const parentSkillId = topLevel ? null : skillIds.get(row.parentCanonicalId)!;
+            const was = before.get(change.skillId)!;
+            const moved = topLevel
+              ? was.groupId !== groupId || was.parentSkillId !== null
+              : was.parentSkillId !== parentSkillId;
+
+            if (topLevel && was.groupId !== groupId) {
+              await tx.skill.updateMany({
+                where: { parentSkillId: change.skillId },
+                data: { groupId },
+              });
+            }
+            await tx.skill.update({
+              where: { id: change.skillId },
+              data: {
+                name: row.name,
+                definition: row.definition,
+                groupId,
+                parentSkillId,
+                ...(moved ? { position: take(groupId, parentSkillId) } : {}),
+              },
+              select: { id: true },
+            });
+          }
+        }
+
+        return {
+          groupsAdded: plan.newGroups.length,
+          added: plan.added.length,
+          changed: plan.changed.length,
+        };
+      });
     }),
 });
 
