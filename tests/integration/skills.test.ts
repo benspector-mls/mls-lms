@@ -989,6 +989,84 @@ describe("what the Skills tabs read", () => {
     const row = grid.fellows.find((fellow) => fellow.student.id === ids.other)!;
     expect(row.outstanding[edges]).toBeUndefined();
   });
+
+  /*
+    The skill's page under Fellows → Skills: a column per section the skill is tagged on, each
+    fellow's scores in them or the assignment's state, and a Total that is the grid's figure.
+  */
+  it("reads one skill's sections for every fellow, with the grid's figure as the Total", async () => {
+    // A skill no other test here tags, so the columns below are this test's alone.
+    const testing = (await seededSkills(tx(), ["testing-strategy"])).get("testing-strategy")!;
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Breakdown",
+      pointValue: 6,
+      dueAt: new Date("2026-10-20T23:00:00Z"),
+      sections: [
+        { grading: "manual", key: "first", label: "First", pointValue: 4, skillIds: [testing] },
+        { grading: "manual", key: "second", label: "Second", pointValue: 2, skillIds: [testing] },
+        { grading: "manual", key: "other", label: "Other", pointValue: 3 },
+      ],
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: ids.other,
+      status: "GRADED",
+    });
+    await approve(tx(), {
+      submissionId: submission.id,
+      approvedById: world.instructorId,
+      approvedAt: new Date("2026-10-21T12:00:00Z"),
+      sections: [
+        { sectionType: "first", skillId: testing, scoreEarned: 3, scorePossible: 4 },
+        { sectionType: "second", skillId: testing, scoreEarned: 2, scorePossible: 2 },
+        { sectionType: "other", scoreEarned: 1, scorePossible: 3 },
+      ],
+    });
+
+    const data = (await asInstructor().programs.skillBreakdown({
+      programId: world.programId,
+      cohort: "all",
+      skillId: testing,
+    }))!;
+    expect(data.skill).toMatchObject({ id: testing, parent: null });
+    const column = data.assignments.find((candidate) => candidate.id === assignment.id)!;
+    expect(
+      column.sections.map((section) => [section.key, section.label, section.possible]),
+    ).toEqual([
+      ["first", "First", 4],
+      ["second", "Second", 2],
+    ]);
+
+    const rowOf = (studentId: string) =>
+      data.fellows.find((fellow) => fellow.student.id === studentId)!;
+    expect(rowOf(ids.other).cells[assignment.id]).toEqual({
+      state: "graded",
+      submissionId: submission.id,
+      scores: { first: 3, second: 2 },
+    });
+    expect(rowOf(ids.fellow).cells[assignment.id]).toMatchObject({ state: "missing" });
+
+    // The Total is the fellow's cell on the Skills grid.
+    const grid = await asInstructor().programs.skills({
+      programId: world.programId,
+      cohort: "all",
+    });
+    const gridRow = grid.fellows.find((fellow) => fellow.student.id === ids.other)!;
+    expect(rowOf(ids.other).figure).toEqual(gridRow.figures[testing]);
+    expect(rowOf(ids.fellow).outstanding).toEqual(
+      grid.fellows.find((fellow) => fellow.student.id === ids.fellow)!.outstanding[testing],
+    );
+
+    expect(
+      await asInstructor().programs.skillBreakdown({
+        programId: world.programId,
+        cohort: "all",
+        skillId: world.instructorId,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("who may write the taxonomies", () => {

@@ -141,6 +141,15 @@ export function fellowsHref(programId: string, tab: FellowsTab = "roster"): stri
 }
 
 /**
+ * One skill or sub-skill across the roster: every fellow's figure for it and their work on each
+ * assignment section behind it. Beneath the Skills tab's segment, so the tab strip still shows
+ * Skills as open. A caller carries `?cohort=` on, as the tab links do.
+ */
+export function fellowsSkillHref(programId: string, skillId: string): string {
+  return `${fellowsHref(programId, "skills")}/${skillId}`;
+}
+
+/**
  * The program's GCF results: every fellow's sittings, the import from CodeSignal, and a sitting
  * recorded by hand. Only a program that asks for the GCF offers it; see `GcfRequirement`.
  */

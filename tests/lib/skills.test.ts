@@ -3,8 +3,10 @@ import {
   outstandingFigures,
   skillFigures,
   skillHistory,
+  skillBreakdown,
   skillOutstanding,
   skillShare,
+  type SkillAssignment,
   WRITING_SKILL,
   type OutstandingSection,
   type SkillEvidence,
@@ -56,6 +58,8 @@ const base = {
   submissionId: "sub-1",
   dueAt: new Date("2026-09-10T00:00:00Z"),
   sectionType: "Reflection",
+  sectionKey: "q1" as string | null,
+  label: "Question 1" as string | null,
   flags: [] as string[],
   regradePending: false,
 };
@@ -342,6 +346,119 @@ describe("skillOutstanding", () => {
       groups,
     );
     expect(lines).toEqual([]);
+  });
+});
+
+describe("skillBreakdown", () => {
+  const assignment = (
+    id: string,
+    due: string,
+    sections: SkillAssignment["sections"],
+  ): SkillAssignment => ({
+    id,
+    title: id === "a1" ? "Loops" : "Scope",
+    courseId: "course",
+    dueAt: new Date(due),
+    sections,
+  });
+  const loops = assignment("a1", "2026-09-10T00:00:00Z", [
+    { key: "q1", label: "Question 1", pointValue: 3, skillIds: ["guard"] },
+    { key: "q2", label: "Question 2", pointValue: 2, skillIds: ["rt"] },
+  ]);
+  const scope = assignment("a2", "2026-09-03T00:00:00Z", [
+    { key: "s1", label: "Scope", pointValue: 4, skillIds: ["py"] },
+  ]);
+  const missing = (studentId: string, assignmentId: string): OutstandingSection => ({
+    studentId,
+    state: "missing",
+    pointValue: 4,
+    skillIds: ["py"],
+    assignmentId,
+    assignmentTitle: "Scope",
+    courseId: "course",
+    dueAt: new Date("2026-09-03T00:00:00Z"),
+    submissionId: null,
+  });
+
+  it("lists the sections that reach the skill, oldest assignment first, with their sub-skill tags", () => {
+    const result = skillBreakdown(
+      "py",
+      groups,
+      [loops, scope],
+      [section("guard", 2)],
+      [missing("s2", "a2")],
+    );
+    expect(result.assignments.map((a) => [a.title, a.sections.map((s) => s.key)])).toEqual([
+      ["Scope", ["s1"]],
+      ["Loops", ["q1"]],
+    ]);
+    expect(result.assignments[1]!.sections[0]).toMatchObject({
+      possible: 3,
+      subSkillIds: ["guard"],
+    });
+  });
+
+  it("gives each fellow's scores by section key, and the assignment's state where nothing is graded", () => {
+    const result = skillBreakdown(
+      "py",
+      groups,
+      [loops, scope],
+      [section("guard", 2)],
+      [missing("s2", "a2")],
+    );
+    expect(result.cells.s?.a1).toEqual({
+      state: "graded",
+      submissionId: "sub-1",
+      scores: { q1: 2 },
+    });
+    expect(result.cells.s2?.a2).toMatchObject({ state: "missing", submissionId: null });
+  });
+
+  it("keeps a column for a section a round was graded under that the assignment no longer tags", () => {
+    const retagged = { ...section("py", 1, 2), sectionKey: "old", label: "Old question" };
+    const result = skillBreakdown("py", groups, [loops], [retagged], []);
+    expect(result.assignments[0]!.sections.map((s) => [s.key, s.label, s.possible])).toEqual([
+      ["q1", "Question 1", 3],
+      ["old", "Old question", 2],
+    ]);
+  });
+
+  it("places a round written before keys under the declared section it matches", () => {
+    const unkeyed = {
+      ...section("guard", 2),
+      sectionKey: null,
+      label: null,
+      sectionType: "Question 1",
+    };
+    const result = skillBreakdown("py", groups, [loops], [unkeyed], []);
+    expect(result.assignments[0]!.sections.map((s) => s.key)).toEqual(["q1"]);
+    expect(result.cells.s?.a1?.scores).toEqual({ q1: 2 });
+  });
+
+  it("keeps two sections of one type from one round apart", () => {
+    const unkeyed = (earned: number) => ({
+      ...section("py", earned),
+      assignmentId: "a2",
+      sectionKey: null,
+      label: null,
+      sectionType: "short_response",
+    });
+    const result = skillBreakdown("py", groups, [scope], [unkeyed(3), unkeyed(1)], [], (type) =>
+      type === "short_response" ? "Short response" : type,
+    );
+    expect(result.assignments[0]!.sections.map((s) => [s.key, s.label])).toEqual([
+      ["s1", "Scope"],
+      ["type:short_response", "Short response"],
+      ["type:short_response:2", "Short response"],
+    ]);
+    expect(result.cells.s?.a2?.scores).toEqual({
+      "type:short_response": 3,
+      "type:short_response:2": 1,
+    });
+  });
+
+  it("leaves out an assignment with nothing to show for anybody", () => {
+    expect(skillBreakdown("py", groups, [loops, scope], [], []).assignments).toEqual([]);
   });
 });
 

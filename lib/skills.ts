@@ -43,6 +43,10 @@ export type SkillEvidence = {
   /** The class deadline, which orders the record's history. */
   dueAt: Date;
   sectionType: string;
+  /** The declared section's key when the round was graded; null on a round written before keys. */
+  sectionKey: string | null;
+  /** The declared section's label when the round was graded, such as "Question 1: is_even". */
+  label: string | null;
   /** The instructor's score where they edited, otherwise the model's. */
   scoreEarned: number | null;
   scorePossible: number | null;
@@ -426,6 +430,167 @@ export function skillOutstanding(
     (a, b) =>
       a.dueAt.getTime() - b.dueAt.getTime() || a.assignmentTitle.localeCompare(b.assignmentTitle),
   );
+}
+
+/** An assignment as the loader read it, with the sections it declares now. */
+export type SkillAssignment = {
+  id: string;
+  title: string;
+  courseId: string;
+  dueAt: Date;
+  sections: { key: string; label: string; pointValue: number; skillIds: string[] }[];
+};
+
+/** One section column of a skill's breakdown. */
+export type BreakdownSection = {
+  key: string;
+  label: string;
+  possible: number;
+  /** The sub-skills of the skill the section is tagged with, for the heading's tag line. */
+  subSkillIds: string[];
+};
+
+/**
+ * One fellow's work on one assignment of a breakdown. `graded` carries a score per section key,
+ * null where the round left a section unscored; the other states are the assignment's, from the
+ * same reads as the record's skill page.
+ */
+export type BreakdownCell = {
+  state: "graded" | "missing" | "waiting" | "extended";
+  submissionId: string | null;
+  scores: Record<string, number | null>;
+};
+
+/**
+ * Every assignment with a section that counts toward one skill, and each fellow's work on each.
+ *
+ * **The columns.** A section counts when the assignment tags it with the skill now, or when a
+ * graded round tagged it so: the declaration gives a column to work nobody has been graded in
+ * yet, and the round keeps a re-tagged section's old scores visible, which is also what the
+ * skill's figure counts. A skill's own page counts its sub-skills' sections too, by the roll-up
+ * every figure follows. An assignment with nothing graded, missing, pending or extended for anyone
+ * on the roster is left out, since its column would be dashes. Oldest due date first.
+ *
+ * **The cells.** A graded submission's scores by section key; otherwise the assignment's state
+ * for that fellow. Work handed in before the deadline reads as waiting, as it does on the record.
+ */
+export function skillBreakdown(
+  skillId: string,
+  groups: SkillTree,
+  assignments: readonly SkillAssignment[],
+  evidence: readonly SkillEvidence[],
+  outstanding: readonly OutstandingSection[],
+  /** Words for a section type, for a section graded before rounds stored a label. */
+  labelOf: (sectionType: string) => string = (sectionType) => sectionType,
+): {
+  assignments: (Omit<SkillAssignment, "sections"> & { sections: BreakdownSection[] })[];
+  /** By student id, then assignment id. An absent entry is work with nothing to show yet. */
+  cells: Record<string, Record<string, BreakdownCell>>;
+} {
+  const places = placesIn(groups);
+  const reaches = (skillIds: readonly string[]) => tagsToward(skillIds, places).skills.has(skillId);
+  const subSkillIds = new Set(
+    groups
+      .flatMap((group) =>
+        group.skills.filter((skill) => skill.id === skillId).flatMap((skill) => skill.subSkills),
+      )
+      .map((sub) => sub.id),
+  );
+  const subSkillsOf = (skillIds: readonly string[]) => skillIds.filter((id) => subSkillIds.has(id));
+  const declaredOf = new Map(assignments.map((assignment) => [assignment.id, assignment.sections]));
+  const counted = evidence.filter((item) => reaches(item.skillIds));
+
+  /*
+    Each graded section's column key. A round written before sections had keys is matched to a
+    declared section by what it held instead — the declared label for a hand-graded section, the
+    type for a generated one — taking each declared section once per round, so two sections of
+    one type do not land on one key. What matches nothing gets a key of its own, numbered where a
+    round holds the same type twice, so one question is never drawn twice and none is lost.
+  */
+  const keyByItem = new Map<SkillEvidence, string>();
+  const usedByRound = new Map<string, Set<string>>();
+  for (const item of counted) {
+    const round = `${item.studentId}|${item.assignmentId}`;
+    const used = usedByRound.get(round) ?? new Set<string>();
+    usedByRound.set(round, used);
+    let key =
+      item.sectionKey ??
+      declaredOf
+        .get(item.assignmentId)
+        ?.find(
+          (section) =>
+            !used.has(section.key) &&
+            (section.label === item.label ||
+              section.label === item.sectionType ||
+              section.key === item.sectionType),
+        )?.key ??
+      null;
+    if (key === null) {
+      key = `type:${item.sectionType}`;
+      for (let n = 2; used.has(key); n += 1) key = `type:${item.sectionType}:${n}`;
+    }
+    used.add(key);
+    keyByItem.set(item, key);
+  }
+
+  const cells: Record<string, Record<string, BreakdownCell>> = {};
+  const cellFor = (studentId: string, assignmentId: string, cell: BreakdownCell) => {
+    cells[studentId] ??= {};
+    cells[studentId][assignmentId] ??= cell;
+    return cells[studentId][assignmentId];
+  };
+
+  for (const item of counted) {
+    const cell = cellFor(item.studentId, item.assignmentId, {
+      state: "graded",
+      submissionId: item.submissionId,
+      scores: {},
+    });
+    cell.scores[keyByItem.get(item)!] = item.scoreEarned;
+  }
+  for (const section of outstanding) {
+    if (!reaches(section.skillIds)) continue;
+    cellFor(section.studentId, section.assignmentId, {
+      state:
+        section.state === "missing"
+          ? "missing"
+          : section.state === "extended"
+            ? "extended"
+            : "waiting",
+      submissionId: section.submissionId,
+      scores: {},
+    });
+  }
+
+  const shown = [...assignments]
+    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.title.localeCompare(b.title))
+    .flatMap((assignment) => {
+      const sections: BreakdownSection[] = assignment.sections
+        .filter((section) => reaches(section.skillIds))
+        .map((section) => ({
+          key: section.key,
+          label: section.label,
+          possible: section.pointValue,
+          subSkillIds: subSkillsOf(section.skillIds),
+        }));
+      // A section a round was graded under that the assignment no longer tags or declares.
+      for (const item of counted) {
+        if (item.assignmentId !== assignment.id) continue;
+        const key = keyByItem.get(item)!;
+        if (sections.some((section) => section.key === key)) continue;
+        sections.push({
+          key,
+          label: item.label ?? labelOf(item.sectionType),
+          possible: item.scorePossible ?? 0,
+          subSkillIds: subSkillsOf(item.skillIds),
+        });
+      }
+      const anyCell = Object.values(cells).some((byAssignment) => assignment.id in byAssignment);
+      if (sections.length === 0 || !anyCell) return [];
+      return [{ ...assignment, sections }];
+    });
+
+  return { assignments: shown, cells };
 }
 
 /** Earned over possible, or null with nothing behind it. */

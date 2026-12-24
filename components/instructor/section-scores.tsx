@@ -274,7 +274,7 @@ function Figure({ value, share }: { value: number | null; share: number | null }
  * One column of scores as the Average and Distribution rows read it: every fellow with a score
  * there, as a dot of one color, placed between 0 and the points the column is out of.
  */
-function scoreColumn(key: string, scores: readonly number[], outOf: number): SummaryColumn {
+export function scoreColumn(key: string, scores: readonly number[], outOf: number): SummaryColumn {
   const countByScore = new Map<number, number>();
   for (const score of scores) countByScore.set(score, (countByScore.get(score) ?? 0) + 1);
   const summary = [...countByScore.entries()]
@@ -296,6 +296,6 @@ function scoreColumn(key: string, scores: readonly number[], outOf: number): Sum
 }
 
 /** A score or an average to one decimal place, with no trailing zero: 2.5, 3, 0.3. */
-function points(value: number): string {
+export function points(value: number): string {
   return String(Math.round(value * 10) / 10);
 }

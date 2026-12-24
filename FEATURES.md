@@ -255,6 +255,7 @@ The roster has no Sort button, and each of its tables is sorted by its own headi
 - a check's attempts page
 - the GCF screen
 - an assignment's section scores
+- a skill's page under Fellows → Skills, with the assignments that are open
 
 The file has one column for each column on the screen. Where a heading spans several columns, each column's name joins every heading above it, such as "Group – Skill – Total" on the Skills tab. A cell holds the figure you see, without the smaller figure beside or beneath it, so a column can be sorted and summed. Colors and arrows do not carry into a spreadsheet. An **Average** or **Median** row above the fellows is kept, and a **Distribution** row is left out, because a picture has no figure to put in a spreadsheet. A name carries "(test student)" after it for a test student, the roster gives each fellow as `Name <email>`, and a check's Submitted column gives the full date and time rather than "3 days ago". The file name ends in the day you downloaded it.
 
@@ -584,7 +585,8 @@ A column on the roster names each fellow's **cohort**, or says "No cohort" where
 - **Hover text.** Hold the pointer over a cell for what it leaves off: the graded points and how many sections are behind them, any missing work, work waiting for grading and work under an extension, the class median and its typical range, how far from the median the fellow sits, the other view's figure, and the proofreading count beside Technical Writing.
 - **Percent and Points.** The **Percent | Points** switch beside **Full screen** chooses the view. The choice is kept in the page's address, so a link can open either view.
 - **Full screen.** **Full screen**, above the grid, gives the grid the whole window, which helps once a group or skill is open.
-- **Sorting.** Press any column heading to sort the roster by its figure in the view shown, lowest first, then highest, then back to name order. A fellow with a dash in that column sorts last.
+- **Sorting.** Press a group's heading, or the arrows beside a skill's or sub-skill's name, to sort the roster by that column's figure in the view shown, lowest first, then highest, then back to name order. A fellow with a dash in that column sorts last.
+- **Opening one skill.** A skill's or sub-skill's name is a link to its own page, described under [One skill across the class](#one-skill-across-the-class).
 
 #### Percent and Points
 
@@ -637,6 +639,20 @@ Tagging a section later, or changing its tag, moves every fellow's figures for i
 #### Proofreading flagged
 
 **Proofreading flagged** counts the fellow's assignments with a section tagged Technical Writing whose report raised a spelling, grammar or rendering flag. It is a count rather than a score, because the rubric scores attention to detail as half of one writing band. On Fellows → Skills it is in the hover text of the Technical Writing cells and their group's, and on a fellow's own Skills tab it sits beneath those figures.
+
+#### One skill across the class
+
+**A skill's name on the grid opens that skill's page**, with the Skills tab still selected and the cohort picker keeping its choice. The page names the group the skill sits in, and for a sub-skill the skill it belongs to, which links to that skill's page. Beneath the definition, a box names the section with the lowest average and the one with the highest, and counts the work that is missing, waiting for a grade and under an extension.
+
+The table has a row per fellow and these columns:
+
+- **Total**: the fellow's figure for the skill, drawn exactly as the grid's Percent view draws it, with the same bar, color and hover text.
+- **One column per assignment** with a section tagged with the skill, oldest due date first. Its heading gives the due date, the title, and the number of sections and points, one line each. A title longer than the column scrolls sideways inside the heading, with the whole of it on hover, and the table scrolls sideways under the fellows' names. The column holds the points the assignment's sections gave the skill.
+- **One column per section**, once an assignment is opened with the double chevron beside its title. The assignment's heading then spans its sections, and each section's heading gives its label, its points and the sub-skill it is tagged with. **Open all** and **Close all** open or close every assignment at once.
+
+A section counts when the assignment tags it with the skill now, or when the round that graded it did, so the scores behind a re-tagged section stay visible. A skill's page counts the sections tagged with its sub-skills too. An assignment that nobody on the roster has been graded on, handed in or missed is left out.
+
+Each cell holds the fellow's score, which opens their report on that assignment; **Grade pending**, which opens the work they handed in; **Missing**; **Extended**; or a dash when there is nothing to show yet. **Average** and **Distribution** rows sit above the fellows, as on the section scores page, and follow whichever columns are open. Every heading sorts the roster, a fellow's name opens their own page for the skill, and **Download CSV** saves the table as it stands.
 
 #### One fellow's Skills tab
 

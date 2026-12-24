@@ -31,7 +31,7 @@ import {
   type ClassSpread,
   type Standing,
 } from "@/lib/class-spread";
-import { programStudentHref } from "@/lib/links";
+import { fellowsSkillHref, programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
 import { skillShare, WRITING_SKILL, type Outstanding, type SkillFigure } from "@/lib/skills";
 import { formatPercent } from "@/lib/status";
@@ -145,6 +145,12 @@ export function ProgramSkills({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const view: View = searchParams.get(VIEW_PARAM) === "points" ? "points" : "share";
+  // A skill's breakdown, carrying the chosen cohort so the page reads the same fellows.
+  const cohortParam = searchParams.get("cohort");
+  const skillHref = (skillId: string) =>
+    `${fellowsSkillHref(programId, skillId)}${
+      cohortParam ? `?cohort=${encodeURIComponent(cohortParam)}` : ""
+    }`;
 
   /*
     The address alone, without a navigation: the view only changes how figures already on the page
@@ -411,6 +417,7 @@ export function ProgramSkills({
                             what={`the sub-skills in ${skill.name}`}
                             className="bg-muted/30"
                             onToggle={() => toggle(skill.id)}
+                            href={skillHref(skill.id)}
                           />
                         ) : (
                           <LeafHead
@@ -420,6 +427,7 @@ export function ProgramSkills({
                             rowSpan={depth - 1}
                             sort={sort}
                             onSort={setSort}
+                            href={skillHref(skill.id)}
                             expand={
                               skill.subSkills.length > 0
                                 ? {
@@ -457,6 +465,7 @@ export function ProgramSkills({
                           rowSpan={1}
                           sort={sort}
                           onSort={setSort}
+                          href={skillHref(sub.id)}
                         />
                       )),
                     ])}
@@ -516,7 +525,7 @@ export function ProgramSkills({
 }
 
 /** The fill of a bar for each standing, and for a figure not compared with the class. */
-const STANDING_FILL: Record<Standing | "none", string> = {
+export const STANDING_FILL: Record<Standing | "none", string> = {
   outlier: "bg-red-500",
   behind: "bg-amber-400",
   expected: "bg-green-400",
@@ -608,7 +617,7 @@ function FigureBar({
 }
 
 /** One cell as the chosen view reads it. */
-type Reading = {
+export type Reading = {
   /** The figure drawn and compared: a share, or points earned. Null draws a dash. */
   value: number | null;
   /** Why the figure is left out of the comparison and drawn gray, or null when it is compared. */
@@ -631,7 +640,7 @@ function quarterOrMore(part: number, whole: number): boolean {
 }
 
 /** What a cell draws in each view, and whether it is compared with the class. */
-function readingOf(
+export function readingOf(
   view: View,
   figure: SkillFigure | undefined,
   outstanding: Outstanding | undefined,
@@ -721,7 +730,7 @@ function sectionsText(count: number): string {
  * Writing. The standing is also written out for a screen reader, so the color is never the only
  * way to know it.
  */
-function StandingCell({
+export function StandingCell({
   className,
   view,
   figure,
@@ -832,7 +841,7 @@ function StandingCell({
  * What a column's Distribution row says, in words: how many fellows sit in each standing, which
  * is what the colors say to a sighted reader.
  */
-function standingSummary(dots: readonly SummaryDot[], spread: ClassSpread | null): string {
+export function standingSummary(dots: readonly SummaryDot[], spread: ClassSpread | null): string {
   const counts = (Object.keys(STANDING_LABEL) as Standing[])
     .map((standing) => ({
       standing,
@@ -895,6 +904,7 @@ function LeafHead({
   sort,
   onSort,
   expand,
+  href,
 }: {
   column: Column;
   /** What the cell reads: the column's own name, or "Total" beneath a name that spans it. */
@@ -903,6 +913,11 @@ function LeafHead({
   sort: Sort | null;
   onSort: (sort: Sort | null) => void;
   expand?: { what: string; onToggle: () => void };
+  /**
+   * The skill's breakdown, for a skill or sub-skill column. The name becomes the link and the
+   * arrow beside it sorts, because a press on the name used to sort and now opens the page.
+   */
+  href?: string;
 }) {
   return (
     <TableHead
@@ -915,15 +930,35 @@ function LeafHead({
     >
       <span className="flex items-center justify-between gap-1">
         {/* "Total" sits beneath a heading that already shows the skill's definition. */}
-        <DefinitionTip definition={label === column.title ? column.definition : ""}>
-          <SortButton
-            label={label}
-            sortLabel={column.title}
-            sortKey={column.key}
-            sort={sort}
-            onSort={onSort}
-          />
-        </DefinitionTip>
+        {href ? (
+          <span className="flex min-w-0 items-center gap-1">
+            <DefinitionTip definition={column.definition}>
+              <Link
+                href={href}
+                className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground"
+              >
+                {label}
+              </Link>
+            </DefinitionTip>
+            <SortButton
+              label=""
+              sortLabel={column.title}
+              sortKey={column.key}
+              sort={sort}
+              onSort={onSort}
+            />
+          </span>
+        ) : (
+          <DefinitionTip definition={label === column.title ? column.definition : ""}>
+            <SortButton
+              label={label}
+              sortLabel={column.title}
+              sortKey={column.key}
+              sort={sort}
+              onSort={onSort}
+            />
+          </DefinitionTip>
+        )}
         {expand && <ExpandButton open={false} what={expand.what} onToggle={expand.onToggle} />}
       </span>
     </TableHead>
@@ -938,6 +973,7 @@ function SpanningHead({
   what,
   className,
   onToggle,
+  href,
 }: {
   title: string;
   /** The open skill's definition, shown on hovering its name. Empty for a group. */
@@ -946,6 +982,8 @@ function SpanningHead({
   what: string;
   className?: string;
   onToggle: () => void;
+  /** The open skill's breakdown; a group has none. */
+  href?: string;
 }) {
   return (
     <TableHead
@@ -963,7 +1001,16 @@ function SpanningHead({
         style={{ left: `${FELLOW_REM + 0.5}rem` }}
       >
         <DefinitionTip definition={definition}>
-          <span>{title}</span>
+          {href ? (
+            <Link
+              href={href}
+              className="underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground"
+            >
+              {title}
+            </Link>
+          ) : (
+            <span>{title}</span>
+          )}
         </DefinitionTip>
         <ExpandButton open what={what} onToggle={onToggle} />
       </span>
@@ -994,7 +1041,7 @@ function DefinitionTip({
   );
 }
 
-function ExpandButton({
+export function ExpandButton({
   open,
   what,
   onToggle,
@@ -1025,10 +1072,14 @@ function ExpandButton({
 // ===========================================================================
 
 /** A column key, or "name" for the fellow column, and which way. */
-type Sort = { key: string; direction: "asc" | "desc" };
+export type Sort = { key: string; direction: "asc" | "desc" };
 
 /** Empty cells last in either direction, since a reader sorting a column is reading its figures. */
-function compareValues(a: number | null, b: number | null, direction: Sort["direction"]): number {
+export function compareValues(
+  a: number | null,
+  b: number | null,
+  direction: Sort["direction"],
+): number {
   if (a === null && b === null) return 0;
   if (a === null) return 1;
   if (b === null) return -1;
@@ -1042,7 +1093,7 @@ function nextSort(current: Sort | null, key: string): Sort | null {
   return null;
 }
 
-function ariaSort(sort: Sort | null, key: string): "ascending" | "descending" | undefined {
+export function ariaSort(sort: Sort | null, key: string): "ascending" | "descending" | undefined {
   if (sort?.key !== key) return undefined;
   return sort.direction === "asc" ? "ascending" : "descending";
 }
@@ -1051,7 +1102,7 @@ function nameOf(fellow: Fellow): string {
   return displayNameOf(fellow.student, "Unnamed");
 }
 
-function SortButton({
+export function SortButton({
   label,
   sortLabel,
   sortKey,

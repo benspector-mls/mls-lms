@@ -3,7 +3,7 @@ import "server-only";
 import { declaredUnits } from "../assignments/spec";
 import { isMissing } from "../gradebook/summary";
 import type { Tx } from "../prisma";
-import type { OutstandingSection, SkillEvidence } from "../skills";
+import type { OutstandingSection, SkillAssignment, SkillEvidence } from "../skills";
 import { handedIn } from "../status";
 
 /**
@@ -38,8 +38,12 @@ import { handedIn } from "../status";
 export async function loadSkillEvidence(
   db: Tx,
   params: { programId: string; studentIds: readonly string[]; at: Date },
-): Promise<{ evidence: SkillEvidence[]; outstanding: OutstandingSection[] }> {
-  const nothing = { evidence: [], outstanding: [] };
+): Promise<{
+  evidence: SkillEvidence[];
+  outstanding: OutstandingSection[];
+  assignments: SkillAssignment[];
+}> {
+  const nothing = { evidence: [], outstanding: [], assignments: [] };
   if (params.studentIds.length === 0) return nothing;
 
   const assignments = await db.assignment.findMany({
@@ -104,6 +108,8 @@ export async function loadSkillEvidence(
             sections: {
               select: {
                 skillIds: true,
+                sectionKey: true,
+                label: true,
                 sectionType: true,
                 scoreEarned: true,
                 editedScoreEarned: true,
@@ -134,6 +140,8 @@ export async function loadSkillEvidence(
         // The mirror's own row for a teammate, which is the row the fellow's page lists.
         submissionId: submission.id,
         dueAt: assignment.dueAt,
+        sectionKey: section.sectionKey,
+        label: section.label,
         sectionType: section.sectionType,
         scoreEarned: section.editedScoreEarned ?? section.scoreEarned,
         scorePossible: section.scorePossible,
@@ -208,5 +216,28 @@ export async function loadSkillEvidence(
     }
   }
 
-  return { evidence, outstanding };
+  return {
+    evidence,
+    outstanding,
+    // Each assignment read, with the sections it declares now, so a page can draw a column for a
+    // section nobody has been graded in yet.
+    assignments: assignments.flatMap((assignment) =>
+      assignment.dueAt === null
+        ? []
+        : [
+            {
+              id: assignment.id,
+              title: assignment.title,
+              courseId: assignment.courseId,
+              dueAt: assignment.dueAt,
+              sections: declaredUnits(assignment.scoredSections).map((unit) => ({
+                key: unit.key,
+                label: unit.label,
+                pointValue: unit.pointValue,
+                skillIds: unit.skillIds,
+              })),
+            },
+          ],
+    ),
+  };
 }

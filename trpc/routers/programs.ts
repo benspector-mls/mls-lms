@@ -18,7 +18,13 @@ import {
 } from "@/lib/recent-window";
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
-import { outstandingFigures, skillFigures, skillHistory, skillOutstanding } from "@/lib/skills";
+import {
+  outstandingFigures,
+  skillBreakdown,
+  skillFigures,
+  skillHistory,
+  skillOutstanding,
+} from "@/lib/skills";
 import { loadSkillEvidence } from "@/lib/skills/evidence";
 import {
   completedTitle,
@@ -39,7 +45,7 @@ import {
   type VerdictEvent,
 } from "@/lib/programs/trajectory";
 import { isMissing } from "@/lib/gradebook/summary";
-import { handedIn } from "@/lib/status";
+import { handedIn, sectionLabel } from "@/lib/status";
 import { DISCIPLINES } from "@/lib/competencies";
 import { gcfReading } from "@/lib/gcf";
 import { newSessionSecret } from "@/lib/attendance/code";
@@ -998,6 +1004,104 @@ export const programsRouter = createTRPCRouter({
         history: skillHistory(evidence, groups),
         /** Missing and waiting assignments under each skill, which the skill page lists by name. */
         outstanding: skillOutstanding(outstanding, groups),
+      };
+    }),
+
+  /**
+   * One skill or sub-skill across the roster: each fellow's figure for it, and their work on every
+   * assignment section behind it.
+   *
+   * **The skill's page under Fellows → Skills.** The grid says where each fellow stands on a
+   * skill; this says which assignments and which sections put them there, so an instructor can
+   * find the section the class did worst on and the work a fellow has not handed in.
+   *
+   * **The same roster and the same figures as `skills`**: active, real fellows narrowed by the
+   * cohort picker, with each figure and its missing and waiting work from `skillFigures` and
+   * `outstandingFigures`, so a fellow's Total here is their cell on the grid. The columns and
+   * cells are `skillBreakdown` in lib/skills.ts, over the same reads. Null when the program's
+   * taxonomy has no skill with this id, which the page shows as not found.
+   */
+  skillBreakdown: programProcedure
+    .input(z.object({ cohort: cohortSelectionInput, skillId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const programId = input.programId;
+      const [program, enrollments] = await Promise.all([
+        ctx.db.program.findUniqueOrThrow({
+          where: { id: programId },
+          select: { discipline: true },
+        }),
+        ctx.db.enrollment.findMany({
+          where: {
+            ...enrollmentsIn(programId, parseCohortSelection(input.cohort)),
+            status: "ACTIVE",
+            student: { testStudentNumber: null },
+          },
+          select: { id: true, cohortId: true, student: { select: personSelect } },
+        }),
+      ]);
+      const groups = await loadTaxonomy(ctx.db, program.discipline);
+
+      let place: {
+        group: (typeof groups)[number];
+        parent: (typeof groups)[number]["skills"][number] | null;
+        skill: { id: string; name: string; definition: string; canonicalId: string };
+        subSkills: { id: string; name: string }[];
+      } | null = null;
+      for (const group of groups) {
+        for (const skill of group.skills) {
+          if (skill.id === input.skillId) {
+            place = { group, parent: null, skill, subSkills: skill.subSkills };
+          }
+          const sub = skill.subSkills.find((candidate) => candidate.id === input.skillId);
+          if (sub) place = { group, parent: skill, skill: sub, subSkills: [] };
+        }
+      }
+      if (place === null) return null;
+
+      const studentIds = enrollments.map((enrollment) => enrollment.student.id);
+      const { evidence, outstanding, assignments } = await loadSkillEvidence(ctx.db, {
+        programId,
+        studentIds,
+        at: new Date(),
+      });
+      const breakdown = skillBreakdown(
+        place.skill.id,
+        groups,
+        assignments,
+        evidence,
+        outstanding,
+        sectionLabel,
+      );
+
+      return {
+        skill: {
+          id: place.skill.id,
+          name: place.skill.name,
+          definition: place.skill.definition,
+          canonicalId: place.skill.canonicalId,
+          groupName: place.group.name,
+          parent: place.parent && { id: place.parent.id, name: place.parent.name },
+          subSkills: place.subSkills.map((sub) => ({ id: sub.id, name: sub.name })),
+        },
+        /** The columns: oldest due date first, each with its sections that count toward the skill. */
+        assignments: breakdown.assignments,
+        fellows: enrollments.map((enrollment) => {
+          const studentId = enrollment.student.id;
+          const own = evidence.filter((item) => item.studentId === studentId);
+          const behind = outstandingFigures(
+            outstanding.filter((item) => item.studentId === studentId),
+            groups,
+          );
+          return {
+            enrollmentId: enrollment.id,
+            cohortId: enrollment.cohortId,
+            student: enrollment.student,
+            figure: skillFigures(own, groups).skills.get(place.skill.id)!,
+            outstanding: behind.skills.get(place.skill.id) ?? null,
+            /** By assignment id. An absent assignment has nothing to show for this fellow yet. */
+            cells: breakdown.cells[studentId] ?? {},
+          };
+        }),
       };
     }),
 
