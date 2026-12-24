@@ -312,35 +312,56 @@ export function GradingQueue({
   // a row nobody has submitted. It counts under All, which is where the record is looked for.
 
   /*
-    A burst of confetti when the instructor releases the last submission in To do.
+    A burst of confetti when the instructor releases the last waiting submission of an assignment.
 
-    Only after an approval made in this sitting, and only in the assignment and cohort it was made
-    in. The count also reads zero when the page opens on finished work or when a cohort with nothing
-    outstanding is picked, and celebrating either would congratulate the instructor for work they
-    did not just do. `approvedIn` holds where the last approval was made, and picking another
-    cohort or assignment clears it.
+    On the ungraded list that happens once per assignment, as each one empties, rather than once
+    when the whole course is done. An instructor works that list an assignment at a time, and
+    finishing the course can take days, so a celebration saved for the end would rarely be seen.
 
-    Not while any report is still being written. A row whose report is generating is left out of
-    To do, so a batch running beside the instructor's approvals can make the count read zero while
-    work is still about to arrive in the list.
+    Only after an approval made in this sitting, and only for the assignments approvals were made
+    in. An assignment also has nothing waiting when the page opens on finished work or when a
+    cohort with nothing outstanding is picked, and celebrating either would congratulate the
+    instructor for work they did not just do. `approvedIn` holds the assignments approved in, with
+    the assignment and cohort the list was open on, and picking another cohort or assignment clears
+    it. It holds every assignment approved in rather than the last, because an instructor can
+    approve the last of one assignment and the first of the next before the refresh lands.
+
+    Not while any report for that assignment is still being written. A row whose report is
+    generating is left out of To do, so a batch running beside the instructor's approvals can leave
+    an assignment with nothing waiting while work is still about to arrive in it.
 
     The toast says the same thing in words, because canvas-confetti draws nothing for somebody
     whose system asks for reduced motion. The library is imported only at that moment, so nobody
     downloads it until there is something to celebrate.
   */
   const scope = `${assignment?.id ?? "ungraded"}:${cohorts.cohort}`;
-  const approvedIn = React.useRef<string | null>(null);
-  const stillGenerating = submissions.some((row) => row.bucket === "generating");
+  const approvedIn = React.useRef<{ scope: string; titles: Map<string, string> }>({
+    scope,
+    titles: new Map(),
+  });
+  // A row with any bucket is waiting for a grade or for its report, which `needsReview` and the
+  // generating bucket together cover.
+  const outstandingAssignmentIds = [
+    ...new Set(submissions.filter((row) => row.bucket !== null).map((row) => assignmentOf(row).id)),
+  ]
+    .sort()
+    .join(",");
   React.useEffect(() => {
-    if (approvedIn.current !== scope) {
-      approvedIn.current = null;
+    if (approvedIn.current.scope !== scope) {
+      approvedIn.current = { scope, titles: new Map() };
       return;
     }
-    if (counts.needs_review > 0 || stillGenerating) return;
-    approvedIn.current = null;
-    toast.success(
-      ungraded ? "Nothing is left to grade. Well done!" : "Nothing is left in To do. Well done!",
-    );
+    const outstanding = new Set(outstandingAssignmentIds.split(","));
+    const finished = [...approvedIn.current.titles].filter(([id]) => !outstanding.has(id));
+    if (finished.length === 0) return;
+    for (const [id, title] of finished) {
+      approvedIn.current.titles.delete(id);
+      toast.success(
+        ungraded
+          ? `Nothing is left to grade in ${title}. Well done!`
+          : "Nothing is left in To do. Well done!",
+      );
+    }
     void import("canvas-confetti").then(({ default: confetti }) =>
       confetti({
         particleCount: 150,
@@ -349,7 +370,7 @@ export function GradingQueue({
         disableForReducedMotion: true,
       }),
     );
-  }, [scope, counts.needs_review, stillGenerating, ungraded]);
+  }, [scope, outstandingAssignmentIds, ungraded]);
 
   // Filtering a cohort's worth of rows is not work worth memoizing, and `submissions` is
   // a fresh array on every render anyway, so a memo here would recompute regardless.
@@ -613,8 +634,12 @@ export function GradingQueue({
     pick.
   */
   function advanceAfterApproval() {
-    // Read by the celebration above once the refresh shows To do empty.
-    approvedIn.current = scope;
+    // Read by the celebration above once the refresh shows this assignment with nothing waiting.
+    if (approvedIn.current.scope !== scope) approvedIn.current = { scope, titles: new Map() };
+    if (selected) {
+      const approved = assignmentOf(selected);
+      approvedIn.current.titles.set(approved.id, approved.title);
+    }
     const at = filtered.findIndex((row) => row.id === selected?.id);
     if (at === -1) return;
     const next =
