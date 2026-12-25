@@ -635,7 +635,7 @@ Five rules keep the colors honest:
 - **Three quarters of the work readable.** In the percent view, a percentage built on less than three quarters of the points due describes too little of the work to compare. In the points view, points waiting for grading or under an extension would read as points not earned, so a fellow is not compared until three quarters of their due points have a released score or are missing.
 - **At least 5 fellows.** A median of four figures moves with any one of them, so a column with fewer than 5 fellows compared colors nobody.
 
-A gray cell is left out of the median and the spread. The cohort picker narrows the roster, and the class a fellow is compared with narrows with it: choosing a cohort compares each fellow with their own cohort. Colors are a reading of the class, not a grade, and the Performance tab still answers who needs support this week. A fellow's own Skills tab is not colored, because one person's record has no class beside it; each skill's page on the record names the missing assignments.
+A gray cell is left out of the median and the spread. The cohort picker narrows the roster, and the class a fellow is compared with narrows with it: choosing a cohort compares each fellow with their own cohort. Colors are a reading of the class, not a grade, and the Performance tab still answers who needs support this week. A fellow's own Skills tab draws the same bars in the Percent view, against the program's whole roster; see [One fellow's Skills tab](#one-fellow39s-skills-tab).
 
 #### Which work counts toward which skill
 
@@ -671,6 +671,8 @@ Each cell holds the fellow's score, which opens their report on that assignment;
 
 **A fellow's own Skills tab**, on their record, reads the taxonomy whole for one person. It shows a card per group with the group's figure. A press opens the card to a row per skill, with its figure or a dash where nothing counts toward it yet and an **i** beside its name that shows its definition, and under each skill that holds sub-skills a list of those sub-skills with their own figures, so a fellow with 11 of 15 in Object-Oriented Programming can see which part of it the missing points came from. While you scroll through an open group, its heading and the heading of the skill you are reading stay at the top of the screen.
 
+**Every group, skill and sub-skill has a bar showing where the fellow sits in the class**, drawn and colored as a cell of Fellows → Skills is in the Percent view, with the same key above the cards. A record has no cohort picker, so the class is every active fellow on the program's roster, test students left out: the class the grid shows with every fellow chosen. A fellow narrowed into a cohort on the grid can therefore be colored differently there. The bar's hover text gives the class median, its typical range, and how many spreads from the median the fellow sits, or why the figure is gray. A skill or sub-skill with missing work says so beneath its figure, as in **2 missing · 6 points**: the assignments past the fellow's own deadline with nothing handed in, and the points they carry. A percentage counts only graded work, so without that line a fellow who skipped half of a skill's work and scored well on the rest reads as strong.
+
 #### A skill on the record
 
 **Each skill and sub-skill name on the tab opens that skill's page**, with the Skills tab still selected. The page names the group the skill sits in, and for a sub-skill the skill it belongs to, which links back to that skill's page. Beneath the skill's definition are four figures:
@@ -680,9 +682,11 @@ Each cell holds the fellow's score, which opens their report on that assignment;
 - **Graded sections**: how many sections the figure rests on, and in how many assignments. Technical Writing adds the proofreading count here.
 - **Missing assignments**: how many assignments tagged with the skill are past the fellow's own deadline with nothing handed in, and the points they carry. Missing work never enters the points, so without this figure a fellow who skipped half the work and scored well on the rest would read as strong.
 
+Beneath the four figures, **Class standing** draws the Percentage on the same bar as the tab, against the same class, and writes out the class median, its typical range and how many spreads from the median the fellow sits, or why the figure is not compared.
+
 **Assignments** lists every assignment behind the skill, oldest due date first: graded work with its score, **Missing** work with the points it carries, and **Grade pending** work that was handed in and is waiting for an approved grade, whether or not its deadline has passed. A graded assignment that was handed in again keeps its last released score, with **Grade pending** beside it. Work inside a fellow's extension that has not been handed in is left out, because it is neither late nor waiting on anybody. This list is where development shows: a run of low scores on reading a traceback that became full marks in October is visible there and invisible in a single figure. A graded title opens the fellow's work in that course with its feedback showing; a pending title opens the work that was handed in; a missing title opens the fellow's work in that course.
 
-A skill that holds sub-skills ends with **Sub-skills**, one row per sub-skill with its figure, and each sub-skill opens the same page for itself.
+A skill that holds sub-skills ends with **Sub-skills**, one row per sub-skill with its figure, its missing work and its bar, as on the tab, and each sub-skill opens the same page for itself.
 
 ### Performance: who needs support
 

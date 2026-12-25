@@ -1069,6 +1069,118 @@ describe("what the Skills tabs read", () => {
   });
 });
 
+/*
+  The record's bar: one fellow's figure against the class. A world of its own, because the class
+  needs at least five compared fellows, and adding their graded work to the suite above would
+  change every figure it counts.
+*/
+describe("where a fellow's record places them in the class", () => {
+  const tx = withRollback();
+
+  let world: World;
+  let reflection = "";
+  const fellows: string[] = [];
+  let test = "";
+
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  beforeAll(async () => {
+    world = await makeWorld(tx(), { students: 7 });
+    fellows.push(...world.students.slice(0, 6).map((student) => student.studentId));
+    test = world.students[6]!.studentId;
+    await tx().profile.update({
+      where: { id: test },
+      data: { testStudentNumber: FAKE_NUMBER + 1 },
+    });
+    // A cohort narrows the grid, but the record has no picker: its class is the whole roster.
+    const cohort = await tx().cohort.create({
+      data: { programId: world.programId, name: "Integration Standing Cohort" },
+      select: { id: true },
+    });
+    await tx().enrollment.update({
+      where: { id: world.students[0]!.id },
+      data: { cohortId: cohort.id },
+    });
+
+    reflection = (await seededSkills(tx(), ["self-reflection"])).get("self-reflection")!;
+    const questions = ["Q1", "Q2", "Q3"];
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      title: "Integration Standing Reflection",
+      pointValue: 30,
+      dueAt: new Date("2026-09-10T23:00:00Z"),
+      sections: questions.map((question) => ({
+        grading: "manual",
+        key: question.toLowerCase(),
+        label: question,
+        pointValue: 10,
+        skillIds: [reflection],
+      })),
+    });
+
+    // Six fellows at 100%, 80%, 80%, 80%, 80% and 50%; the test student at 0%.
+    const perQuestion = [10, 8, 8, 8, 8, 5, 0];
+    for (const [index, studentId] of [...fellows, test].entries()) {
+      const submission = await makeSubmission(tx(), {
+        assignmentId: assignment.id,
+        studentId,
+        status: "GRADED",
+      });
+      await approve(tx(), {
+        submissionId: submission.id,
+        approvedById: world.instructorId,
+        approvedAt: new Date("2026-09-11T12:00:00Z"),
+        sections: questions.map((question) => ({
+          sectionType: question,
+          skillId: reflection,
+          scoreEarned: perQuestion[index]!,
+          scorePossible: 10,
+        })),
+      });
+    }
+  });
+
+  it("compares a fellow with every real fellow on the roster, whatever their cohort", async () => {
+    const data = await asInstructor().programs.studentSkills({
+      programId: world.programId,
+      studentId: fellows[5]!,
+    });
+    const standing = data.standings[reflection]!;
+    expect(standing.reading).toEqual({ value: 0.5, excluded: null });
+    // The median of the six, with the spread raised to its 5-point floor; the test student's 0%
+    // is not among them.
+    expect(standing.spread).toMatchObject({ fellows: 6, compared: true });
+    expect(standing.spread!.center).toBeCloseTo(0.8);
+    expect(standing.spread!.spread).toBeCloseTo(0.05);
+
+    // The group's figure is read the same way, from the same sections.
+    const group = data.groups.find((candidate) =>
+      candidate.skills.some((skill) => skill.id === reflection),
+    )!;
+    expect(data.groupStandings[group.id]!.spread).toMatchObject({ fellows: 6, compared: true });
+  });
+
+  it("places a fellow outside the class against it without counting them in it", async () => {
+    const data = await asInstructor().programs.studentSkills({
+      programId: world.programId,
+      studentId: test,
+    });
+    const standing = data.standings[reflection]!;
+    expect(standing.reading).toEqual({ value: 0, excluded: null });
+    expect(standing.spread).toMatchObject({ fellows: 6, compared: true });
+  });
+
+  it("reads a skill with nothing graded as no figure and no class", async () => {
+    const data = await asInstructor().programs.studentSkills({
+      programId: world.programId,
+      studentId: fellows[0]!,
+    });
+    const untouched = Object.entries(data.standings).find(([id]) => id !== reflection)!;
+    expect(untouched[1]).toEqual({ reading: { value: null, excluded: "" }, spread: null });
+  });
+});
+
 describe("who may write the taxonomies", () => {
   const tx = withRollback();
 

@@ -6,6 +6,7 @@ import { inTransaction, type Tx } from "@/lib/prisma";
 import { auditActor, recordEvent } from "@/lib/audit/record";
 import { DRIFT_RULE, recentAttendance, summarize } from "@/lib/attendance/summary";
 import { recentChecks, type RecentChecks } from "@/lib/checks/trends";
+import { classSpread } from "@/lib/class-spread";
 import { attendanceStandingFor, courseFiguresFor } from "@/lib/coaching/snapshot";
 import { enrollmentsIn } from "@/lib/courses/membership";
 import { allUnits, cellsFor, groupByUnit, published, workOf } from "@/lib/gradebook/categories";
@@ -20,6 +21,7 @@ import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
   outstandingFigures,
+  readingOf,
   skillBreakdown,
   skillFigures,
   skillHistory,
@@ -968,6 +970,14 @@ export const programsRouter = createTRPCRouter({
    * first. The outstanding lines name the missing and waiting assignments under the same skills,
    * so a skill page can say which work would add to the figure and how many points it carries.
    *
+   * **Where the fellow sits in the class, for every skill, sub-skill and group.** A record has no
+   * cohort picker, so the class is the program's whole roster of active, real fellows: the class
+   * the Skills grid shows with every fellow picked. Each figure is read as the grid's Percent view
+   * reads it (`readingOf`), and the class's median and spread are read from the roster's figures
+   * that are compared, by the rule in lib/class-spread.ts, so the record's bar and the grid's
+   * agree about the same fellow. The fellow is compared with that class whether or not they are on
+   * it, so a fellow who has left the roster is still placed against the fellows who remain.
+   *
    * Its own procedure rather than a field on `student`, because that payload feeds every tab of
    * the record and the coaching session form, and skills are read on one tab.
    */
@@ -987,20 +997,70 @@ export const programsRouter = createTRPCRouter({
         });
       }
 
-      const [groups, { evidence, outstanding }] = await Promise.all([
+      const roster = await ctx.db.enrollment.findMany({
+        where: {
+          ...enrollmentsIn(input.programId),
+          status: "ACTIVE",
+          student: { testStudentNumber: null },
+        },
+        select: { studentId: true },
+      });
+      const classIds = roster.map((row) => row.studentId);
+      const [groups, read] = await Promise.all([
         loadTaxonomy(ctx.db, enrollment.program.discipline),
         loadSkillEvidence(ctx.db, {
           programId: input.programId,
-          studentIds: [input.studentId],
+          studentIds: [...new Set([...classIds, input.studentId])],
           at: new Date(),
         }),
       ]);
-      const figures = skillFigures(evidence, groups);
+      const readingsOf = (studentId: string) => {
+        const figures = skillFigures(
+          read.evidence.filter((item) => item.studentId === studentId),
+          groups,
+        );
+        const behind = outstandingFigures(
+          read.outstanding.filter((item) => item.studentId === studentId),
+          groups,
+        );
+        const each = (ids: Iterable<string>, kind: "skills" | "groups") =>
+          new Map(
+            [...ids].map((id) => [
+              id,
+              readingOf("share", figures[kind].get(id), behind[kind].get(id)),
+            ]),
+          );
+        return {
+          figures,
+          skills: each(figures.skills.keys(), "skills"),
+          groups: each(figures.groups.keys(), "groups"),
+        };
+      };
+
+      const own = readingsOf(input.studentId);
+      const classReadings = classIds.map(readingsOf);
+      /** The fellow's reading of each figure, and the class's median and spread beside it. */
+      const standings = (kind: "skills" | "groups") =>
+        Object.fromEntries(
+          [...own[kind]].map(([id, reading]) => {
+            const compared = classReadings.flatMap((fellow) => {
+              const theirs = fellow[kind].get(id)!;
+              return theirs.value !== null && theirs.excluded === null ? [theirs.value] : [];
+            });
+            return [id, { reading, spread: classSpread(compared) }];
+          }),
+        );
+      const evidence = read.evidence.filter((item) => item.studentId === input.studentId);
+      const outstanding = read.outstanding.filter((item) => item.studentId === input.studentId);
 
       return {
         groups,
-        figures: Object.fromEntries(figures.skills),
-        groupFigures: Object.fromEntries(figures.groups),
+        figures: Object.fromEntries(own.figures.skills),
+        groupFigures: Object.fromEntries(own.figures.groups),
+        /** Keyed by skill id, every skill and sub-skill, read and compared as the grid's Percent view. */
+        standings: standings("skills"),
+        /** Keyed by group id, the same for each group's figure. */
+        groupStandings: standings("groups"),
         history: skillHistory(evidence, groups),
         /** Missing and waiting assignments under each skill, which the skill page lists by name. */
         outstanding: skillOutstanding(outstanding, groups),

@@ -33,7 +33,17 @@ import {
 } from "@/lib/class-spread";
 import { fellowsSkillHref, programStudentHref } from "@/lib/links";
 import { displayNameOf, initials } from "@/lib/people";
-import { skillShare, WRITING_SKILL, type Outstanding, type SkillFigure } from "@/lib/skills";
+import {
+  COMPARED_SECTIONS,
+  duePoints,
+  readingOf,
+  skillShare,
+  WRITING_SKILL,
+  type Outstanding,
+  type Reading,
+  type SkillFigure,
+  type SkillView as View,
+} from "@/lib/skills";
 import { formatPercent } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
@@ -47,33 +57,11 @@ const FELLOW_REM = 10;
 const GROUP_REM = 10;
 const SKILL_REM = 9;
 
-/**
- * Fewer sections than this behind a fellow's figure and the figure is not compared with the
- * class, nor counted in the class's median and spread. One 3-point question scored 2 reads as 67%,
- * so a figure resting on one or two sections swings with a single answer, and a fellow who joined
- * late would be colored for it.
- */
-const COMPARED_SECTIONS = 3;
-
-/**
- * The share of the points due behind a cell that must be readable before the cell is compared
- * with the class: graded rather than missing in the share view, released rather than waiting for
- * grading in the points view. Three quarters, the default completion threshold, so a cell is gray
- * once a quarter of its work cannot be read.
- */
-const READABLE_SHARE = 0.75;
-
 /** The points view's floor on the spread, as a share of the column's most points due. */
 const POINTS_FLOOR = 0.05;
 
 /** Where the chosen view is kept in the address; the share view is no parameter at all. */
 const VIEW_PARAM = "view";
-
-/**
- * `share` reads how well a fellow did on the work that was graded, and is labelled **Percent**;
- * `points` reads how much of the skill they have shown, so missing work counts as nothing earned.
- */
-type View = "share" | "points";
 
 /**
  * The roster's skills grid: a row per fellow, a column per group of the program's taxonomy, each
@@ -533,7 +521,7 @@ export const STANDING_FILL: Record<Standing | "none", string> = {
   none: "bg-muted-foreground/40",
 };
 
-const STANDING_LABEL: Record<Standing, string> = {
+export const STANDING_LABEL: Record<Standing, string> = {
   outlier: "2 or more spreads below the median",
   behind: "1 to 2 spreads below",
   expected: "within 1 spread",
@@ -541,7 +529,7 @@ const STANDING_LABEL: Record<Standing, string> = {
 };
 
 /** What the colors, the mark on each bar, and a dash mean in the view shown, above the grid. */
-function StandingKey({ view }: { view: View }) {
+export function StandingKey({ view }: { view: View }) {
   const gray =
     view === "share"
       ? `Fewer than ${COMPARED_SECTIONS} sections graded, a quarter or more of the points due missing, or fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows to compare with`
@@ -580,22 +568,24 @@ function StandingKey({ view }: { view: View }) {
  * side of the median shaded on it, the figure filled in its standing's color, and the median as a
  * mark across it.
  */
-function FigureBar({
+export function FigureBar({
   value,
   scale,
   spread,
   fill,
+  className,
 }: {
   value: number;
   scale: number;
   spread: ClassSpread | null;
   fill: string;
+  className?: string;
 }) {
   const at = (x: number) => (scale > 0 ? Math.min(1, Math.max(0, x / scale)) * 100 : 0);
   const low = spread ? at(spread.center - spread.spread) : 0;
   const high = spread ? at(spread.center + spread.spread) : 0;
   return (
-    <span className="relative mt-1 block h-2.5 rounded-sm bg-muted" aria-hidden>
+    <span className={cn("relative mt-1 block h-2.5 rounded-sm bg-muted", className)} aria-hidden>
       {spread && (
         <span
           className="absolute inset-y-0 bg-foreground/15"
@@ -614,81 +604,6 @@ function FigureBar({
       )}
     </span>
   );
-}
-
-/** One cell as the chosen view reads it. */
-export type Reading = {
-  /** The figure drawn and compared: a share, or points earned. Null draws a dash. */
-  value: number | null;
-  /** Why the figure is left out of the comparison and drawn gray, or null when it is compared. */
-  excluded: string | null;
-};
-
-/** The points a fellow has due behind a cell: graded, missing, waiting and extended together. */
-function duePoints(figure: SkillFigure | undefined, outstanding: Outstanding | undefined): number {
-  return (
-    (figure?.possible ?? 0) +
-    (outstanding?.missingPossible ?? 0) +
-    (outstanding?.waitingPossible ?? 0) +
-    (outstanding?.extendedPossible ?? 0)
-  );
-}
-
-/** Whether a part of a whole reaches a quarter of it, the share that cannot be read. */
-function quarterOrMore(part: number, whole: number): boolean {
-  return part >= (1 - READABLE_SHARE) * whole - 1e-9;
-}
-
-/** What a cell draws in each view, and whether it is compared with the class. */
-export function readingOf(
-  view: View,
-  figure: SkillFigure | undefined,
-  outstanding: Outstanding | undefined,
-): Reading {
-  if (view === "share") {
-    const share = figure === undefined || figure.sections === 0 ? null : skillShare(figure);
-    if (figure === undefined || share === null) return { value: null, excluded: "" };
-    const missing = outstanding?.missingPossible ?? 0;
-    if (figure.sections < COMPARED_SECTIONS) {
-      return {
-        value: share,
-        excluded: `Fewer than ${COMPARED_SECTIONS} sections graded, too few to compare with the class.`,
-      };
-    }
-    if (missing > 0 && quarterOrMore(missing, figure.possible + missing)) {
-      return {
-        value: share,
-        excluded:
-          "A quarter or more of the points due here are missing, so the percentage rests on too little of the work to compare with the class.",
-      };
-    }
-    return { value: share, excluded: null };
-  }
-
-  const due = duePoints(figure, outstanding);
-  if (due === 0) return { value: null, excluded: "" };
-  const earned = figure?.earned ?? 0;
-  const sectionsDue =
-    (figure?.sections ?? 0) +
-    (outstanding?.missing ?? 0) +
-    (outstanding?.waiting ?? 0) +
-    (outstanding?.extended ?? 0);
-  // The share view's reason, so the two views never disagree about a thin column.
-  if (sectionsDue < COMPARED_SECTIONS) {
-    return {
-      value: earned,
-      excluded: `Fewer than ${COMPARED_SECTIONS} sections due, too few to compare with the class.`,
-    };
-  }
-  const unread = (outstanding?.waitingPossible ?? 0) + (outstanding?.extendedPossible ?? 0);
-  if (unread > 0 && quarterOrMore(unread, due)) {
-    return {
-      value: earned,
-      excluded:
-        "A quarter or more of the points due here are waiting for grading or under an extension, so this is not compared with the class until they have a score.",
-    };
-  }
-  return { value: earned, excluded: null };
 }
 
 /** A figure as the view prints it: "89%" or "31 pts". */
@@ -719,6 +634,90 @@ function csvFigure(view: View, value: number): string {
 
 function sectionsText(count: number): string {
   return count === 1 ? "1 section" : `${count} sections`;
+}
+
+/** One figure as `programs.studentSkills` returns it: the fellow's reading and the class's spread. */
+export type FigureStanding = { reading: Reading; spread: ClassSpread | null };
+
+/**
+ * One figure of a fellow's record drawn against the class, as a grid cell draws it in the Percent
+ * view: the bar, the class's median and one spread either side, filled in the standing's color.
+ *
+ * **Hover text on a row, written out on a skill's page.** The record's Skills tab lists fifty
+ * skills, so the comparison sits in the hover text as on the grid; a skill's own page has room,
+ * and says it beneath the bar. Nothing is drawn for a figure with no points graded, which is a
+ * figure with nothing graded or with only sections worth no points, so the row reads as the
+ * figure beside it.
+ */
+export function ClassStandingBar({
+  standing,
+  written = false,
+  className,
+}: {
+  standing: FigureStanding | undefined;
+  /** Whether to write the comparison beneath the bar rather than only in the hover text. */
+  written?: boolean;
+  className?: string;
+}) {
+  if (standing === undefined || standing.reading.value === null) {
+    return written ? (
+      <p className="text-sm text-muted-foreground">
+        No points graded yet, so there is nothing to compare with the class.
+      </p>
+    ) : (
+      <span className={className} aria-hidden />
+    );
+  }
+  const place = standingFor(standing.reading, standing.spread);
+  const comparison = comparisonText("share", standing.reading, standing.spread, 1);
+  return (
+    // `relative` holds the screen-reader text inside the bar rather than at the page's edge.
+    <span
+      className={cn("relative flex flex-col gap-1.5", className)}
+      title={written ? undefined : (comparison ?? undefined)}
+    >
+      <FigureBar
+        value={standing.reading.value}
+        scale={1}
+        spread={standing.spread}
+        fill={STANDING_FILL[place?.standing ?? "none"]}
+      />
+      {written ? (
+        <span className="text-sm">{comparison}</span>
+      ) : (
+        <span className="sr-only">
+          {place ? `${STANDING_LABEL[place.standing]}.` : "Not compared with the class."}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Where a compared figure sits in the class, or null for a figure that is not compared. */
+export function standingFor(reading: Reading, spread: ClassSpread | null) {
+  return reading.value !== null && reading.excluded === null && spread
+    ? standingOf(reading.value, spread)
+    : null;
+}
+
+/**
+ * Where a figure sits in the class, in words: why it is not compared, or the class's median, its
+ * typical range, and how many spreads from the median the figure is. Null with no figure.
+ */
+export function comparisonText(
+  view: View,
+  reading: Reading,
+  spread: ClassSpread | null,
+  scale: number,
+): string | null {
+  if (reading.value === null) return null;
+  if (reading.excluded) return reading.excluded;
+  const standing = standingFor(reading, spread);
+  if (standing === null || spread === null) {
+    return `Fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows can be compared here, too few to compare with.`;
+  }
+  const distance = Math.abs(standing.spreads).toFixed(1);
+  return `Class median ${figureText(view, spread.center)}, typical range ${rangeText(view, spread, scale)}. ${distance} spreads ${standing.spreads < 0 ? "below" : "above"} the median.`;
 }
 
 /**
@@ -781,20 +780,8 @@ export function StandingCell({
     if (share !== null) other = `Percent of the graded points: ${formatPercent(share)}.`;
   }
 
-  const standing =
-    reading.value !== null && reading.excluded === null && spread
-      ? standingOf(reading.value, spread)
-      : null;
-  let comparison: string | null = null;
-  if (reading.value !== null) {
-    if (reading.excluded) comparison = reading.excluded;
-    else if (standing === null || spread === null) {
-      comparison = `Fewer than ${CLASS_SPREAD_RULE.minimumFellows} fellows can be compared here, too few to compare with.`;
-    } else {
-      const distance = Math.abs(standing.spreads).toFixed(1);
-      comparison = `Class median ${figureText(view, spread.center)}, typical range ${rangeText(view, spread, scale)}. ${distance} spreads ${standing.spreads < 0 ? "below" : "above"} the median.`;
-    }
-  }
+  const standing = standingFor(reading, spread);
+  const comparison = comparisonText(view, reading, spread, scale);
   const title = [graded, missing, waiting, extended, comparison, other, proofreading]
     .filter(Boolean)
     .join("\n");

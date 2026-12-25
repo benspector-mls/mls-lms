@@ -432,6 +432,25 @@ export function skillOutstanding(
   );
 }
 
+/** A fellow's missing assignments toward one skill, and the points they carry. */
+export type MissingWork = { count: number; points: number };
+
+/**
+ * The missing assignments under each skill and sub-skill, counted from the outstanding lines, for
+ * the record to print beside each figure. Only skills with some missing work get an entry.
+ */
+export function missingBySkill(lines: readonly SkillOutstandingLine[]): Map<string, MissingWork> {
+  const bySkill = new Map<string, MissingWork>();
+  for (const line of lines) {
+    if (line.state !== "missing") continue;
+    const entry = bySkill.get(line.skillId) ?? { count: 0, points: 0 };
+    entry.count += 1;
+    entry.points = roundPoints(entry.points + line.possible);
+    bySkill.set(line.skillId, entry);
+  }
+  return bySkill;
+}
+
 /** An assignment as the loader read it, with the sections it declares now. */
 export type SkillAssignment = {
   id: string;
@@ -591,6 +610,106 @@ export function skillBreakdown(
     });
 
   return { assignments: shown, cells };
+}
+
+/**
+ * Fewer sections than this behind a fellow's figure and the figure is not compared with the
+ * class, nor counted in the class's median and spread. One 3-point question scored 2 reads as 67%,
+ * so a figure resting on one or two sections swings with a single answer, and a fellow who joined
+ * late would be colored for it.
+ */
+export const COMPARED_SECTIONS = 3;
+
+/**
+ * The share of the points due behind a cell that must be readable before the cell is compared
+ * with the class: graded rather than missing in the share view, released rather than waiting for
+ * grading in the points view. Three quarters, the default completion threshold, so a cell is gray
+ * once a quarter of its work cannot be read.
+ */
+const READABLE_SHARE = 0.75;
+
+/**
+ * `share` reads how well a fellow did on the work that was graded, and is labelled **Percent**;
+ * `points` reads how much of the skill they have shown, so missing work counts as nothing earned.
+ */
+export type SkillView = "share" | "points";
+
+/** One cell as the chosen view reads it. */
+export type Reading = {
+  /** The figure drawn and compared: a share, or points earned. Null draws a dash. */
+  value: number | null;
+  /** Why the figure is left out of the comparison and drawn gray, or null when it is compared. */
+  excluded: string | null;
+};
+
+/** The points a fellow has due behind a cell: graded, missing, waiting and extended together. */
+export function duePoints(
+  figure: SkillFigure | undefined,
+  outstanding: Outstanding | undefined,
+): number {
+  return (
+    (figure?.possible ?? 0) +
+    (outstanding?.missingPossible ?? 0) +
+    (outstanding?.waitingPossible ?? 0) +
+    (outstanding?.extendedPossible ?? 0)
+  );
+}
+
+/** Whether a part of a whole reaches a quarter of it, the share that cannot be read. */
+function quarterOrMore(part: number, whole: number): boolean {
+  return part >= (1 - READABLE_SHARE) * whole - 1e-9;
+}
+
+/** What a cell draws in each view, and whether it is compared with the class. */
+export function readingOf(
+  view: SkillView,
+  figure: SkillFigure | undefined,
+  outstanding: Outstanding | undefined,
+): Reading {
+  if (view === "share") {
+    const share = figure === undefined || figure.sections === 0 ? null : skillShare(figure);
+    if (figure === undefined || share === null) return { value: null, excluded: "" };
+    const missing = outstanding?.missingPossible ?? 0;
+    if (figure.sections < COMPARED_SECTIONS) {
+      return {
+        value: share,
+        excluded: `Fewer than ${COMPARED_SECTIONS} sections graded, too few to compare with the class.`,
+      };
+    }
+    if (missing > 0 && quarterOrMore(missing, figure.possible + missing)) {
+      return {
+        value: share,
+        excluded:
+          "A quarter or more of the points due here are missing, so the percentage rests on too little of the work to compare with the class.",
+      };
+    }
+    return { value: share, excluded: null };
+  }
+
+  const due = duePoints(figure, outstanding);
+  if (due === 0) return { value: null, excluded: "" };
+  const earned = figure?.earned ?? 0;
+  const sectionsDue =
+    (figure?.sections ?? 0) +
+    (outstanding?.missing ?? 0) +
+    (outstanding?.waiting ?? 0) +
+    (outstanding?.extended ?? 0);
+  // The share view's reason, so the two views never disagree about a thin column.
+  if (sectionsDue < COMPARED_SECTIONS) {
+    return {
+      value: earned,
+      excluded: `Fewer than ${COMPARED_SECTIONS} sections due, too few to compare with the class.`,
+    };
+  }
+  const unread = (outstanding?.waitingPossible ?? 0) + (outstanding?.extendedPossible ?? 0);
+  if (unread > 0 && quarterOrMore(unread, due)) {
+    return {
+      value: earned,
+      excluded:
+        "A quarter or more of the points due here are waiting for grading or under an extension, so this is not compared with the class until they have a score.",
+    };
+  }
+  return { value: earned, excluded: null };
 }
 
 /** Earned over possible, or null with nothing behind it. */

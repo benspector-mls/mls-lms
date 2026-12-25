@@ -4,10 +4,15 @@ import { ChevronRight, Info } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
+import {
+  ClassStandingBar,
+  StandingKey,
+  type FigureStanding,
+} from "@/components/instructor/program-skills";
 import { SkillFigureCell, SkillRuleNote } from "@/components/instructor/skill-figure";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { programStudentSkillHref } from "@/lib/links";
-import { WRITING_SKILL, type SkillFigure } from "@/lib/skills";
+import { missingBySkill, WRITING_SKILL, type MissingWork, type SkillFigure } from "@/lib/skills";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -23,6 +28,15 @@ type Skills = RouterOutputs["programs"]["studentSkills"];
  * graded, missing and pending assignments behind the figure. A skill with nothing behind it reads
  * as a dash, so the taxonomy is read whole and what has not been assessed yet is as visible as
  * what has.
+ *
+ * **Each figure has a bar against the class**, as the Fellows Skills grid draws it in its Percent
+ * view, against the program's whole roster: the class median, one spread either side, and the
+ * fellow's figure colored by where it sits. The bar sits at the end of the row, so every row's bar
+ * starts at the same place whatever the width of the figure before it. Beneath a skill's figure,
+ * the assignments past the fellow's deadline with nothing handed in, and their points: a
+ * percentage counts only graded work, so a fellow who skipped half of a skill's work and scored
+ * well on the rest reads as strong without that line. A group's heading has a fixed height, which
+ * the skill headings stuck beneath it depend on, so it carries the bar and not the line.
  *
  * **Sub-skills are listed, not folded away.** Python Programming adds together every topic inside
  * it, so its figure alone cannot say which topic is the weak one; listing the sub-skills under it
@@ -47,6 +61,9 @@ export function StudentSkills({
 }) {
   const figures = new Map(Object.entries(skills.figures) as [string, SkillFigure][]);
   const byGroup = new Map(Object.entries(skills.groupFigures) as [string, SkillFigure][]);
+  const standings = new Map(Object.entries(skills.standings));
+  const groupStandings = new Map(Object.entries(skills.groupStandings));
+  const missing = missingBySkill(skills.outstanding);
   const total = skills.groups.reduce((sum, group) => sum + group.skills.length, 0);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
   const toggle = (groupId: string) =>
@@ -62,6 +79,7 @@ export function StudentSkills({
       <div className="flex flex-col gap-0.5">
         <h2 className="text-lg font-semibold">Skills · {total}</h2>
         <SkillRuleNote />
+        <StandingKey view="share" />
       </div>
 
       {total === 0 ? (
@@ -116,13 +134,11 @@ export function StudentSkills({
                 card, which would make the heading taller than the offset the skill heading below
                 is stuck at, and cover it.
               */}
-              <div className="shrink-0">
-                <SkillFigureCell
-                  figure={byGroup.get(group.id)}
-                  detailFlags={group.skills.some((skill) => skill.canonicalId === WRITING_SKILL)}
-                  className="items-end text-right"
-                />
-              </div>
+              <RowFigure
+                figure={byGroup.get(group.id)}
+                detailFlags={group.skills.some((skill) => skill.canonicalId === WRITING_SKILL)}
+                standing={groupStandings.get(group.id)}
+              />
             </div>
             {open.has(group.id) &&
               group.skills.map((skill) => (
@@ -161,13 +177,12 @@ export function StudentSkills({
                         </Tooltip>
                       )}
                     </div>
-                    <div className="shrink-0">
-                      <SkillFigureCell
-                        figure={figures.get(skill.id)}
-                        detailFlags={skill.canonicalId === WRITING_SKILL}
-                        className="items-end text-right"
-                      />
-                    </div>
+                    <RowFigure
+                      figure={figures.get(skill.id)}
+                      detailFlags={skill.canonicalId === WRITING_SKILL}
+                      standing={standings.get(skill.id)}
+                      missing={missing.get(skill.id)}
+                    />
                   </div>
                   {skill.subSkills.length > 0 && (
                     <div className="mt-2 flex flex-col gap-1.5">
@@ -186,13 +201,12 @@ export function StudentSkills({
                             >
                               {sub.name}
                             </Link>
-                            <div className="shrink-0">
-                              <SkillFigureCell
-                                figure={figures.get(sub.id)}
-                                detailFlags={sub.canonicalId === WRITING_SKILL}
-                                className="items-end text-right"
-                              />
-                            </div>
+                            <RowFigure
+                              figure={figures.get(sub.id)}
+                              detailFlags={sub.canonicalId === WRITING_SKILL}
+                              standing={standings.get(sub.id)}
+                              missing={missing.get(sub.id)}
+                            />
                           </li>
                         ))}
                       </ul>
@@ -204,5 +218,40 @@ export function StudentSkills({
         ))
       )}
     </section>
+  );
+}
+
+/**
+ * The end of one row: the figure, the fellow's missing work toward it when they have any, and the
+ * bar against the class. Exported for the skill's own page, which lists its sub-skills the same
+ * way.
+ */
+export function RowFigure({
+  figure,
+  detailFlags,
+  standing,
+  missing,
+}: {
+  figure: SkillFigure | undefined;
+  detailFlags: boolean;
+  standing: FigureStanding | undefined;
+  missing?: MissingWork;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-3">
+      <div className="flex flex-col items-end text-right">
+        <SkillFigureCell
+          figure={figure}
+          detailFlags={detailFlags}
+          className="items-end text-right"
+        />
+        {missing !== undefined && (
+          <span className="text-xs font-medium">
+            {missing.count} missing · {missing.points} points
+          </span>
+        )}
+      </div>
+      <ClassStandingBar standing={standing} className="w-20 sm:w-32" />
+    </div>
   );
 }

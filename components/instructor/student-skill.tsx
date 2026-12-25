@@ -1,9 +1,10 @@
 import Link from "next/link";
 
-import { SkillFigureCell } from "@/components/instructor/skill-figure";
+import { ClassStandingBar } from "@/components/instructor/program-skills";
+import { RowFigure } from "@/components/instructor/student-skills";
 import { programStudentHref, programStudentSkillHref, studentHref } from "@/lib/links";
 import { formatSchoolDay, schoolDayOf } from "@/lib/school-time";
-import { skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
+import { missingBySkill, skillShare, WRITING_SKILL, type SkillFigure } from "@/lib/skills";
 import { formatPercent } from "@/lib/status";
 import type { RouterOutputs } from "@/trpc/types";
 
@@ -43,6 +44,11 @@ type Row =
  * skipped half the work and scored well on the rest reads as strong, because missing work never
  * enters the points.
  *
+ * **Beneath the figures, where the fellow sits in the class**: the Percentage on a bar against the
+ * program's whole roster, as the Fellows Skills grid draws it, with the class's median, its typical
+ * range and the fellow's distance from it written out, because a page about one skill has room to
+ * say what the grid leaves to hover text.
+ *
  * **The Assignments list puts graded, missing and pending work in one date order**, oldest due
  * date first, so a reader sees development and the gaps in it on one line of time. A pending
  * assignment is handed in and waiting for an approved grade, so it is not something the fellow
@@ -72,6 +78,7 @@ export function StudentSkill({
     Math.round(missing.reduce((sum, line) => sum + line.possible, 0) * 100) / 100;
   const isWriting = skill.canonicalId === WRITING_SKILL;
   const subSkills = parent === null && "subSkills" in skill ? skill.subSkills : [];
+  const missingBySub = missingBySkill(skills.outstanding);
 
   const rows: Row[] = [
     ...graded.map((line) => ({ kind: "graded" as const, line })),
@@ -134,6 +141,11 @@ export function StudentSkill({
             details={[missing.length > 0 ? `${missingPoints} points` : null]}
           />
         </div>
+
+        <div className="flex flex-col gap-2 rounded-lg border border-border px-4 py-3">
+          <span className="text-xs text-muted-foreground">Class standing</span>
+          <ClassStandingBar standing={skills.standings[skill.id]} written className="max-w-xl" />
+        </div>
       </section>
 
       <section id="assignments" className="flex scroll-mt-(--outline-offset) flex-col gap-3">
@@ -167,13 +179,12 @@ export function StudentSkill({
                 >
                   {sub.name}
                 </Link>
-                <div className="shrink-0">
-                  <SkillFigureCell
-                    figure={(skills.figures as Record<string, SkillFigure | undefined>)[sub.id]}
-                    detailFlags={sub.canonicalId === WRITING_SKILL}
-                    className="items-end text-right"
-                  />
-                </div>
+                <RowFigure
+                  figure={(skills.figures as Record<string, SkillFigure | undefined>)[sub.id]}
+                  detailFlags={sub.canonicalId === WRITING_SKILL}
+                  standing={skills.standings[sub.id]}
+                  missing={missingBySub.get(sub.id)}
+                />
               </li>
             ))}
           </ul>

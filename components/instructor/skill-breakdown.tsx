@@ -8,7 +8,6 @@ import {
   ariaSort,
   compareValues,
   ExpandButton,
-  readingOf,
   SortButton,
   STANDING_FILL,
   StandingCell,
@@ -34,7 +33,7 @@ import { slugifyCourse } from "@/lib/courses/course-slug";
 import { fellowsHref, fellowsSkillHref, programStudentSkillHref, studentHref } from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
 import { formatSchoolDay, schoolDayOf } from "@/lib/school-time";
-import { WRITING_SKILL } from "@/lib/skills";
+import { readingOf, WRITING_SKILL } from "@/lib/skills";
 import { formatPercent } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
