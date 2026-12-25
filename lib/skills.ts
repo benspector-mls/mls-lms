@@ -451,6 +451,34 @@ export function missingBySkill(lines: readonly SkillOutstandingLine[]): Map<stri
   return bySkill;
 }
 
+/**
+ * The missing assignments under each group, and their points, counted from the sections: a group
+ * cannot add up its skills' lines, because an assignment, or one section, tagged with two of the
+ * group's skills would be counted twice. Each assignment counts once and each section's points
+ * once, by the roll-up every group figure follows. Only groups with missing work get an entry.
+ */
+export function missingByGroup(
+  sections: readonly OutstandingSection[],
+  groups: SkillTree,
+): Map<string, MissingWork> {
+  const places = placesIn(groups);
+  const assignments = new Map<string, Set<string>>();
+  const byGroup = new Map<string, MissingWork>();
+  for (const section of sections) {
+    if (section.state !== "missing") continue;
+    for (const groupId of tagsToward(section.skillIds, places).groups) {
+      const seen = assignments.get(groupId) ?? new Set<string>();
+      seen.add(section.assignmentId);
+      assignments.set(groupId, seen);
+      const entry = byGroup.get(groupId) ?? { count: 0, points: 0 };
+      entry.count = seen.size;
+      entry.points = roundPoints(entry.points + section.pointValue);
+      byGroup.set(groupId, entry);
+    }
+  }
+  return byGroup;
+}
+
 /** An assignment as the loader read it, with the sections it declares now. */
 export type SkillAssignment = {
   id: string;

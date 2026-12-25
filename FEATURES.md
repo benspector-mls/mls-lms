@@ -671,7 +671,7 @@ Each cell holds the fellow's score, which opens their report on that assignment;
 
 **A fellow's own Skills tab**, on their record, reads the taxonomy whole for one person. It shows a card per group with the group's figure. A press opens the card to a row per skill, with its figure or a dash where nothing counts toward it yet and an **i** beside its name that shows its definition, and under each skill that holds sub-skills a list of those sub-skills with their own figures, so a fellow with 11 of 15 in Object-Oriented Programming can see which part of it the missing points came from. While you scroll through an open group, its heading and the heading of the skill you are reading stay at the top of the screen.
 
-**Every group, skill and sub-skill has a bar showing where the fellow sits in the class**, drawn and colored as a cell of Fellows → Skills is in the Percent view, with the same key above the cards. A record has no cohort picker, so the class is every active fellow on the program's roster, test students left out: the class the grid shows with every fellow chosen. A fellow narrowed into a cohort on the grid can therefore be colored differently there. The bar's hover text gives the class median, its typical range, and how many spreads from the median the fellow sits, or why the figure is gray. A skill or sub-skill with missing work says so beneath its figure, as in **2 missing · 6 points**: the assignments past the fellow's own deadline with nothing handed in, and the points they carry. A percentage counts only graded work, so without that line a fellow who skipped half of a skill's work and scored well on the rest reads as strong.
+**Every group, skill and sub-skill has a bar showing where the fellow sits in the class**, drawn and colored as a cell of Fellows → Skills is in the Percent view, with the same key above the cards. A record has no cohort picker, so the class is every active fellow on the program's roster, test students left out: the class the grid shows with every fellow chosen. A fellow narrowed into a cohort on the grid can therefore be colored differently there. The bar's hover text gives the class median, its typical range, and how many spreads from the median the fellow sits, or why the figure is gray. A group, skill or sub-skill with missing work says so beneath its figure, as in **2 missing · 6 points**: the assignments past the fellow's own deadline with nothing handed in, and the points they carry. A group counts each assignment once, however many of its skills the assignment is tagged with. A percentage counts only graded work, so without that line a fellow who skipped half of a skill's work and scored well on the rest reads as strong.
 
 #### A skill on the record
 
@@ -900,6 +900,8 @@ Three rules make that figure safe to quote:
 ### Coaching a fellow
 
 Open a fellow from the roster and their record has five tabs under their details. Each tab is at its own address, so a link can name one and the back button returns to one, and each has an **On this page** list beside it — or a rail of bars at the right edge on a narrow screen — that jumps to its sections.
+
+**The fellow switcher under their details keeps the tab you are on.** Choosing another fellow from Skills opens their Skills tab, and from one skill's page opens the same skill's page for them. On Trends, the courses shown and any totals you corrected carry over too. From a coaching session, which belongs to one fellow, the next fellow opens on Coaching.
 
 #### The tabs of a fellow's record
 

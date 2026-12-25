@@ -35,8 +35,8 @@ type Skills = RouterOutputs["programs"]["studentSkills"];
  * starts at the same place whatever the width of the figure before it. Beneath a skill's figure,
  * the assignments past the fellow's deadline with nothing handed in, and their points: a
  * percentage counts only graded work, so a fellow who skipped half of a skill's work and scored
- * well on the rest reads as strong without that line. A group's heading has a fixed height, which
- * the skill headings stuck beneath it depend on, so it carries the bar and not the line.
+ * well on the rest reads as strong without that line. A group counts each missing assignment
+ * once, however many of its skills the assignment is tagged with.
  *
  * **Sub-skills are listed, not folded away.** Python Programming adds together every topic inside
  * it, so its figure alone cannot say which topic is the weak one; listing the sub-skills under it
@@ -64,6 +64,7 @@ export function StudentSkills({
   const standings = new Map(Object.entries(skills.standings));
   const groupStandings = new Map(Object.entries(skills.groupStandings));
   const missing = missingBySkill(skills.outstanding);
+  const groupMissing = new Map(Object.entries(skills.groupMissing));
   const total = skills.groups.reduce((sum, group) => sum + group.skills.length, 0);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
   const toggle = (groupId: string) =>
@@ -87,135 +88,151 @@ export function StudentSkills({
           This program&apos;s discipline has no skills taxonomy yet.
         </p>
       ) : (
-        skills.groups.map((group) => (
-          /*
+        skills.groups.map((group) => {
+          const groupFigure = byGroup.get(group.id);
+          const holdsWriting = group.skills.some((skill) => skill.canonicalId === WRITING_SKILL);
+          const missingInGroup = groupMissing.get(group.id);
+          // The figure, its sections, and the proofreading and missing lines when they show.
+          const figureLines =
+            2 +
+            (holdsWriting && groupFigure !== undefined && groupFigure.flaggable > 0 ? 1 : 0) +
+            (missingInGroup !== undefined ? 1 : 0);
+          return (
+            /*
             A group starts closed, with its figure on the heading, and opens to its skills on a
             press. A taxonomy has fifty skills, and a record that listed every definition and
             every sub-skill at once put the one group a reader came for below a screen of
             others. `overflow-clip` keeps the rounded corners and, unlike `overflow-hidden`,
             makes no scrolling box, so the headings inside can stick to the page.
           */
-          <div
-            key={group.id}
-            className="flex flex-col divide-y divide-border overflow-clip rounded-lg border border-border"
-          >
-            {/*
+            <div
+              key={group.id}
+              className="flex flex-col divide-y divide-border overflow-clip rounded-lg border border-border"
+              style={
+                { "--group-head": figureLines > 3 ? "4.5rem" : "3.5rem" } as React.CSSProperties
+              }
+            >
+              {/*
               Stuck under the page's header while the group is being read, with the current
               skill's heading stuck beneath it, so a reader far down Python Programming's
               sub-skills still sees "Implementation" and "Python Programming". The summary has a
               fixed height because the skill heading's offset is that height: a summary that
-              wrapped to a second line would cover the heading beneath it. The height fits the
-              group's figure at its tallest, three lines on the group holding Technical Writing. `--outline-sticky-top`
-              is the bottom of the shell's header — see `OutlinedPage`.
+              wrapped to a second line would cover the heading beneath it. `--group-head` is that
+              height, set on the card from how many lines the group's figure prints: three fit in
+              3.5rem, and the group holding Technical Writing, with its proofreading line and a
+              missing line, needs four. `--outline-sticky-top` is the bottom of the shell's header
+              — see `OutlinedPage`.
             */}
-            <div className="sticky top-(--outline-sticky-top) z-2 flex h-14 items-center justify-between gap-3 bg-muted px-3">
-              <h3 className="flex h-full min-w-0 flex-1 text-[15px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => toggle(group.id)}
-                  aria-expanded={open.has(group.id)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-                >
-                  <ChevronRight
-                    className={cn(
-                      "size-4 shrink-0 text-muted-foreground transition-transform",
-                      open.has(group.id) && "rotate-90",
-                    )}
-                    aria-hidden
-                  />
-                  <span className="truncate">{group.name}</span>
-                  <span className="shrink-0 font-normal text-muted-foreground">
-                    · {group.skills.length === 1 ? "1 skill" : `${group.skills.length} skills`}
-                  </span>
-                </button>
-              </h3>
-              {/*
-                `shrink-0` keeps the proofreading line from wrapping onto a fourth line on a narrow
-                card, which would make the heading taller than the offset the skill heading below
-                is stuck at, and cover it.
+              <div className="sticky top-(--outline-sticky-top) z-2 flex h-(--group-head) items-center justify-between gap-3 bg-muted px-3">
+                <h3 className="flex h-full min-w-0 flex-1 text-[15px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => toggle(group.id)}
+                    aria-expanded={open.has(group.id)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground transition-transform",
+                        open.has(group.id) && "rotate-90",
+                      )}
+                      aria-hidden
+                    />
+                    <span className="truncate">{group.name}</span>
+                    <span className="shrink-0 font-normal text-muted-foreground">
+                      · {group.skills.length === 1 ? "1 skill" : `${group.skills.length} skills`}
+                    </span>
+                  </button>
+                </h3>
+                {/*
+                `RowFigure` does not shrink, which keeps the proofreading and missing lines from
+                wrapping onto a further line on a narrow card: that would make the heading taller
+                than `--group-head`, the offset the skill heading below is stuck at, and cover it.
               */}
-              <RowFigure
-                figure={byGroup.get(group.id)}
-                detailFlags={group.skills.some((skill) => skill.canonicalId === WRITING_SKILL)}
-                standing={groupStandings.get(group.id)}
-              />
-            </div>
-            {open.has(group.id) &&
-              group.skills.map((skill) => (
-                <div key={skill.id} className="flex flex-col gap-1 px-3 pb-3">
-                  {/*
+                <RowFigure
+                  figure={groupFigure}
+                  detailFlags={holdsWriting}
+                  standing={groupStandings.get(group.id)}
+                  missing={missingInGroup}
+                />
+              </div>
+              {open.has(group.id) &&
+                group.skills.map((skill) => (
+                  <div key={skill.id} className="flex flex-col gap-1 px-3 pb-3">
+                    {/*
                     The skill's name and figure stick beneath the group's heading until the next
                     skill's heading pushes them away. The definition is behind the information
                     icon, and in full on the skill's own page, so each skill takes one row. The
                     negative margin lets the opaque background reach the card's
                     edges, so rows passing behind are covered.
                   */}
-                  <div className="sticky top-[calc(var(--outline-sticky-top)+3.5rem)] z-1 -mx-3 flex items-center justify-between gap-3 bg-background px-3 pt-2.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <Link
-                        href={programStudentSkillHref(programId, studentId, skill.id)}
-                        className="min-w-0 truncate text-sm font-medium hover:underline"
-                      >
-                        {skill.name}
-                      </Link>
-                      {skill.definition !== "" && (
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <button
-                                type="button"
-                                aria-label={`Definition of ${skill.name}`}
-                                className="inline-flex shrink-0 items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                              />
-                            }
-                          >
-                            <Info className="size-3.5" />
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-sm text-left">
-                            {skill.definition}
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
-                    <RowFigure
-                      figure={figures.get(skill.id)}
-                      detailFlags={skill.canonicalId === WRITING_SKILL}
-                      standing={standings.get(skill.id)}
-                      missing={missing.get(skill.id)}
-                    />
-                  </div>
-                  {skill.subSkills.length > 0 && (
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      <span className="text-xs text-muted-foreground">
-                        Sub-skills · {skill.subSkills.length}
-                      </span>
-                      <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
-                        {skill.subSkills.map((sub) => (
-                          <li
-                            key={sub.id}
-                            className="flex items-center justify-between gap-3 px-3 py-1.5"
-                          >
-                            <Link
-                              href={programStudentSkillHref(programId, studentId, sub.id)}
-                              className="min-w-0 text-sm hover:underline"
+                    <div className="sticky top-[calc(var(--outline-sticky-top)+var(--group-head))] z-1 -mx-3 flex items-center justify-between gap-3 bg-background px-3 pt-2.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Link
+                          href={programStudentSkillHref(programId, studentId, skill.id)}
+                          className="min-w-0 truncate text-sm font-medium hover:underline"
+                        >
+                          {skill.name}
+                        </Link>
+                        {skill.definition !== "" && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label={`Definition of ${skill.name}`}
+                                  className="inline-flex shrink-0 items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                                />
+                              }
                             >
-                              {sub.name}
-                            </Link>
-                            <RowFigure
-                              figure={figures.get(sub.id)}
-                              detailFlags={sub.canonicalId === WRITING_SKILL}
-                              standing={standings.get(sub.id)}
-                              missing={missing.get(sub.id)}
-                            />
-                          </li>
-                        ))}
-                      </ul>
+                              <Info className="size-3.5" />
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-sm text-left">
+                              {skill.definition}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                      <RowFigure
+                        figure={figures.get(skill.id)}
+                        detailFlags={skill.canonicalId === WRITING_SKILL}
+                        standing={standings.get(skill.id)}
+                        missing={missing.get(skill.id)}
+                      />
                     </div>
-                  )}
-                </div>
-              ))}
-          </div>
-        ))
+                    {skill.subSkills.length > 0 && (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        <span className="text-xs text-muted-foreground">
+                          Sub-skills · {skill.subSkills.length}
+                        </span>
+                        <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+                          {skill.subSkills.map((sub) => (
+                            <li
+                              key={sub.id}
+                              className="flex items-center justify-between gap-3 px-3 py-1.5"
+                            >
+                              <Link
+                                href={programStudentSkillHref(programId, studentId, sub.id)}
+                                className="min-w-0 text-sm hover:underline"
+                              >
+                                {sub.name}
+                              </Link>
+                              <RowFigure
+                                figure={figures.get(sub.id)}
+                                detailFlags={sub.canonicalId === WRITING_SKILL}
+                                standing={standings.get(sub.id)}
+                                missing={missing.get(sub.id)}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                ))}
+            </div>
+          );
+        })
       )}
     </section>
   );

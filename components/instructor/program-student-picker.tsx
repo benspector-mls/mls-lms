@@ -11,7 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { programStudentHref } from "@/lib/links";
+import {
+  programStudentHref,
+  programStudentSkillHref,
+  RECORD_TABS,
+  type RecordTab,
+} from "@/lib/links";
 import { displayNameOf } from "@/lib/people";
 import { cn } from "@/lib/utils";
 import type { RouterOutputs } from "@/trpc/types";
@@ -32,6 +37,12 @@ type Fellow = RouterOutputs["enrollments"]["listForProgram"][number];
  * else it draws, so the list is complete in the first paint — where the per-course picker, a
  * client island inside a client screen, fetches its own and holds the current name separately so
  * its trigger does not sit blank while the roster is in flight.
+ *
+ * **The next fellow opens on the tab that is open now**, because an instructor reading the class's
+ * Skills tabs one after another would otherwise press Skills again on every record. A skill's page
+ * opens the same skill for the next fellow, since every fellow of a program shares the taxonomy,
+ * and the address's query, which holds the Trends tab's courses and totals for the year, is kept.
+ * A coaching session belongs to one fellow, so from a session the next fellow opens on Coaching.
  *
  * **The fellow on screen is put into the options whether or not they are on the list.** The list
  * is active fellows, so a removed fellow's record — still perfectly reachable, and still linked
@@ -58,7 +69,7 @@ export function ProgramStudentPicker({
 
   function choose(id: string | null) {
     if (!id || id === studentId) return;
-    router.push(programStudentHref(programId, id));
+    router.push(sameTabHref(programId, studentId, id));
   }
 
   return (
@@ -88,4 +99,24 @@ export function ProgramStudentPicker({
       </SelectContent>
     </Select>
   );
+}
+
+/**
+ * The address of the next fellow's record on the tab open now, read from the address in the
+ * browser when the choice is made.
+ */
+function sameTabHref(programId: string, studentId: string, nextId: string): string {
+  const base = programStudentHref(programId, studentId);
+  const { pathname, search } = window.location;
+  const [tab, detail] = pathname.startsWith(base)
+    ? pathname.slice(base.length).split("/").filter(Boolean)
+    : [];
+  if (!(RECORD_TABS as readonly string[]).includes(tab ?? "")) {
+    return programStudentHref(programId, nextId);
+  }
+  const path =
+    tab === "skills" && detail !== undefined
+      ? programStudentSkillHref(programId, nextId, detail)
+      : programStudentHref(programId, nextId, tab as RecordTab);
+  return `${path}${search}`;
 }

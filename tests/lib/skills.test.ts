@@ -1,5 +1,6 @@
 import {
   DETAIL_FLAGS,
+  missingByGroup,
   outstandingFigures,
   skillFigures,
   skillHistory,
@@ -237,6 +238,46 @@ describe("outstandingFigures", () => {
     const figures = outstandingFigures([outstanding(["elsewhere"], "missing")], groups);
     expect(figures.skills.size).toBe(0);
     expect(figures.groups.size).toBe(0);
+  });
+});
+
+describe("missingByGroup", () => {
+  const missing = (
+    assignmentId: string,
+    tags: string[],
+    pointValue: number,
+    state: OutstandingSection["state"] = "missing",
+  ): OutstandingSection => ({
+    studentId: "s",
+    state,
+    pointValue,
+    skillIds: tags,
+    assignmentId,
+    assignmentTitle: assignmentId,
+    courseId: "course",
+    dueAt: new Date("2026-09-10T00:00:00Z"),
+    submissionId: null,
+  });
+
+  it("counts an assignment once and a section's points once, however many of the group's skills it names", () => {
+    const byGroup = missingByGroup(
+      [
+        missing("a1", ["rt", "guard"], 3),
+        missing("a1", ["py"], 2),
+        missing("a2", ["acc", "tw"], 4),
+      ],
+      groups,
+    );
+    expect(byGroup.get("g1")).toEqual({ count: 2, points: 9 });
+    expect(byGroup.get("g2")).toEqual({ count: 1, points: 4 });
+  });
+
+  it("leaves out work that is not missing, and groups with none", () => {
+    const byGroup = missingByGroup(
+      [missing("a1", ["rt"], 3, "waiting"), missing("a2", ["sr"], 3, "extended")],
+      groups,
+    );
+    expect(byGroup.size).toBe(0);
   });
 });
 

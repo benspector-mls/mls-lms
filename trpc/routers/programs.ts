@@ -20,6 +20,7 @@ import {
 import { asRecord, barsInput, barsOf } from "@/lib/programs/bars";
 import { cohortSelectionInput, parseCohortSelection } from "@/lib/programs/cohorts";
 import {
+  missingByGroup,
   outstandingFigures,
   readingOf,
   skillBreakdown,
@@ -1064,6 +1065,8 @@ export const programsRouter = createTRPCRouter({
         history: skillHistory(evidence, groups),
         /** Missing and waiting assignments under each skill, which the skill page lists by name. */
         outstanding: skillOutstanding(outstanding, groups),
+        /** Keyed by group id, the missing assignments and their points; only groups with some. */
+        groupMissing: Object.fromEntries(missingByGroup(outstanding, groups)),
       };
     }),
 
