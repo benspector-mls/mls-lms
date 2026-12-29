@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
@@ -45,6 +46,7 @@ import type { CohortChoice } from "@/lib/programs/cohorts";
 import { displayNameOf } from "@/lib/people";
 import { draftStatusAddsSomething, formatDueDateShort } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
 
 /**
@@ -130,6 +132,8 @@ export function GradingQueue({
   now: Date;
 }) {
   const router = useRouter();
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const selectedId = searchParams.get("submission");
   const grading = useGradingMode();
@@ -595,6 +599,95 @@ export function GradingQueue({
   }, [filter, sort, recordedOrder, openRowId]);
 
   /*
+    The page rendered again on the server each time the address names another row, which keeps the
+    list current with work released or generated elsewhere and moves `now` forward.
+
+    Two reasons it runs here, after the new selection is on screen, rather than inside `select`.
+    `router.refresh()` hands React a promise as the router's next state, and called in the same
+    moment as `replaceState`, the two updates are rendered together, so the screen would wait on
+    the server again. And Next.js discards a refresh that is still loading whenever the address
+    changes, so a release's refresh would be lost if the instructor moved on before it came back.
+    Refreshing after every move replaces it.
+
+    Only after a move `select` or `selectFellow` made. Any other change of address, such as picking
+    a cohort, is a navigation, and the server has just rendered the page for it.
+  */
+  const addressedRow = `${selectedId ?? ""}:${selectedFellowId ?? ""}`;
+  const movedByQueue = React.useRef(false);
+  React.useEffect(() => {
+    if (!movedByQueue.current) return;
+    movedByQueue.current = false;
+    router.refresh();
+  }, [addressedRow, router]);
+
+  /*
+    The rows on either side of the open one, read ahead so that Previous and Next open a pane that
+    already has its data. Without this the pane shows a skeleton until its grading rounds arrive,
+    on every step through the queue.
+
+    Each read uses the same query options `GradingReview` uses, so the pane finds the answer in the
+    cache under the same key. `prefetchQuery` does nothing while a cached answer is younger than
+    the client's `staleTime`, so stepping back and forth does not repeat the reads.
+
+    The reads wait for the open row's rounds. The tRPC client sends every query asked for at the
+    same moment as one request and answers none of them until all are done, so reading ahead
+    alongside the open pane would make the open pane wait for its neighbors.
+
+    Left out:
+    - A row whose report is still generating. Nothing polls for the report, so a cached
+      "generating" answer would stay on screen after the report had finished.
+    - Everything while a batch is running. The list's statuses do not change until the batch ends,
+      so a neighbor the batch is about to write cannot be told apart from one it will not touch.
+    - The diff. Each diff is a request to GitHub, which limits how many this app may make, and it
+      cannot be asked for until the rounds have arrived because they decide where the diff starts.
+    - A task's queue, which opens `TaskReview` and reads none of these.
+  */
+  const openIndex = selected === null ? -1 : filtered.findIndex((row) => row.id === selected.id);
+  const previousRow = openIndex > 0 ? filtered[openIndex - 1] : null;
+  const nextRow = openIndex === -1 ? null : (filtered[openIndex + 1] ?? null);
+  React.useEffect(() => {
+    if (selected === null || taskAssignment !== null || batch?.running) return;
+    let cancelled = false;
+
+    function readAhead() {
+      if (cancelled) return;
+      for (const row of [nextRow, previousRow]) {
+        if (row === null || row.bucket === "generating") continue;
+        const rowAssignment = assignmentOf(row);
+        void queryClient.prefetchQuery(
+          trpc.gradingDrafts.listForSubmission.queryOptions({ submissionId: row.id }),
+        );
+        void queryClient.prefetchQuery(
+          trpc.submissionComments.thread.queryOptions({
+            assignmentId: rowAssignment.id,
+            studentId: row.student.id,
+          }),
+        );
+        if (rowAssignment.kind === "REPO") {
+          void queryClient.prefetchQuery(
+            trpc.testRuns.listForSubmission.queryOptions({ submissionId: row.id }),
+          );
+        }
+      }
+    }
+
+    // The pane has already asked for these rounds, so this waits on its request rather than
+    // making a second one. A failed read is the pane's to report, and nothing is read ahead.
+    queryClient
+      .ensureQueryData(
+        trpc.gradingDrafts.listForSubmission.queryOptions({ submissionId: selected.id }),
+      )
+      .then(readAhead, () => {});
+
+    return () => {
+      cancelled = true;
+    };
+    // Keyed on the ids: the ungraded list builds new row objects on every render, so depending on
+    // the rows themselves would run this after every render rather than after every step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id, previousRow?.id, nextRow?.id, batch?.running]);
+
+  /*
     The assignment whose extensions the button grants, or null when there is no button.
     `grantExtensions` refuses an assignment that has not been given out or has no due date, so the
     button is hidden in those cases rather than opening a sheet where every grant fails. Hidden on
@@ -611,11 +704,20 @@ export function GradingQueue({
       ? null
       : (asideSubmissions.find((row) => row.id === selected.id)?.asideReason ?? null);
 
+  /*
+    `history.replaceState` moves the address, and Next.js updates `useSearchParams` from it at once,
+    which is what moves the selection. With `router.replace`, the new pane could not mount until the
+    server had rendered the page again — the auth check, the cohort, the whole submission list and
+    the assignment — so every row pressed waited on that round trip. The page is still rendered
+    again, by the effect below, but in the background.
+  */
   function select(id: string) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("submission", id);
     params.delete("fellow");
-    router.replace(`?${params.toString()}`, { scroll: false });
+    // Only a real change of address runs the refresh effect, which is what clears this flag again.
+    movedByQueue.current = params.toString() !== searchParams.toString();
+    window.history.replaceState(null, "", `?${params.toString()}`);
     // Picking a row is what the sheet was opened for, so picking one closes it.
     setListOpen(false);
   }
@@ -684,7 +786,9 @@ export function GradingQueue({
     const params = new URLSearchParams(searchParams.toString());
     params.set("fellow", studentId);
     params.delete("submission");
-    router.replace(`?${params.toString()}`, { scroll: false });
+    // Only a real change of address runs the refresh effect, which is what clears this flag again.
+    movedByQueue.current = params.toString() !== searchParams.toString();
+    window.history.replaceState(null, "", `?${params.toString()}`);
     setListOpen(false);
   }
 
