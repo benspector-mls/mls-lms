@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
@@ -12,7 +13,7 @@ import {
   GradingModeButton,
   useGradingMode,
 } from "@/components/instructor/grading-mode";
-import { GradingReview } from "@/components/instructor/grading-review";
+import { GradingReview, readReviewAhead } from "@/components/instructor/grading-review";
 import { SubmissionRow } from "@/components/instructor/submission-row";
 import { TaskReview } from "@/components/instructor/task-review";
 import { taskIsSelfMarked } from "@/lib/assignments/spec";
@@ -40,6 +41,7 @@ import { displayNameOf } from "@/lib/people";
 import { initials } from "@/lib/people";
 import { draftStatusAddsSomething } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
 
 /**
@@ -64,6 +66,8 @@ type Filter = "all" | "needs_review" | "graded" | "not_started";
 
 export function StudentOverview({ data, now }: { data: Data; now: Date }) {
   const router = useRouter();
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const selectedId = searchParams.get("submission");
   // A link may name the tab to open on, as the record's skill history does with the feedback.
@@ -157,11 +161,97 @@ export function StudentOverview({ data, now }: { data: Data; now: Date }) {
     started[0] ??
     null;
 
+  /*
+    The page rendered again on the server after each move the list makes, in the background, which
+    keeps the rows current with work released or generated elsewhere and moves `now` forward. It
+    runs after the new selection is on screen rather than inside `select`, and after every move,
+    for the two reasons the grading queue gives: called beside `replaceState` it would make the
+    screen wait on the server again, and Next.js discards a refresh still loading when the address
+    changes, which would lose a release's refresh.
+  */
+  const addressedRow = `${selectedId ?? ""}:${selectedAssignmentId ?? ""}`;
+  const movedByList = React.useRef(false);
+  React.useEffect(() => {
+    if (!movedByList.current) return;
+    movedByList.current = false;
+    router.refresh();
+  }, [addressedRow, router]);
+
+  /*
+    The rows on either side of the open one in the list Previous and Next move through, read ahead
+    so that a step opens a pane that already has its data, as on the grading queue. Only rows that
+    open `GradingReview`, decided as the pane below decides it: a task opens `TaskReview`, and a row
+    still `NOT_STARTED` opens no pane. Left out for the queue's reasons: a report still generating,
+    everything while a batch runs, and every diff, since nothing here moves on after a release.
+
+    When the open row has a review pane, the reads wait for its rounds, so that they do not join the
+    open pane's request and make it wait.
+  */
+  const opensReview = (row: Row) =>
+    row.assignment.kind !== "TASK" &&
+    row.submission !== null &&
+    row.submission.status !== "NOT_STARTED";
+  const stepRows = filtered.filter((row) => row.submission !== null);
+  const openIndex =
+    selected?.submission == null
+      ? -1
+      : stepRows.findIndex((row) => row.submission!.id === selected.submission!.id);
+  const previousRow = openIndex > 0 ? stepRows[openIndex - 1] : null;
+  const nextRow = openIndex === -1 ? null : (stepRows[openIndex + 1] ?? null);
+  React.useEffect(() => {
+    if (selected === null || batch?.running) return;
+    let cancelled = false;
+
+    function readAhead() {
+      if (cancelled) return;
+      for (const row of [nextRow, previousRow]) {
+        if (row === null || !opensReview(row) || row.submission!.bucket === "generating") continue;
+        readReviewAhead(
+          queryClient,
+          trpc,
+          {
+            submission: row.submission!,
+            assignmentId: row.assignment.id,
+            assignmentKind: row.assignment.kind,
+          },
+          { withDiff: false },
+        );
+      }
+    }
+
+    if (opensReview(selected)) {
+      queryClient
+        .ensureQueryData(
+          trpc.gradingDrafts.listForSubmission.queryOptions({
+            submissionId: selected.submission!.id,
+          }),
+        )
+        .then(readAhead, () => {});
+    } else {
+      readAhead();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+    // Keyed on the ids, as on the grading queue, so this runs after each step and not each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.assignment.id, previousRow?.assignment.id, nextRow?.assignment.id, batch?.running]);
+
+  /*
+    The same address change as the grading queue's `select`, for the same reason: with
+    `router.replace` the new pane could not mount until the server had rendered this page again,
+    and the server page reads only the course and the fellow from the path, never the query string.
+    `history.replaceState` moves the address and Next.js updates `useSearchParams` from it at once.
+    The page is still rendered again, by the effect below, but in the background.
+  */
   function select(submissionId: string) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("submission", submissionId);
     params.delete("assignment");
-    router.replace(`?${params.toString()}`, { scroll: false });
+    // Only a real change of address runs the refresh effect, which is what clears this flag again.
+    movedByList.current = params.toString() !== searchParams.toString();
+    window.history.replaceState(null, "", `?${params.toString()}`);
     // Picking a row is what the sheet was opened for, so picking one closes it.
     setListOpen(false);
   }
@@ -171,7 +261,8 @@ export function StudentOverview({ data, now }: { data: Data; now: Date }) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("assignment", assignmentId);
     params.delete("submission");
-    router.replace(`?${params.toString()}`, { scroll: false });
+    movedByList.current = params.toString() !== searchParams.toString();
+    window.history.replaceState(null, "", `?${params.toString()}`);
     setListOpen(false);
   }
 

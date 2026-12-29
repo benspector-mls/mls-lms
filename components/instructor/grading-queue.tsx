@@ -14,7 +14,8 @@ import {
   GradingModeButton,
   useGradingMode,
 } from "@/components/instructor/grading-mode";
-import { GradingReview } from "@/components/instructor/grading-review";
+import { GradingReview, readReviewAhead, roundsOf } from "@/components/instructor/grading-review";
+import type { DraftList } from "@/components/instructor/review/shared";
 import { ExtensionsSheet } from "@/components/instructor/extensions-sheet";
 import { FellowConversation, TaskReview } from "@/components/instructor/task-review";
 import { taskIsSelfMarked } from "@/lib/assignments/spec";
@@ -461,6 +462,17 @@ export function GradingQueue({
     ];
   }
 
+  /**
+   * The row a release from position `at` moves to: the next row still needing review below it, and
+   * failing that the nearest above it. Searching forward first steps over the graded rows between
+   * on All. Read by `advanceAfterApproval` and by the read-ahead, which loads that row in advance.
+   */
+  function awaitingAfter(at: number): Row | undefined {
+    return (
+      filtered.slice(at + 1).find(needsReview) ?? filtered.slice(0, at).reverse().find(needsReview)
+    );
+  }
+
   /*
     The list in two halves, because the fellows with no row at all belong between them.
 
@@ -621,13 +633,15 @@ export function GradingQueue({
   }, [addressedRow, router]);
 
   /*
-    The rows on either side of the open one, read ahead so that Previous and Next open a pane that
-    already has its data. Without this the pane shows a skeleton until its grading rounds arrive,
-    on every step through the queue.
+    The rows a step or a release would open next, read ahead so that the pane they open already has
+    its data. Without this the pane shows a skeleton until its grading rounds arrive, on every step
+    through the queue and after every release. Three rows at most: the ones on either side of the
+    open one, for Previous and Next, and the one a release would move to, which on All can be
+    further down, past graded rows.
 
-    Each read uses the same query options `GradingReview` uses, so the pane finds the answer in the
-    cache under the same key. `prefetchQuery` does nothing while a cached answer is younger than
-    the client's `staleTime`, so stepping back and forth does not repeat the reads.
+    `readReviewAhead` uses the pane's own query options, so the pane finds the answers in the cache
+    under the same keys. `prefetchQuery` does nothing while a cached answer is younger than the
+    client's `staleTime`, so stepping back and forth does not repeat the reads.
 
     The reads wait for the open row's rounds. The tRPC client sends every query asked for at the
     same moment as one request and answers none of them until all are done, so reading ahead
@@ -638,36 +652,37 @@ export function GradingQueue({
       "generating" answer would stay on screen after the report had finished.
     - Everything while a batch is running. The list's statuses do not change until the batch ends,
       so a neighbor the batch is about to write cannot be told apart from one it will not touch.
-    - The diff. Each diff is a request to GitHub, which limits how many this app may make, and it
-      cannot be asked for until the rounds have arrived because they decide where the diff starts.
+    - The diff, except for the row a release would open, and that one only while the open row has
+      a round ready to release. Each diff is a request to GitHub, which limits how many this app
+      may make. Stepping through the queue without grading reads no diffs ahead, and a round
+      ready to release is the one moment the instructor is likely to move to that row next.
     - A task's queue, which opens `TaskReview` and reads none of these.
   */
   const openIndex = selected === null ? -1 : filtered.findIndex((row) => row.id === selected.id);
   const previousRow = openIndex > 0 ? filtered[openIndex - 1] : null;
   const nextRow = openIndex === -1 ? null : (filtered[openIndex + 1] ?? null);
+  const releaseRow =
+    selected !== null && openIndex !== -1 && needsReview(selected)
+      ? (awaitingAfter(openIndex) ?? null)
+      : null;
   React.useEffect(() => {
     if (selected === null || taskAssignment !== null || batch?.running) return;
     let cancelled = false;
 
-    function readAhead() {
+    function readAhead(openRounds: DraftList) {
       if (cancelled) return;
-      for (const row of [nextRow, previousRow]) {
+      const onScreen = roundsOf(openRounds.drafts).draft;
+      const readyToRelease =
+        onScreen?.status === "READY" || onScreen?.status === "NEEDS_MANUAL_REVIEW";
+      for (const row of [releaseRow, nextRow, previousRow]) {
         if (row === null || row.bucket === "generating") continue;
         const rowAssignment = assignmentOf(row);
-        void queryClient.prefetchQuery(
-          trpc.gradingDrafts.listForSubmission.queryOptions({ submissionId: row.id }),
+        readReviewAhead(
+          queryClient,
+          trpc,
+          { submission: row, assignmentId: rowAssignment.id, assignmentKind: rowAssignment.kind },
+          { withDiff: readyToRelease && row === releaseRow },
         );
-        void queryClient.prefetchQuery(
-          trpc.submissionComments.thread.queryOptions({
-            assignmentId: rowAssignment.id,
-            studentId: row.student.id,
-          }),
-        );
-        if (rowAssignment.kind === "REPO") {
-          void queryClient.prefetchQuery(
-            trpc.testRuns.listForSubmission.queryOptions({ submissionId: row.id }),
-          );
-        }
       }
     }
 
@@ -685,7 +700,7 @@ export function GradingQueue({
     // Keyed on the ids: the ungraded list builds new row objects on every render, so depending on
     // the rows themselves would run this after every render rather than after every step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, previousRow?.id, nextRow?.id, batch?.running]);
+  }, [selected?.id, previousRow?.id, nextRow?.id, releaseRow?.id, batch?.running]);
 
   /*
     The assignment whose extensions the button grants, or null when there is no button.
@@ -744,8 +759,7 @@ export function GradingQueue({
     }
     const at = filtered.findIndex((row) => row.id === selected?.id);
     if (at === -1) return;
-    const next =
-      filtered.slice(at + 1).find(needsReview) ?? filtered.slice(0, at).reverse().find(needsReview);
+    const next = awaitingAfter(at);
     if (next) select(next.id);
   }
 

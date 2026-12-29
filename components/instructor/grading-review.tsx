@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -32,9 +32,109 @@ import { DraftBody } from "@/components/instructor/review/draft-body";
 import { DraftHistory } from "@/components/instructor/review/draft-history";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DraftList, QueueSubmission, StateCard } from "@/components/instructor/review/shared";
+import {
+  type Draft,
+  DraftList,
+  QueueSubmission,
+  StateCard,
+} from "@/components/instructor/review/shared";
 import { DiffPanel, TestEvidence } from "@/components/instructor/review/work-panels";
 import { displayNameOf } from "@/lib/people";
+/**
+ * What the pane reads from a submission's rounds, which arrive newest first. A function rather than
+ * three lines in the pane, because `readReviewAhead` below has to name the same diff the pane will
+ * ask for, and the grading queue has to find the same round on screen, and copies of this would let
+ * them drift apart.
+ */
+export function roundsOf(drafts: Draft[]) {
+  /*
+    The newest round that has not been discarded, and null when every one has.
+
+    A discarded round was never sent to anybody, so it is not a state to show or act on — that is
+    the whole meaning of `SUPERSEDED`. Reading one as current did two wrong things: it hid a
+    released grade behind a report its instructor had just rejected, and on work that had never
+    been graded it left the screen with no way forward at all, because the released view offers no
+    action on a round it thinks was discarded. Null is the honest answer in that second case, and
+    it is the one the rest of this screen already knows how to render: no current round, so offer
+    to start one.
+  */
+  const draft = drafts.find((entry) => entry.status !== "SUPERSEDED") ?? null;
+
+  /*
+    Rounds worth listing under the grade: released, and not the round on screen. A discarded
+    round was never sent to anybody, so it is not previous feedback; the current round is on the
+    card above, so listing it here would call the thing being read "previous". The list shows
+    while a resubmission's round is still being written, because that is when the instructor
+    checks the new work against what the student was told last time.
+  */
+  const previous = drafts.filter((entry) => entry.status === "APPROVED" && entry.id !== draft?.id);
+
+  /*
+    The review the diff can start from: the one released before the round on screen. Drafts arrive
+    newest first and every round in `previous` is older than the current one, so the first entry
+    is the review just before it, and its number in the order the student reads them is the count.
+    A review with no commit was written by hand before the pull request existed, so a diff cannot
+    start from it.
+
+    On a resubmission the pull request's own diff holds the first attempt's work as well as the
+    new changes, so the instructor cannot tell which lines answer the feedback. Starting from the
+    previous review's commit shows only those lines, and the template stays one click away.
+  */
+  const comparedReview =
+    previous[0]?.headSha != null ? { id: previous[0].id, number: previous.length } : null;
+
+  return { draft, previous, comparedReview };
+}
+
+/**
+ * Reads into the cache what `GradingReview` would read on opening this submission, so that opening
+ * it later shows the pane at once instead of a skeleton. Each read uses the pane's own query
+ * options, so the pane finds the answers under the same keys.
+ *
+ * The diff only when `withDiff` is set, because each diff is a request to GitHub, which limits how
+ * many this app may make. It is read after the rounds arrive, because they decide where the diff
+ * starts, and from the previous review as the pane opens on.
+ */
+export function readReviewAhead(
+  queryClient: QueryClient,
+  trpc: ReturnType<typeof useTRPC>,
+  {
+    submission,
+    assignmentId,
+    assignmentKind,
+  }: { submission: QueueSubmission; assignmentId: string; assignmentKind: AssignmentKind },
+  { withDiff }: { withDiff: boolean },
+) {
+  const rounds = trpc.gradingDrafts.listForSubmission.queryOptions({ submissionId: submission.id });
+  void queryClient.prefetchQuery(rounds);
+  void queryClient.prefetchQuery(
+    trpc.submissionComments.thread.queryOptions({
+      assignmentId,
+      studentId: submission.student.id,
+    }),
+  );
+
+  // The same two conditions the pane applies to `canHaveTests` and `diffAside`.
+  if (assignmentKind !== "REPO") return;
+  void queryClient.prefetchQuery(
+    trpc.testRuns.listForSubmission.queryOptions({ submissionId: submission.id }),
+  );
+  if (!withDiff || submission.prNumber === null) return;
+
+  // Joins the request just made for the rounds rather than making a second one.
+  queryClient.fetchQuery(rounds).then(
+    (data) =>
+      queryClient.prefetchQuery(
+        trpc.pullRequests.diffForSubmission.queryOptions({
+          submissionId: submission.id,
+          sinceDraftId: roundsOf(data.drafts).comparedReview?.id,
+        }),
+      ),
+    // A failed read is left for the pane to report when it opens.
+    () => {},
+  );
+}
+
 export function GradingReview({
   submission,
   assignmentId,
@@ -150,43 +250,7 @@ export function GradingReview({
     enabled: canHaveTests,
   });
 
-  /*
-    The newest round that has not been discarded, and null when every one has.
-
-    A discarded round was never sent to anybody, so it is not a state to show or act on — that is
-    the whole meaning of `SUPERSEDED`. Reading one as current did two wrong things: it hid a
-    released grade behind a report its instructor had just rejected, and on work that had never
-    been graded it left the screen with no way forward at all, because the released view offers no
-    action on a round it thinks was discarded. Null is the honest answer in that second case, and
-    it is the one the rest of this screen already knows how to render: no current round, so offer
-    to start one.
-  */
-  const draft = drafts.data?.drafts.find((entry) => entry.status !== "SUPERSEDED") ?? null;
-
-  /*
-    Rounds worth listing under the grade: released, and not the round on screen. A discarded
-    round was never sent to anybody, so it is not previous feedback; the current round is on the
-    card above, so listing it here would call the thing being read "previous". The list shows
-    while a resubmission's round is still being written, because that is when the instructor
-    checks the new work against what the student was told last time.
-  */
-  const previous =
-    drafts.data?.drafts.filter((entry) => entry.status === "APPROVED" && entry.id !== draft?.id) ??
-    [];
-
-  /*
-    The review the diff can start from: the one released before the round on screen. Drafts arrive
-    newest first and every round in `previous` is older than the current one, so the first entry
-    is the review just before it, and its number in the order the student reads them is the count.
-    A review with no commit was written by hand before the pull request existed, so a diff cannot
-    start from it.
-
-    On a resubmission the pull request's own diff holds the first attempt's work as well as the
-    new changes, so the instructor cannot tell which lines answer the feedback. Starting from the
-    previous review's commit shows only those lines, and the template stays one click away.
-  */
-  const comparedReview =
-    previous[0]?.headSha != null ? { id: previous[0].id, number: previous.length } : null;
+  const { draft, previous, comparedReview } = roundsOf(drafts.data?.drafts ?? []);
   const [diffSince, setDiffSince] = React.useState<"review" | "template">("review");
   const sinceReview = diffSince === "review" ? comparedReview : null;
 
