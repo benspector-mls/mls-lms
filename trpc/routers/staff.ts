@@ -15,7 +15,7 @@ import {
 } from "@/lib/staff/invite";
 
 import { adminProcedure, createTRPCRouter, profileProcedure } from "../init";
-import { personNameSelect } from "../selects";
+import { personNameSelect, personPhotoSelect } from "../selects";
 
 /**
  * Who may teach, and who may decide that.
@@ -59,6 +59,7 @@ export const staffRouter = createTRPCRouter({
         email: true,
         displayName: true,
         githubUsername: true,
+        ...personPhotoSelect,
         role: true,
         createdAt: true,
         /*

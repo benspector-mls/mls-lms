@@ -20,9 +20,9 @@ import { TEMPERATURE_MAX, temperatureTone } from "@/lib/coaching";
 import { coachingCsv, coachingCsvFilename } from "@/lib/coaching/csv";
 import { coachingSessionHref, studentHref, type RecordTab } from "@/lib/links";
 import { TestStudentBadge } from "@/components/test-student-badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
-import { displayNameOf, initials } from "@/lib/people";
+import { displayNameOf, photoSrc } from "@/lib/people";
 import { formatSchoolDay, type SchoolDay } from "@/lib/school-time";
 import { TONE_CLASSES } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -106,11 +106,12 @@ export function StudentIdentity({ data, fellows }: { data: Data; fellows: Fellow
   */
   return (
     <header className="flex flex-wrap items-start gap-3">
-      <Avatar className="size-10">
-        <AvatarFallback className="bg-primary/10 text-sm font-medium text-primary">
-          {initials(data.student.displayName ?? data.student.email)}
-        </AvatarFallback>
-      </Avatar>
+      <PersonAvatar
+        name={data.student.displayName ?? data.student.email}
+        src={photoSrc(data.student)}
+        className="size-10"
+        fallbackClassName="text-sm"
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold tracking-tight">{name}</h1>

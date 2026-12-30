@@ -83,7 +83,7 @@ import {
   profileProcedure,
   programProcedure,
 } from "../init";
-import { displayNameOf, personNameSelect, personSelect } from "../selects";
+import { displayNameOf, personNameSelect, personPhotoSelect, personSelect } from "../selects";
 
 /**
  * A program: the program a fellow is admitted to, and everything it owns above the course.
@@ -424,7 +424,7 @@ export const programsRouter = createTRPCRouter({
           status: true,
           createdAt: true,
           cohort: { select: { id: true, name: true } },
-          student: { select: personSelect },
+          student: { select: { ...personSelect, ...personPhotoSelect } },
           program: {
             select: { id: true, name: true, term: true, archivedAt: true, performanceBars: true },
           },
@@ -1886,7 +1886,7 @@ export const programsRouter = createTRPCRouter({
             id: true,
             isPrimary: true,
             createdAt: true,
-            user: { select: personSelect },
+            user: { select: { ...personSelect, ...personPhotoSelect } },
             teaches: { select: { courseId: true } },
           },
         },

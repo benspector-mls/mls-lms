@@ -43,7 +43,13 @@ import {
 } from "@/lib/uploads/submit";
 
 import { courseProcedure, createTRPCRouter, instructorProcedure, profileProcedure } from "../init";
-import { courseUnitSummarySelect, displayNameOf, personNameSelect, personSelect } from "../selects";
+import {
+  courseUnitSummarySelect,
+  displayNameOf,
+  personNameSelect,
+  personPhotoSelect,
+  personSelect,
+} from "../selects";
 
 /**
  * The columns a task's verdict is decided from, on the row that holds the work.
@@ -2501,7 +2507,7 @@ export const submissionsRouter = createTRPCRouter({
         },
         select: {
           status: true,
-          student: { select: personSelect },
+          student: { select: { ...personSelect, ...personPhotoSelect } },
           program: {
             select: {
               id: true,

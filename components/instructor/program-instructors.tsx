@@ -6,7 +6,7 @@ import { Check, Copy, GitBranch, KeyRound, ShieldCheck, UserMinus } from "lucide
 import { toast } from "sonner";
 
 import { useServerMutation } from "@/hooks/use-server-mutation";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { displayNameOf, initials } from "@/lib/people";
+import { displayNameOf, photoSrc } from "@/lib/people";
 import { formatDate } from "@/lib/status";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -136,11 +136,11 @@ function InstructorsCard({ data }: { data: Data }) {
                 <TableRow key={row.id}>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      <Avatar className="size-8">
-                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                          {initials(row.user.displayName ?? row.user.email)}
-                        </AvatarFallback>
-                      </Avatar>
+                      <PersonAvatar
+                        name={row.user.displayName ?? row.user.email}
+                        src={photoSrc(row.user)}
+                        fallbackClassName="text-xs"
+                      />
                       <div className="flex min-w-0 flex-col">
                         <span className="flex items-center gap-2 truncate font-medium">
                           {name}

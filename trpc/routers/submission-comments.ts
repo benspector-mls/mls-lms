@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { teachableAssignment, teachableSubmission } from "@/lib/courses/scope";
-import { displayNameOf } from "@/lib/people";
+import { displayNameOf, photoSrc } from "@/lib/people";
 import type { Db, Tx } from "@/lib/prisma";
 import {
   awaitsReply,
@@ -17,7 +17,7 @@ import { claimTeamWork, syncTeamRows, teamForStudent } from "@/lib/submissions/t
 import { notifyCommentPosted } from "@/lib/notifications/slack";
 
 import { createTRPCRouter, profileProcedure } from "../init";
-import { personNameSelect } from "../selects";
+import { personNameSelect, personPhotoSelect } from "../selects";
 
 /**
  * The conversation about a piece of work: one thread per submission, and one per team where a team
@@ -254,7 +254,7 @@ const commentSelect = {
   authorId: true,
   authorRole: true,
   gradingDraftId: true,
-  author: { select: personNameSelect },
+  author: { select: { ...personNameSelect, ...personPhotoSelect } },
 } as const;
 
 /**
@@ -324,6 +324,7 @@ async function readThread(db: Db, params: { submissionId: string | null; readerI
         // The fallback covers an author whose account has gone: `authorId` is SetNull, so what
         // somebody said survives them leaving.
         name: comment.author ? displayNameOf(comment.author, GONE) : GONE,
+        photo: comment.author ? photoSrc(comment.author) : null,
         // Which side of the conversation, and nothing more.
         isInstructor: comment.authorRole === "INSTRUCTOR",
       },

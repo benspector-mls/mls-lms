@@ -21,7 +21,7 @@ import { StaffProgramsDialog } from "@/components/admin/staff-programs-dialog";
 import { LinkTabs } from "@/components/link-tabs";
 import { EmptyState } from "@/components/list-states";
 import { PageHeader } from "@/components/page-header";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/table";
 import { STAFF_TAB_LABEL, STAFF_TABS, staffHref, type StaffTab } from "@/lib/links";
 import { INVITE_LIFETIME_DAYS } from "@/lib/staff/invite";
-import { initials } from "@/lib/people";
+import { photoSrc } from "@/lib/people";
 import { formatDate, formatRelative } from "@/lib/status";
 import { useTRPC } from "@/trpc/client";
 import type { RouterOutputs } from "@/trpc/types";
@@ -167,11 +167,11 @@ export function PeopleTab({ people, programs }: { people: People; programs: Prog
                 <TableRow key={person.id}>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      <Avatar className="size-8">
-                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                          {initials(name)}
-                        </AvatarFallback>
-                      </Avatar>
+                      <PersonAvatar
+                        name={name}
+                        src={photoSrc(person)}
+                        fallbackClassName="text-xs"
+                      />
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate font-medium">
                           {name}

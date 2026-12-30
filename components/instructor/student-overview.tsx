@@ -37,8 +37,8 @@ import {
   programStudentHref,
   studentHref,
 } from "@/lib/links";
-import { displayNameOf } from "@/lib/people";
-import { initials } from "@/lib/people";
+import { PersonAvatar } from "@/components/person-avatar";
+import { displayNameOf, photoSrc } from "@/lib/people";
 import { draftStatusAddsSomething } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -621,9 +621,12 @@ function StudentHeader({ data, name }: { data: Data; name: string }) {
   return (
     <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-border bg-card px-4 py-3 md:px-6">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-medium text-primary">
-          {initials(name)}
-        </span>
+        <PersonAvatar
+          name={name}
+          src={photoSrc(data.student)}
+          className="size-10"
+          fallbackClassName="text-sm"
+        />
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-base font-semibold">

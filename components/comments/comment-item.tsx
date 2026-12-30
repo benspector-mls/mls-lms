@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { initials } from "@/lib/people";
+import { PersonAvatar } from "@/components/person-avatar";
 import { MAX_COMMENT_LENGTH } from "@/lib/submissions/comments";
 import { formatRelative } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -60,12 +60,12 @@ export function CommentItem({
       )}
     >
       <div className="flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary"
-        >
-          {initials(comment.author.name)}
-        </span>
+        <PersonAvatar
+          name={comment.author.name}
+          src={comment.author.photo}
+          className="size-7"
+          fallbackClassName="text-xs"
+        />
 
         <span className="min-w-0 truncate text-sm font-medium">{comment.author.name}</span>
 

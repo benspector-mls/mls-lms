@@ -106,6 +106,40 @@ export function initials(name: string | null | undefined): string {
 }
 
 /**
+ * The address of the picture an avatar draws for a person, or null when there is none and the
+ * avatar draws their initials instead.
+ *
+ * `avatarUrl` is the picture the signup trigger copies from the sign-in provider — GitHub's, for
+ * almost everybody. GitHub supplies one for every account: the person's own upload, or a generated
+ * pattern when they never set one. The address follows the account's current picture, so a change
+ * made on GitHub shows here without anything being refreshed.
+ *
+ * **`s=128` on a GitHub address**, because without it GitHub sends the picture at full size, and
+ * the largest avatar in this application is 40 pixels. 128 covers that at the pixel density of the
+ * sharpest common screens. Another provider's address is drawn as given, because a size parameter,
+ * where it has one, is spelled differently.
+ *
+ * **Only `https:` addresses**, because the value came from outside this application, and a page
+ * served over HTTPS that loads an `http:` image is flagged by the browser as insecure. Anything
+ * that does not parse as an address is treated as no picture rather than drawn as a broken image.
+ */
+export function photoSrc(person: { avatarUrl: string | null }): string | null {
+  if (!person.avatarUrl) return null;
+
+  let url: URL;
+  try {
+    url = new URL(person.avatarUrl);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "https:") return null;
+  if (url.hostname === "avatars.githubusercontent.com") url.searchParams.set("s", "128");
+
+  return url.toString();
+}
+
+/**
  * Whether a name reads as a first name and a last name.
  *
  * **Advisory, and deliberately not part of `displayNameSchema`.** The join screen asks a fellow for

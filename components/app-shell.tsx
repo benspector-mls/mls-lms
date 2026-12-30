@@ -66,7 +66,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import {
   Select,
   SelectContent,
@@ -111,7 +111,7 @@ import {
 import { LAST_PLACE_COOKIE, LAST_PLACE_MAX_AGE, viewPlaceOf } from "@/lib/instructor/last-place";
 import { slugFromSegments } from "@/lib/lessons/summary";
 import { searchScope } from "@/lib/site-search";
-import { initials } from "@/lib/people";
+import { photoSrc } from "@/lib/people";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { useTRPC } from "@/trpc/client";
@@ -1560,7 +1560,12 @@ function UserMenu({
   person,
   program,
 }: {
-  person: { displayName: string | null; email: string | null; githubUsername: string | null };
+  person: {
+    displayName: string | null;
+    email: string | null;
+    githubUsername: string | null;
+    avatarUrl: string | null;
+  };
   /** The program the sidebar has selected, carried to `/profile` so that it stays selected there. */
   program: string | null;
 }) {
@@ -1605,11 +1610,13 @@ function UserMenu({
           />
         }
       >
-        <Avatar className="size-8 shrink-0 rounded-md">
-          <AvatarFallback className="rounded-md bg-primary/10 text-xs font-medium text-primary">
-            {initials(name)}
-          </AvatarFallback>
-        </Avatar>
+        <PersonAvatar
+          name={name}
+          src={photoSrc(person)}
+          square
+          className="size-8 shrink-0"
+          fallbackClassName="text-xs"
+        />
         {/*
           The name, the address and the chevron are all gone when collapsed, for the reason the
           brand's wordmark is: there is no width for them. The chevron in particular has nothing

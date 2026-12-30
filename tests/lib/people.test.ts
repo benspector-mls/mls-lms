@@ -5,6 +5,7 @@ import {
   displayNameSchema,
   initials,
   looksLikeFirstLast,
+  photoSrc,
 } from "@/lib/people";
 
 /**
@@ -92,6 +93,36 @@ describe("initials", () => {
   // rather than a degenerate one.
   it("gives one letter for an email address", () => {
     expect(initials("ben@marcylabschool.org")).toBe("B");
+  });
+});
+
+describe("photoSrc", () => {
+  // The address the signup trigger stores for a GitHub sign-in, in the form GitHub returns it.
+  const github = "https://avatars.githubusercontent.com/u/12345?v=4";
+
+  it("asks GitHub for a 128-pixel picture and keeps the address's own parameters", () => {
+    expect(photoSrc({ avatarUrl: github })).toBe(
+      "https://avatars.githubusercontent.com/u/12345?v=4&s=128",
+    );
+  });
+
+  // Another provider spells its size parameter differently, so adding GitHub's could only break it.
+  it("draws another provider's address as given", () => {
+    expect(photoSrc({ avatarUrl: "https://example.com/picture.png" })).toBe(
+      "https://example.com/picture.png",
+    );
+  });
+
+  it("answers null when there is no picture, so the avatar draws initials", () => {
+    expect(photoSrc({ avatarUrl: null })).toBeNull();
+    expect(photoSrc({ avatarUrl: "" })).toBeNull();
+  });
+
+  // The value came from outside this application. An `http:` image on an HTTPS page is flagged as
+  // insecure, and a value that is not an address at all would draw as a broken image.
+  it("answers null for an address that is not https or does not parse", () => {
+    expect(photoSrc({ avatarUrl: "http://example.com/picture.png" })).toBeNull();
+    expect(photoSrc({ avatarUrl: "not an address" })).toBeNull();
   });
 });
 

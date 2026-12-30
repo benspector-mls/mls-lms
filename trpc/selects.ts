@@ -53,6 +53,18 @@ export const personNameSelect = {
 } satisfies Prisma.ProfileSelect;
 
 /**
+ * The columns `photoSrc` in `lib/people.ts` reads to choose the picture an avatar draws, spread
+ * beside `personSelect` or `personNameSelect` by every query that feeds an avatar.
+ *
+ * Separate from both, because those two feed every roster, gradebook and table that names a
+ * person, and most of those draw no avatar: a picture's address in their payloads would be a
+ * column for no reader.
+ */
+export const personPhotoSelect = {
+  avatarUrl: true,
+} satisfies Prisma.ProfileSelect;
+
+/**
  * Whatever this person is best called, re-exported from `lib/people.ts` so a procedure can take
  * it from the same module as the select it has to agree with.
  *

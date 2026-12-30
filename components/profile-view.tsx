@@ -6,7 +6,7 @@ import { CalendarPlus, Check, Copy, ExternalLink, GitBranch, Loader2 } from "luc
 import { toast } from "sonner";
 
 import { shownInPlace, useServerMutation } from "@/hooks/use-server-mutation";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,7 +24,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   DISPLAY_NAME_MIN_LENGTH,
   displayNameOf,
-  initials,
+  photoSrc,
 } from "@/lib/people";
 import { formatDate } from "@/lib/status";
 import { isTestStudent } from "@/lib/students/test-student";
@@ -87,10 +87,11 @@ export function ProfileView({
 /**
  * The one thing on this screen that is yours to change.
  *
- * **The avatar beside the field previews the initials as they are typed**, because the initials are
- * the half of the name most people never see themselves — they are what a roster row draws at the
- * size where the name does not fit, and a name that abbreviates badly is worth discovering while
- * the cursor is still in the box.
+ * **The avatar beside the field previews the initials as they are typed**, for anybody without a
+ * picture, because the initials are the half of the name most people never see themselves — they
+ * are what an avatar draws in place of a picture, and a name that abbreviates badly is worth
+ * discovering while the cursor is still in the box. Somebody with a GitHub picture sees that
+ * picture here instead, which is what every other avatar shows of them.
  *
  * The refusal renders under the field rather than in a toast, which is what `shownInPlace` says.
  * A message about what you typed has to stay on screen while you fix it, and a toast about a length
@@ -142,11 +143,12 @@ function NameCard({ profile }: { profile: Profile }) {
         }}
       >
         <div className="flex items-end gap-3">
-          <Avatar className="mb-0.5 size-10 shrink-0">
-            <AvatarFallback className="bg-primary/10 text-sm font-medium text-primary">
-              {initials(previewName)}
-            </AvatarFallback>
-          </Avatar>
+          <PersonAvatar
+            name={previewName}
+            src={photoSrc(profile)}
+            className="mb-0.5 size-10"
+            fallbackClassName="text-sm"
+          />
 
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Label htmlFor="display-name">Display name</Label>
