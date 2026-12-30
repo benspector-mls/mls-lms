@@ -1297,7 +1297,13 @@ export const gradingDraftsRouter = createTRPCRouter({
    * one that writes outside the drafts tables.
    */
   approve: instructorProcedure
-    .input(z.object({ draftId: z.string().uuid() }))
+    .input(
+      z.object({
+        draftId: z.string().uuid(),
+        /** The newest released round, when the instructor chose to replace it — see `approveDraft`. */
+        replacesDraftId: z.string().uuid().optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const draft = await ctx.db.gradingDraft.findUnique({
         where: { id: input.draftId },
@@ -1310,6 +1316,7 @@ export const gradingDraftsRouter = createTRPCRouter({
       try {
         return await approveDraft({
           draftId: input.draftId,
+          replacesDraftId: input.replacesDraftId,
           approvedByProfileId: ctx.profile.id,
           // The request's own client rather than the module's, which is what lets a caller
           // driving this inside a transaction see its own rows — how the approval path is

@@ -44,6 +44,8 @@ import {
   DRAFT_GENERATION_LIMIT,
   DRAFT_GENERATION_PER_SUBMISSION_LIMIT,
 } from "@/lib/audit/rate-limit";
+import { postOrUpdatePrComment } from "@/lib/github/prs";
+import { notifyFeedbackReleased } from "@/lib/notifications/slack";
 import { createCallerFactory } from "@/trpc/init";
 import { appRouter } from "@/trpc/routers/_app";
 
@@ -66,6 +68,33 @@ import { withRollback, type Tx } from "./transaction";
 jest.mock("../../lib/google/docs", () => ({
   ...jest.requireActual("../../lib/google/docs"),
   exportPublicText: jest.fn(async () => "Template text"),
+}));
+
+/*
+  Releasing work that has a pull request posts or edits a comment on GitHub and sends a Slack
+  message. Only the group that replaces a review reaches either, because every other group here
+  grades work with no pull request. Both are answered here: the comment as though GitHub accepted it,
+  keeping the id of the comment that was edited, and the message as sent.
+*/
+jest.mock("../../lib/github/prs", () => ({
+  ...jest.requireActual("../../lib/github/prs"),
+  postOrUpdatePrComment: jest.fn(
+    async (
+      _installationId: number,
+      params: { existingCommentId?: number; issueNumber: number },
+    ) => ({
+      id: params.existingCommentId ?? 999,
+      issue_url: `https://api.github.com/repos/marcy-fixtures/replace-review/issues/${params.issueNumber}`,
+    }),
+  ),
+}));
+jest.mock("../../lib/github/app-client", () => ({
+  ...jest.requireActual("../../lib/github/app-client"),
+  getConfiguredInstallationId: () => 1,
+}));
+jest.mock("../../lib/notifications/slack", () => ({
+  ...jest.requireActual("../../lib/notifications/slack"),
+  notifyFeedbackReleased: jest.fn(async () => {}),
 }));
 
 const factory = createCallerFactory(appRouter);
@@ -1947,5 +1976,262 @@ describe("deleting the newest released round while a correction of it is open", 
       asInstructor.gradingDrafts.deleteReleased({ draftId: roundId }),
     );
     expect(code).toBe("PRECONDITION_FAILED");
+  });
+});
+
+/**
+ * Replacing the newest released review instead of adding one beside it.
+ *
+ * The case is a correction: the instructor released Review 2 with a mistake in it and fixes it. The
+ * fellow should read one Review 2, the corrected one, with their reply to it still attached and the
+ * pull request comment edited rather than joined by a second one. Review 1 is there so that the
+ * refusal to replace an older review has something to refuse.
+ */
+describe("replacing the newest released review", () => {
+  const tx = withRollback();
+  let world: World;
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  let submissionId: string;
+  let reviewOneId: string;
+  let reviewTwoId: string;
+  let replyId: string;
+  let correctionId: string;
+
+  beforeAll(async () => {
+    world = await makeWorld(tx());
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      kind: "REPO",
+      pointValue: 20,
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: world.student.studentId,
+      graded: { score: 17, possible: 20, isComplete: true },
+    });
+    submissionId = submission.id;
+    await tx().submission.update({
+      where: { id: submissionId },
+      data: { prNumber: 7, repoFullName: "marcy-fixtures/replace-review", headSha: HEAD_SHA },
+    });
+
+    const released = (approvedAt: string, postedPrCommentId: bigint, report: string) =>
+      tx().gradingDraft.create({
+        data: {
+          submissionId,
+          headSha: HEAD_SHA,
+          status: "APPROVED",
+          approvedAt: new Date(approvedAt),
+          approvedById: world.instructorId,
+          postedPrCommentId,
+          sections: {
+            create: [
+              {
+                sectionType: "Overall",
+                reportMarkdown: report,
+                scoreEarned: 17,
+                scorePossible: 20,
+              },
+            ],
+          },
+        },
+        select: { id: true },
+      });
+    reviewOneId = (await released("2026-02-01T12:00:00Z", BigInt(101), "First look.")).id;
+    reviewTwoId = (await released("2026-02-05T12:00:00Z", BigInt(202), "Second look.")).id;
+
+    replyId = (
+      await tx().submissionComment.create({
+        data: {
+          submissionId,
+          authorId: world.student.studentId,
+          authorRole: "STUDENT",
+          body: "Could you look at the second part again?",
+          gradingDraftId: reviewTwoId,
+        },
+        select: { id: true },
+      })
+    ).id;
+
+    correctionId = (await asInstructor().gradingDrafts.reviseReleased({ submissionId })).id;
+    const correction = await asInstructor().gradingDrafts.get({ draftId: correctionId });
+    await asInstructor().gradingDrafts.updateSection({
+      sectionId: correction.sections[0]!.id,
+      reportMarkdown: "Second look, corrected.",
+      scoreEarned: 19,
+    });
+
+    jest.mocked(postOrUpdatePrComment).mockClear();
+    jest.mocked(notifyFeedbackReleased).mockClear();
+  });
+
+  /*
+    The instructor chose to replace the review they were looking at. A review released since in
+    another tab would otherwise be the one deleted, which nobody chose.
+  */
+  it("refuses to replace a review that is not the newest released one", async () => {
+    await expect(
+      asInstructor().gradingDrafts.approve({ draftId: correctionId, replacesDraftId: reviewOneId }),
+    ).rejects.toThrow(/no longer the newest released review/);
+
+    const correction = await tx().gradingDraft.findUniqueOrThrow({
+      where: { id: correctionId },
+      select: { status: true },
+    });
+    expect(correction.status).toBe("READY");
+    expect(postOrUpdatePrComment).not.toHaveBeenCalled();
+  });
+
+  describe("released as a replacement for Review 2", () => {
+    let finalScore: number;
+
+    beforeAll(async () => {
+      finalScore = (
+        await asInstructor().gradingDrafts.approve({
+          draftId: correctionId,
+          replacesDraftId: reviewTwoId,
+        })
+      ).finalScore;
+    });
+
+    it("records the corrected grade", () => {
+      expect(finalScore).toBe(19);
+    });
+
+    it("deletes Review 2, and leaves Review 1 alone", async () => {
+      const rounds = await tx().gradingDraft.findMany({
+        where: { submissionId, status: "APPROVED" },
+        orderBy: { approvedAt: "asc" },
+        select: { id: true },
+      });
+      expect(rounds.map((round) => round.id)).toEqual([reviewOneId, correctionId]);
+    });
+
+    it("moves the fellow's reply to the round that replaced it", async () => {
+      const reply = await tx().submissionComment.findUniqueOrThrow({
+        where: { id: replyId },
+        select: { gradingDraftId: true },
+      });
+      expect(reply.gradingDraftId).toBe(correctionId);
+    });
+
+    it("edits Review 2's pull request comment rather than posting another", async () => {
+      expect(postOrUpdatePrComment).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(postOrUpdatePrComment).mock.calls[0]![1]).toMatchObject({
+        issueNumber: 7,
+        existingCommentId: 202,
+      });
+      const replacement = await tx().gradingDraft.findUniqueOrThrow({
+        where: { id: correctionId },
+        select: { postedPrCommentId: true },
+      });
+      expect(replacement.postedPrCommentId).toBe(BigInt(202));
+    });
+
+    // The fellow heard about this review when it was first released.
+    it("sends no Slack message", () => {
+      expect(notifyFeedbackReleased).not.toHaveBeenCalled();
+    });
+
+    // The digest reads this column for feedback released since its last message.
+    it("keeps Review 2's release time, so the Slack digest does not announce it", async () => {
+      const replacement = await tx().gradingDraft.findUniqueOrThrow({
+        where: { id: correctionId },
+        select: { approvedAt: true },
+      });
+      expect(replacement.approvedAt).toEqual(new Date("2026-02-05T12:00:00Z"));
+    });
+  });
+});
+
+/**
+ * Replacing a review whose comment is on a pull request the fellow has since closed.
+ *
+ * Opening a new pull request moves the submission's `prNumber` to it. Editing only the old comment
+ * would leave the corrected review where the fellow no longer looks, so it is posted on the new
+ * pull request too.
+ */
+describe("replacing a review after the fellow opened a new pull request", () => {
+  const tx = withRollback();
+  let world: World;
+  const asInstructor = () => createCaller(tx(), world.instructorId);
+
+  let correctionId: string;
+
+  beforeAll(async () => {
+    world = await makeWorld(tx());
+    const assignment = await makeAssignment(tx(), {
+      courseId: world.courseId,
+      courseUnitId: world.unitId,
+      kind: "REPO",
+      pointValue: 20,
+    });
+    const submission = await makeSubmission(tx(), {
+      assignmentId: assignment.id,
+      studentId: world.student.studentId,
+      graded: { score: 17, possible: 20, isComplete: true },
+    });
+    // Review 1 was posted on pull request 7; the fellow has since opened pull request 9.
+    await tx().submission.update({
+      where: { id: submission.id },
+      data: { prNumber: 9, repoFullName: "marcy-fixtures/replace-review", headSha: HEAD_SHA },
+    });
+    const reviewOne = await tx().gradingDraft.create({
+      data: {
+        submissionId: submission.id,
+        headSha: HEAD_SHA,
+        status: "APPROVED",
+        approvedAt: new Date("2026-02-01T12:00:00Z"),
+        approvedById: world.instructorId,
+        postedPrCommentId: BigInt(303),
+        sections: {
+          create: [
+            {
+              sectionType: "Overall",
+              reportMarkdown: "First look.",
+              scoreEarned: 17,
+              scorePossible: 20,
+            },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+
+    correctionId = (
+      await asInstructor().gradingDrafts.reviseReleased({ submissionId: submission.id })
+    ).id;
+
+    jest.mocked(postOrUpdatePrComment).mockClear();
+    // GitHub answers the edit with the comment as it now stands, on pull request 7.
+    jest.mocked(postOrUpdatePrComment).mockImplementationOnce(
+      async () =>
+        ({
+          id: 303,
+          issue_url: "https://api.github.com/repos/marcy-fixtures/replace-review/issues/7",
+        }) as never,
+    );
+
+    await asInstructor().gradingDrafts.approve({
+      draftId: correctionId,
+      replacesDraftId: reviewOne.id,
+    });
+  });
+
+  it("edits the old comment, then posts the review on the new pull request", () => {
+    const calls = jest.mocked(postOrUpdatePrComment).mock.calls.map(([, params]) => params);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ existingCommentId: 303 });
+    expect(calls[1]).toMatchObject({ issueNumber: 9, existingCommentId: undefined });
+  });
+
+  it("records the new pull request's comment as the review's", async () => {
+    const replacement = await tx().gradingDraft.findUniqueOrThrow({
+      where: { id: correctionId },
+      select: { postedPrCommentId: true },
+    });
+    expect(replacement.postedPrCommentId).toBe(BigInt(999));
   });
 });

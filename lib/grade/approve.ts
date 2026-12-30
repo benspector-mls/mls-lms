@@ -47,6 +47,12 @@ import { composeRound, roundPoints, statedScoreInText } from "./report-text";
  * work, and the pair of them read together is the record of what a student changed.
  * Overwriting would destroy exactly the history that makes growth visible. Interfaces
  * collapse the older rounds; they do not discard them.
+ *
+ * **Unless the instructor chooses to replace the newest one.** A mistake in released feedback is
+ * not a stage of the fellow's growth, and keeping the wrong review beside the right one only adds
+ * a second review to read. So a release can name the newest released round to replace: that round
+ * is deleted, the fellow's replies to it move to the new round, its pull request comment is edited
+ * to read as the new round, and no Slack message is sent, because nothing new arrived.
  */
 
 export class ApprovalError extends Error {
@@ -164,6 +170,11 @@ export async function approveDraft(params: {
   draftId: string;
   /** The instructor doing the approving. Recorded as `gradedBy`. */
   approvedByProfileId: string;
+  /**
+   * The newest released round on this submission, when the instructor chose to replace it rather
+   * than add a review beside it. Refused when it is no longer the newest released round.
+   */
+  replacesDraftId?: string;
   /**
    * The client to write through. Defaults to the application's own.
    *
@@ -287,6 +298,32 @@ export async function approveDraft(params: {
       `This submission is one member's copy of their team's work, so it is not what gets ` +
         `graded. Open the team's own submission and release it there.`,
     );
+  }
+
+  /*
+    The round being replaced, read before anything is written.
+
+    Refused unless it is still the newest released round. The instructor chose "Replace Review N"
+    while looking at Review N, and a review released since in another tab would otherwise be the
+    one deleted, which nobody chose.
+  */
+  let replaced: {
+    id: string;
+    approvedAt: Date | null;
+    postedPrCommentId: bigint | null;
+  } | null = null;
+  if (params.replacesDraftId) {
+    replaced = await client.gradingDraft.findFirst({
+      where: { submissionId: submission.id, status: "APPROVED" },
+      orderBy: [{ approvedAt: "desc" }, { createdAt: "desc" }],
+      select: { id: true, approvedAt: true, postedPrCommentId: true },
+    });
+    if (replaced?.id !== params.replacesDraftId) {
+      throw new ApprovalError(
+        `The review you chose to replace is no longer the newest released review on this ` +
+          `submission, so nothing was released. Reload the page and choose again.`,
+      );
+    }
   }
 
   // Refused rather than warned about. The instructor read a report describing one
@@ -479,7 +516,14 @@ export async function approveDraft(params: {
       where: { id: draft.id },
       data: {
         status: "APPROVED",
-        approvedAt,
+        /*
+          A replacement keeps the release time of the review it replaces, because it is that review
+          corrected rather than a new one. The Slack digest reads this column for feedback released
+          since its last message, so a new time would announce the correction there, and the
+          replacement sends no Slack message of any kind. The grade itself still records the time
+          of this release, which is what marks the feedback unread on the fellow's page.
+        */
+        approvedAt: replaced?.approvedAt ?? approvedAt,
         approvedById: params.approvedByProfileId,
       },
     }),
@@ -568,6 +612,20 @@ export async function approveDraft(params: {
         }),
       }),
     ),
+    /*
+      The round being replaced, removed in the same transaction as the release, so the fellow never
+      reads both or neither. Their replies to it move to the new round first, so a reply that said
+      "Responding to Review N" still does. Its sections go with it.
+    */
+    ...(replaced
+      ? [
+          client.submissionComment.updateMany({
+            where: { gradingDraftId: replaced.id },
+            data: { gradingDraftId: draft.id },
+          }),
+          client.gradingDraft.delete({ where: { id: replaced.id } }),
+        ]
+      : []),
   ];
 
   /*
@@ -608,13 +666,29 @@ export async function approveDraft(params: {
   */
   if (hasSomewhereToPost(submission)) {
     try {
-      // No existingCommentId: a new comment every time. Earlier rounds of feedback
-      // stay on the pull request where a student can read back through them.
-      const comment = await postOrUpdatePrComment(getConfiguredInstallationId(), {
-        ...splitRepoFullName(submission.repoFullName),
-        issueNumber: submission.prNumber,
-        body: feedbackMarkdown,
-      });
+      /*
+        A new comment every time, so earlier rounds of feedback stay on the pull request where a
+        student can read back through them — except a replacement, which edits the replaced
+        round's comment. A replaced round whose comment never posted has none to edit, and gets a
+        new one. If the edit fails, the "Post the comment" retry posts a new comment, and the old
+        one stays on the pull request until somebody deletes it there.
+      */
+      const post = (existingCommentId?: number) =>
+        postOrUpdatePrComment(getConfiguredInstallationId(), {
+          ...splitRepoFullName(submission.repoFullName),
+          issueNumber: submission.prNumber,
+          body: feedbackMarkdown,
+          existingCommentId,
+        });
+      let comment = await post(
+        replaced?.postedPrCommentId != null ? Number(replaced.postedPrCommentId) : undefined,
+      );
+      /*
+        The edited comment can be on a pull request the fellow has since closed, because opening a
+        new one moves `prNumber` to it. The old one then reads as corrected, and the correction is
+        posted on the pull request the fellow is working in as well.
+      */
+      if (!comment.issue_url.endsWith(`/${submission.prNumber}`)) comment = await post();
 
       postedPrCommentId = BigInt(comment.id);
       await client.gradingDraft.update({
@@ -632,13 +706,16 @@ export async function approveDraft(params: {
   // following the DM's link finds everything already in place. It can never fail the approval —
   // the function catches everything and only logs — and it sends nothing unless SLACK_BOT_TOKEN
   // is set, which development and the tests leave unset.
-  await notifyFeedbackReleased({
-    client,
-    submission,
-    finalScore,
-    finalScorePossible,
-    isComplete,
-  });
+  // Not for a replacement: the fellow already heard about this review when it was first released.
+  if (!replaced) {
+    await notifyFeedbackReleased({
+      client,
+      submission,
+      finalScore,
+      finalScorePossible,
+      isComplete,
+    });
+  }
 
   return {
     submissionId: submission.id,

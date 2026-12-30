@@ -169,6 +169,7 @@ export function DraftEditor({
   onApproved,
   release,
   releasing,
+  replaceable = null,
 }: {
   submission: QueueSubmission;
   completionThreshold: number;
@@ -203,6 +204,11 @@ export function DraftEditor({
   release: ReleaseGrade;
   /** True while this submission's release is in flight, so the bar does not offer a second one. */
   releasing: boolean;
+  /**
+   * The newest released review, which this round can replace instead of being added beside it,
+   * and its number as the fellow reads it. Null when nothing has been released yet.
+   */
+  replaceable?: { id: string; number: number } | null;
 }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
@@ -238,6 +244,11 @@ export function DraftEditor({
   const [savingCount, setSavingCount] = React.useState(0);
   const [saveFailed, setSaveFailed] = React.useState(false);
   const [armed, setArmed] = React.useState(false);
+  /**
+   * Whether the armed release replaces `replaceable` rather than adding a review. Read only while
+   * armed, and set by whichever of the two buttons armed it; the keyboard arms a plain release.
+   */
+  const [replacing, setReplacing] = React.useState(false);
   /** Whether the sections show the composed comment instead of their boxes. */
   const [previewing, setPreviewing] = React.useState(false);
   const [opening, setOpening] = React.useState(false);
@@ -748,7 +759,9 @@ export function DraftEditor({
       line, and the editor's own binding for it inserts a blank one.
     */
     event.preventDefault();
-    if (canApprove) setArmed(true);
+    if (!canApprove) return;
+    setReplacing(false);
+    setArmed(true);
   }
 
   /**
@@ -779,6 +792,7 @@ export function DraftEditor({
       submissionId: submission.id,
       label: releaseLabel,
       flush: flushForRelease,
+      replacesDraftId: replacing && replaceable ? replaceable.id : undefined,
     });
   }
 
@@ -1106,23 +1120,49 @@ export function DraftEditor({
                   }}
                 >
                   <CheckCircle2 data-icon="inline-start" />
-                  Confirm: Feedback will be sent to the student
+                  {replacing && replaceable
+                    ? `Confirm: Review ${replaceable.number} will be replaced`
+                    : "Confirm: Feedback will be sent to the student"}
                 </Button>
               </>
             ) : (
-              <Button
-                disabled={!canApprove}
-                onClick={() => setArmed(true)}
-                // The shortcut, where somebody who hovers the button will find it.
-                title="Ctrl+Enter, or ⌘+Enter on a Mac"
-              >
-                {releasing ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : (
-                  <CheckCircle2 data-icon="inline-start" />
+              <>
+                {/*
+                  Beside the ordinary release rather than in place of it, so the choice between
+                  adding a review and replacing the last one is made by the button pressed. The
+                  replaced review is deleted, and its comment on the pull request is edited to
+                  read as this one.
+                */}
+                {replaceable && (
+                  <Button
+                    variant="outline"
+                    disabled={!canApprove}
+                    onClick={() => {
+                      setReplacing(true);
+                      setArmed(true);
+                    }}
+                  >
+                    <RotateCcw data-icon="inline-start" />
+                    Replace Review {replaceable.number}
+                  </Button>
                 )}
-                {releasing ? "Releasing…" : "Release Feedback"}
-              </Button>
+                <Button
+                  disabled={!canApprove}
+                  onClick={() => {
+                    setReplacing(false);
+                    setArmed(true);
+                  }}
+                  // The shortcut, where somebody who hovers the button will find it.
+                  title="Ctrl+Enter, or ⌘+Enter on a Mac"
+                >
+                  {releasing ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <CheckCircle2 data-icon="inline-start" />
+                  )}
+                  {releasing ? "Releasing…" : "Release Feedback"}
+                </Button>
+              </>
             )}
           </div>
         </div>

@@ -209,6 +209,24 @@ export function DraftBody({
       ? () => client.gradingDrafts.startManual.mutate({ submissionId: submission.id })
       : undefined;
 
+  /*
+    The review this round can replace: the newest released one, numbered as the fellow reads it,
+    which is the count of released rounds. While a correction is being opened, the released round on
+    top is the one being corrected, and it is in this list too.
+
+    Sorted by release time, as approval decides "newest", rather than taken in the order rounds
+    arrive, which is the order they were created. A round created earlier can be released later,
+    and the button would then name a review approval refuses to replace.
+  */
+  const released = data.drafts
+    .filter((entry) => entry.status === "APPROVED")
+    .sort(
+      (a, b) =>
+        (b.approvedAt?.getTime() ?? 0) - (a.approvedAt?.getTime() ?? 0) ||
+        b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+  const replaceable = released[0] ? { id: released[0].id, number: released.length } : null;
+
   // Surfaced before approval is attempted, because approval refuses it outright. The
   // instructor read a report about one commit; attaching it to different code would
   // record a grade for work nobody has looked at.
@@ -269,6 +287,7 @@ export function DraftBody({
           onApproved={onApproved}
           release={release}
           releasing={releasing}
+          replaceable={replaceable}
         />
       ) : (
         <StateCard

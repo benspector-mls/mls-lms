@@ -38,6 +38,8 @@ export type ReleaseArgs = {
    * was on the screen.
    */
   flush: () => Promise<string>;
+  /** The newest released round, when the instructor chose to replace it rather than add one. */
+  replacesDraftId?: string;
 };
 
 export function useReleaseGrade({
@@ -60,7 +62,7 @@ export function useReleaseGrade({
   reopenRef.current = reopen;
 
   const release = React.useCallback(
-    async ({ submissionId, label, flush }: ReleaseArgs) => {
+    async ({ submissionId, label, flush, replacesDraftId }: ReleaseArgs) => {
       setInFlight((previous) => new Set(previous).add(submissionId));
 
       const openAction = reopenRef.current
@@ -84,7 +86,7 @@ export function useReleaseGrade({
         }
 
         try {
-          const result = await client.gradingDrafts.approve.mutate({ draftId });
+          const result = await client.gradingDrafts.approve.mutate({ draftId, replacesDraftId });
 
           // Named outcomes, because "the comment did not post" is a warning on a repository
           // assignment and a falsehood on one that never had a pull request.
