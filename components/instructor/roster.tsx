@@ -23,7 +23,6 @@ import { SortableHead } from "@/components/sort-menu";
 import { TestStudentDialog } from "@/components/instructor/test-student-dialog";
 import { ViewAsButton } from "@/components/instructor/view-as-button";
 import { TestStudentBadge } from "@/components/test-student-badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +35,6 @@ import {
 } from "@/components/ui/table";
 import type { EnrollmentStatus } from "@/lib/generated/prisma/enums";
 import { programStudentHref } from "@/lib/links";
-import { initials } from "@/lib/people";
 import {
   cohortSelectionLabel,
   inCohortSelection,
@@ -467,11 +465,6 @@ function RosterTable({
                     .join(" ")}
                 >
                   <div className="flex items-center gap-3">
-                    <Avatar className="size-8">
-                      <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                        {initials(enrollment.student.displayName)}
-                      </AvatarFallback>
-                    </Avatar>
                     <div className="flex min-w-0 flex-col">
                       {/* Into their record for this program: their attendance and arrival
                           times, their cohort, their GCF history, and a row per course into what

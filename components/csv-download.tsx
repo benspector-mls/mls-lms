@@ -101,7 +101,7 @@ function shownText(element: Element): string {
  * A cell's value: its `data-csv` attribute where the table set one, and otherwise its shown text.
  *
  * `data-csv` is for a cell whose shown text would make a poor spreadsheet value: a name with the
- * avatar's initials before it, a figure with a second figure beneath it, or a time such as
+ * cohort beneath it, a figure with a second figure beneath it, or a time such as
  * "3 days ago" that is wrong in a saved file by the next day.
  */
 function cellText(cell: HTMLTableCellElement): string {

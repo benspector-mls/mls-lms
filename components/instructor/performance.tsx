@@ -9,7 +9,6 @@ import { CsvDownload, tableCsv } from "@/components/csv-download";
 import type { GradebookTab } from "@/components/instructor/gradebook";
 import { EmptyState } from "@/components/list-states";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { SummaryRows, type SummaryColumn } from "@/components/instructor/summary-rows";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
@@ -29,7 +28,6 @@ import { CATEGORY_LABEL, type CheckCategory } from "@/lib/checks/levels";
 import { UNIT_CATEGORIES } from "@/lib/course-units";
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { gradebookHref, programSettingsHref, programStudentHref } from "@/lib/links";
-import { initials } from "@/lib/people";
 import {
   attendedShare,
   chosenMeasures,
@@ -1301,11 +1299,6 @@ function PerformanceGrid({
                 */}
               <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
                 <div className="flex items-center gap-3">
-                  <Avatar className="size-8 max-sm:hidden">
-                    <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                      {initials(fellow.student.displayName)}
-                    </AvatarFallback>
-                  </Avatar>
                   <div className={stickyColumnLines}>
                     <Link
                       href={programStudentHref(programId, fellow.student.id)}

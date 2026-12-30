@@ -9,7 +9,6 @@ import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { CourseFilter } from "@/components/instructor/course-filter";
 import { HelpTip } from "@/components/help-tip";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,7 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CourseUnitCategory } from "@/lib/generated/prisma/enums";
 import { DRIFT_RULE } from "@/lib/attendance/summary";
 import { programStudentHref } from "@/lib/links";
-import { displayNameOf, initials } from "@/lib/people";
+import { displayNameOf } from "@/lib/people";
 import { underBar } from "@/lib/programs/bars";
 import { COURSES_PARAM } from "@/lib/programs/performance";
 import {
@@ -1033,11 +1032,6 @@ export function RosterTrajectory({
                 <TableRow key={fellow.enrollmentId}>
                   <TableCell className={stickyColumn} data-csv={nameOf(fellow)}>
                     <div className="flex items-center gap-3">
-                      <Avatar className="size-8 max-sm:hidden">
-                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                          {initials(fellow.student.displayName)}
-                        </AvatarFallback>
-                      </Avatar>
                       <div className={stickyColumnLines}>
                         <Link
                           href={`${programStudentHref(programId, fellow.student.id, "trends")}${carried}`}

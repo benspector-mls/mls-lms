@@ -7,7 +7,6 @@ import * as React from "react";
 
 import { SkillRuleNote } from "@/components/instructor/skill-figure";
 import { SummaryRows, type SummaryDot } from "@/components/instructor/summary-rows";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CodeSpans } from "@/components/code-spans";
 import { CsvDownload, tableCsv } from "@/components/csv-download";
@@ -32,7 +31,7 @@ import {
   type Standing,
 } from "@/lib/class-spread";
 import { fellowsSkillHref, programStudentHref } from "@/lib/links";
-import { displayNameOf, initials } from "@/lib/people";
+import { displayNameOf } from "@/lib/people";
 import {
   COMPARED_SECTIONS,
   duePoints,
@@ -1139,11 +1138,6 @@ function FellowCell({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <Avatar className="size-8">
-        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-          {initials(fellow.student.displayName)}
-        </AvatarFallback>
-      </Avatar>
       <div className={stickyColumnLines}>
         <Link
           href={programStudentHref(programId, fellow.student.id, "skills")}

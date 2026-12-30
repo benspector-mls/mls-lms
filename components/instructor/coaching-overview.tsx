@@ -9,7 +9,6 @@ import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { EmptyState } from "@/components/list-states";
 import { ariaSortFor, SortButton, SortMenu, useHeaderSort } from "@/components/sort-menu";
 import { GoalCompletedBadge, GoalMarkerBadge } from "@/components/status-badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ExpandableFrame } from "@/components/ui/expandable-frame";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -32,7 +31,6 @@ import {
 import { TEMPERATURE_MAX, temperatureTone } from "@/lib/coaching";
 import { groupIdOfGoal } from "@/lib/competencies";
 import { programStudentHref } from "@/lib/links";
-import { initials } from "@/lib/people";
 import { TONE_CLASSES } from "@/lib/status";
 import {
   offeredLevels,
@@ -291,11 +289,6 @@ export function CoachingOverview({
                   */}
                     <TableCell className={stickyColumn} data-csv={fellowName(fellow)}>
                       <div className="flex items-center gap-3">
-                        <Avatar className="size-8">
-                          <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-                            {initials(fellow.student.displayName)}
-                          </AvatarFallback>
-                        </Avatar>
                         <div className={stickyColumnLines}>
                           <Link
                             href={programStudentHref(programId, fellow.student.id, "coaching")}

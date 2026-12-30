@@ -24,7 +24,6 @@ import { EditSession } from "@/components/instructor/attendance-session-edit";
 import { EmptyState } from "@/components/list-states";
 import { AttendanceStatusBadge } from "@/components/status-badge";
 import { TestStudentBadge } from "@/components/test-student-badge";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -32,7 +31,7 @@ import { useServerMutation } from "@/hooks/use-server-mutation";
 import { runPool } from "@/lib/concurrency";
 import { splitForCorrection, type GridRow } from "@/lib/attendance/grid";
 import { attendancePresentHref, programStudentHref } from "@/lib/links";
-import { displayNameOf, initials } from "@/lib/people";
+import { displayNameOf } from "@/lib/people";
 import { formatSchoolDay, formatSchoolTime } from "@/lib/school-time";
 import { attendanceSourceLabel, formatDateTime } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -949,11 +948,6 @@ function Row({
             aria-label={`Select ${name}`}
             onCheckedChange={(next) => onToggle(next === true)}
           />
-          <Avatar className="size-8 shrink-0">
-            <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-              {initials(row.student.displayName)}
-            </AvatarFallback>
-          </Avatar>
           <div className="flex min-w-0 flex-col">
             {/*
               Scrolls rather than ending in an ellipsis, with the bar hidden — the pattern

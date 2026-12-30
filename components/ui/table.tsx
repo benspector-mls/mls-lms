@@ -111,9 +111,9 @@ const stickyColumnContent =
  * The lines inside a frozen name cell that holds a name with a second line beneath it, such as the
  * fellow's cohort: the two lines scroll sideways together, as one block, when either is too wide.
  *
- * Most of these sit beside an avatar in a `table-fixed` grid, where the `<col>` sets the column's
- * width, so `min-w-0` is what lets the block shrink to what the avatar leaves rather than
- * stretching the cell to the name. In a table whose columns size to their content, the call site
+ * Most of these sit in a `table-fixed` grid, where the `<col>` sets the column's width, so
+ * `min-w-0` is what lets the block shrink to the column's width rather than stretching the cell to
+ * the name. In a table whose columns size to their content, the call site
  * adds the same cap as `stickyColumnContent`, or the name would set the column's width.
  *
  * `items-start` so each line is as wide as its own text, which keeps a link's underline and its
