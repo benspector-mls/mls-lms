@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useServerMutation } from "@/hooks/use-server-mutation";
 import { CsvDownload, tableCsv } from "@/components/csv-download";
 import { EmptyState } from "@/components/list-states";
+import { PersonAvatar } from "@/components/person-avatar";
 import { RemoveTestStudentDialog } from "@/components/instructor/remove-test-student-dialog";
 import { SortableHead } from "@/components/sort-menu";
 import { TestStudentDialog } from "@/components/instructor/test-student-dialog";
@@ -35,6 +36,7 @@ import {
 } from "@/components/ui/table";
 import type { EnrollmentStatus } from "@/lib/generated/prisma/enums";
 import { programStudentHref } from "@/lib/links";
+import { photoSrc } from "@/lib/people";
 import {
   cohortSelectionLabel,
   inCohortSelection,
@@ -465,6 +467,11 @@ function RosterTable({
                     .join(" ")}
                 >
                   <div className="flex items-center gap-3">
+                    <PersonAvatar
+                      name={name}
+                      src={photoSrc(enrollment.student)}
+                      fallbackClassName="text-xs"
+                    />
                     <div className="flex min-w-0 flex-col">
                       {/* Into their record for this program: their attendance and arrival
                           times, their cohort, their GCF history, and a row per course into what

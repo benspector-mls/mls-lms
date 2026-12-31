@@ -384,7 +384,7 @@ export const programsRouter = createTRPCRouter({
         id: true,
         status: true,
         cohortId: true,
-        student: { select: personSelect },
+        student: { select: { ...personSelect, ...personPhotoSelect } },
       },
     });
 
