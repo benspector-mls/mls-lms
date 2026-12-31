@@ -50,7 +50,6 @@ import {
 } from "@/components/ui/sidebar";
 import {
   Breadcrumb,
-  BreadcrumbEllipsis,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
@@ -1997,22 +1996,27 @@ function ShellBreadcrumb() {
     return () => observer.disconnect();
   }, [measureHidden]);
 
+  const fade =
+    hidden.before || hidden.after
+      ? `linear-gradient(to right, ${hidden.before ? "transparent" : "black"}, black 1.5rem, black calc(100% - 1.5rem), ${hidden.after ? "transparent" : "black"})`
+      : undefined;
+
   return (
     <Breadcrumb className="flex min-w-0 flex-1 items-center gap-1.5">
-      {/*
-        The ellipses mark the side the hidden crumbs are on. With the scrollbar hidden, nothing
-        else shows that the trail continues, and a cut-off label would read as the whole of it.
-      */}
-      {hidden.before && <BreadcrumbEllipsis className="shrink-0 text-muted-foreground" />}
       {/*
         One line that scrolls sideways when the trail is wider than the header, rather than
         wrapping or cutting labels short. The header has a fixed height, so a wrapped second line
         would spill out of it, and a truncated label can hide the one word that tells two courses
         apart. The bar is hidden because it would be drawn across the labels themselves.
+
+        The trail fades out on the side the hidden crumbs are on. With the scrollbar hidden,
+        nothing else shows that the trail continues, and a cut-off label would read as the whole
+        of it.
       */}
       <BreadcrumbList
         ref={listRef}
         onScroll={measureHidden}
+        style={{ maskImage: fade }}
         className="no-scrollbar min-w-0 flex-1 flex-nowrap overflow-x-auto whitespace-nowrap"
       >
         {crumbs.map((crumb, i) => {
@@ -2031,7 +2035,6 @@ function ShellBreadcrumb() {
           );
         })}
       </BreadcrumbList>
-      {hidden.after && <BreadcrumbEllipsis className="shrink-0 text-muted-foreground" />}
     </Breadcrumb>
   );
 }
